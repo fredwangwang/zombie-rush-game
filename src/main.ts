@@ -13,7 +13,7 @@ import { MenuNavigator } from './input/menuNav';
 import { deviceNeedsAimAssist, type DeviceId } from './input/types';
 import { VirtualGamepad, detectTouchDevice, shouldShowTouchControls } from './input/virtualGamepad';
 import { BroadcastTransport } from './net/BroadcastTransport';
-import { PeerTransport } from './net/PeerTransport';
+import { PeerConnectError, PeerTransport } from './net/PeerTransport';
 import { PROTOCOL_VERSION, type LobbySnapshot, type LocalPlayerOffer } from './net/protocol';
 import { generateRoomCode, normalizeRoomCode, type Transport } from './net/Transport';
 import { GameRenderer } from './render/Renderer';
@@ -143,6 +143,17 @@ function boot(): void {
     el.textContent = msg;
     toastRoot.appendChild(el);
     window.setTimeout(() => el.remove(), durationMs);
+  };
+
+  const connectErrorText = (err: unknown): string => {
+    if (err instanceof PeerConnectError) {
+      if (err.code === 'signaling-timeout' || err.code === 'connection-timeout') return t('toast.connectTimeout');
+      if (err.code === 'peer-unavailable') return t('toast.roomNotFound');
+      if (err.code === 'unavailable-id') return t('toast.roomCodeTaken');
+      if (err.code === 'webrtc' || err.code === 'network') return t('toast.connectNetwork');
+    }
+    const msg = err instanceof Error ? err.message : String(err);
+    return t('toast.connectError', { msg });
   };
 
   const isTouchActive = (): boolean => shouldShowTouchControls(prefs.touchControls, detectTouchDevice());
@@ -462,8 +473,7 @@ function boot(): void {
       renderCurrentScreen();
     } catch (err) {
       connecting = false;
-      const msg = err instanceof Error ? err.message : String(err);
-      showToast(t('toast.connectError', { msg }));
+      showToast(connectErrorText(err));
       openMenu();
     }
   };
@@ -561,8 +571,7 @@ function boot(): void {
       });
     } catch (err) {
       connecting = false;
-      const msg = err instanceof Error ? err.message : String(err);
-      joinError = t('toast.connectError', { msg });
+      joinError = connectErrorText(err);
       cleanupNetwork();
       screen = 'join-prompt';
       renderCurrentScreen();

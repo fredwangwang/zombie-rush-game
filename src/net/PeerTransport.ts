@@ -1,5 +1,6 @@
 import Peer, { type DataConnection, type PeerOptions } from 'peerjs';
 import type { UserPrefs } from '../storage';
+import { buildIceServers } from './iceServers';
 import { hostPeerIdForCode, normalizeRoomCode, type Channel, type MessageHandler, type PeerHandler, type Transport } from './Transport';
 
 interface PeerPair {
@@ -8,19 +9,54 @@ interface PeerPair {
   joined: boolean;
 }
 
-function buildPeerOptions(prefs: UserPrefs): PeerOptions {
-  const iceServers: RTCIceServer[] = [
-    { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
-  ];
-  if (prefs.turnUrl.trim()) {
-    const server: RTCIceServer = { urls: prefs.turnUrl.trim() };
-    if (prefs.turnUser.trim()) server.username = prefs.turnUser.trim();
-    if (prefs.turnPass.trim()) server.credential = prefs.turnPass.trim();
-    iceServers.push(server);
+/** Time to wait for the PeerJS signaling socket to open. */
+const SIGNALING_TIMEOUT_MS = 15000;
+/** Time to wait for the WebRTC data channel (includes the TURN relay fallback). */
+const CONNECTION_TIMEOUT_MS = 20000;
+
+export type PeerConnectErrorCode =
+  | 'signaling-timeout'
+  | 'connection-timeout'
+  | 'peer-unavailable'
+  | 'unavailable-id'
+  | 'webrtc'
+  | 'network'
+  | 'other';
+
+/** Error carrying a stable code so the UI can show a localized explanation. */
+export class PeerConnectError extends Error {
+  readonly code: PeerConnectErrorCode;
+
+  constructor(code: PeerConnectErrorCode, message: string) {
+    super(message);
+    this.name = 'PeerConnectError';
+    this.code = code;
   }
+}
+
+function codeForPeerError(type: string | undefined): PeerConnectErrorCode {
+  switch (type) {
+    case 'peer-unavailable':
+      return 'peer-unavailable';
+    case 'unavailable-id':
+      return 'unavailable-id';
+    case 'webrtc':
+      return 'webrtc';
+    case 'network':
+    case 'socket-error':
+    case 'socket-closed':
+    case 'server-error':
+      return 'network';
+    default:
+      return 'other';
+  }
+}
+
+function buildPeerOptions(prefs: UserPrefs): PeerOptions {
   const opts: PeerOptions = {
-    config: { iceServers },
+    // Passing `config` replaces PeerJS's own (now-dead) default TURN list, so the
+    // STUN + public TURN relay list must be built explicitly for cross-network play.
+    config: { iceServers: buildIceServers(prefs) },
   };
   if (prefs.peerHost.trim()) {
     opts.host = prefs.peerHost.trim();
@@ -69,9 +105,9 @@ export class PeerTransport implements Transport {
         if (!settled) {
           settled = true;
           peer.destroy();
-          reject(new Error('Signaling timeout'));
+          reject(new PeerConnectError('signaling-timeout', 'Signaling timeout'));
         }
-      }, 15000);
+      }, SIGNALING_TIMEOUT_MS);
 
       peer.on('open', (id) => {
         tr.id = id;
@@ -90,7 +126,7 @@ export class PeerTransport implements Transport {
           settled = true;
           window.clearTimeout(timer);
           peer.destroy();
-          reject(new Error(msg));
+          reject(new PeerConnectError(codeForPeerError(err.type), msg));
         } else {
           onError?.(msg);
         }
@@ -109,9 +145,9 @@ export class PeerTransport implements Transport {
         if (!settled) {
           settled = true;
           peer.destroy();
-          reject(new Error('Connection timeout'));
+          reject(new PeerConnectError('connection-timeout', 'Connection timeout'));
         }
-      }, 15000);
+      }, CONNECTION_TIMEOUT_MS);
 
       peer.on('open', (id) => {
         tr.id = id;
@@ -134,7 +170,7 @@ export class PeerTransport implements Transport {
           settled = true;
           window.clearTimeout(timer);
           peer.destroy();
-          reject(new Error(msg));
+          reject(new PeerConnectError(codeForPeerError(err.type), msg));
         } else {
           onError?.(msg);
         }

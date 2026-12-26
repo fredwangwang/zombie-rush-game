@@ -29,6 +29,8 @@ export interface LobbyPlayerInfo {
   peerId: string; // 'host' for host players
   isHost: boolean;
   pingMs: number;
+  /** The owning device's local roster index (lets each device show Customize on its own rows). */
+  localIndex?: number;
   appearance?: PlayerAppearance;
 }
 

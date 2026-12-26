@@ -59,6 +59,8 @@ export class ClientSession implements GameSession {
   private latestView: ViewState | null = null;
   private initialOffers: LocalPlayerOffer[];
   private helloSent = false;
+  /** True once the host has accepted this client's initial HELLO. */
+  private joined = false;
 
   constructor(transport: Transport, initialOffers: LocalPlayerOffer[], hooks: ClientHooks = {}) {
     this.transport = transport;
@@ -118,14 +120,23 @@ export class ClientSession implements GameSession {
 
     if (type === MSG_WELCOME) {
       const msg = decodeJson<WelcomeMsg>(data);
-      if (msg.ok) {
-        this._localPlayerIds = [...msg.assignedIds];
-        if (msg.lobby) {
-          this.lobby = msg.lobby;
-          this.hooks.onLobbyChange?.(msg.lobby);
-        }
+      if (!msg.ok) {
+        this.hooks.onWelcome?.(msg);
+        return;
       }
-      this.hooks.onWelcome?.(msg);
+      this._localPlayerIds = [...msg.assignedIds];
+      if (msg.lobby) {
+        this.lobby = msg.lobby;
+        this.hooks.onLobbyChange?.(msg.lobby);
+      }
+      // The host also answers every local roster update (appearance, added devices...) with a
+      // WELCOME. Only the first accepted one is the join handshake — later acks must not be
+      // treated as "you just joined", or they would kick the client out of screens like the
+      // character editor and rebuild the lobby underneath the user.
+      if (!this.joined) {
+        this.joined = true;
+        this.hooks.onWelcome?.(msg);
+      }
       return;
     }
 

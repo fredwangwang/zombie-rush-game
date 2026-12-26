@@ -3,7 +3,7 @@ import { DT } from '../src/config/balance';
 import { ClientSession } from '../src/game/ClientSession';
 import { HostSession } from '../src/game/HostSession';
 import { LoopbackHub } from '../src/net/LoopbackTransport';
-import { MSG_HELLO, PROTOCOL_VERSION, encodeJson, type WelcomeMsg } from '../src/net/protocol';
+import { MSG_HELLO, PROTOCOL_VERSION, encodeJson, type LobbySnapshot, type WelcomeMsg } from '../src/net/protocol';
 import { DEFAULT_SETTINGS, emptyInput, type PlayerInput } from '../src/sim/types';
 
 describe('network HostSession + ClientSession over LoopbackTransport', () => {
@@ -163,5 +163,60 @@ describe('network HostSession + ClientSession over LoopbackTransport', () => {
 
     host.dispose();
     badTr.close();
+  });
+
+  it('treats only the first accepted WELCOME as the join handshake, not local-offer update acks', () => {
+    const hub = new LoopbackHub();
+    const hostTr = hub.createEndpoint('host');
+    const clientTr = hub.createEndpoint('client');
+
+    const host = new HostSession(hostTr, 'ABC234', { ...DEFAULT_SETTINGS });
+    host.setHostLocalPlayers([{ localIndex: 0, name: 'HostP1', aimAssist: false }]);
+
+    let welcomeCount = 0;
+    let latestLobby: LobbySnapshot | null = null;
+    const client = new ClientSession(
+      clientTr,
+      [
+        {
+          localIndex: 0,
+          name: 'Guest',
+          aimAssist: false,
+          appearance: { color: 0, hat: 0, hatColor: 0, face: 0, skin: 0, gear: 0 },
+        },
+      ],
+      {
+        onWelcome: (m) => {
+          if (m.ok) welcomeCount++;
+        },
+        onLobbyChange: (lobby) => {
+          latestLobby = lobby;
+        },
+      },
+    );
+
+    hub.connect('host', 'client');
+    hub.flush();
+    expect(welcomeCount).toBe(1);
+    expect(latestLobby!.players.find((p) => !p.isHost)!.appearance!.color).toBe(0);
+
+    // Changing appearance makes the host ack the updated local offers with another WELCOME.
+    client.updateLocalPlayers([
+      {
+        localIndex: 0,
+        name: 'Guest',
+        aimAssist: false,
+        appearance: { color: 4, hat: 0, hatColor: 0, face: 0, skin: 0, gear: 0 },
+      },
+    ]);
+    hub.flush();
+
+    const clientSlot = host.getLobby().players.find((p) => !p.isHost)!;
+    expect(clientSlot.appearance!.color).toBe(4);
+    expect(latestLobby!.players.find((p) => !p.isHost)!.appearance!.color).toBe(4);
+    expect(welcomeCount).toBe(1);
+
+    client.dispose();
+    host.dispose();
   });
 });

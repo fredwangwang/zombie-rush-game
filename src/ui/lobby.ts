@@ -1,8 +1,8 @@
-import { appearanceHexColor, type PlayerAppearance } from '../config/appearance';
+import { appearanceHexColor, appearancesEqual, type PlayerAppearance } from '../config/appearance';
 import { mapsForMode } from '../config/maps';
 import { t, type TranslationKey } from '../i18n';
 import { gamepadIndexOf, isGamepadDevice, type DeviceId } from '../input/types';
-import type { LobbyPlayerInfo } from '../net/protocol';
+import type { LobbyPlayerInfo, LobbySnapshot } from '../net/protocol';
 import type { GameMode, GameSettings } from '../sim/types';
 import { loadRecords } from '../storage';
 
@@ -22,6 +22,8 @@ export interface LobbyViewProps {
   localEntries: LocalRosterEntry[];
   /** For online host/client: full roster synced from HostSession. */
   onlinePlayers?: LobbyPlayerInfo[];
+  /** For online host/client: online player id -> this device's local roster index. */
+  onlineLocalIndex?: Readonly<Record<number, number>>;
   connecting?: boolean;
   onUpdateSettings: (patch: Partial<GameSettings>) => void;
   onAddDevice: (device: DeviceId) => void;
@@ -44,12 +46,78 @@ function mapTitle(id: string): string {
   return t(`map.${id}` as TranslationKey);
 }
 
+function settingsKey(s: GameSettings): string {
+  return JSON.stringify([
+    s.mode,
+    s.mapId,
+    s.friendlyFire,
+    s.shareCombo,
+    s.shareUnlock,
+    s.zombiesInDeathmatch,
+    s.killLimit,
+    s.timeLimit,
+    s.aimAssist,
+    s.test ?? null,
+  ]);
+}
+
+/**
+ * True when two lobby snapshots should render identically. Measured ping values are ignored:
+ * the host rebroadcasts the lobby every ~1.5s as pongs arrive, and rebuilding the DOM for those
+ * snapshots resets the panel's scroll offset and drops in-flight taps. Ping-only changes are
+ * applied in place by `updateLobbyPings` instead.
+ */
+export function sameLobbyView(a: LobbySnapshot | null, b: LobbySnapshot | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  if (a.code !== b.code || a.started !== b.started) return false;
+  if (settingsKey(a.settings) !== settingsKey(b.settings)) return false;
+  if (a.players.length !== b.players.length) return false;
+  return a.players.every((p, i) => {
+    const q = b.players[i];
+    return (
+      p.id === q.id &&
+      p.slot === q.slot &&
+      p.name === q.name &&
+      p.peerId === q.peerId &&
+      p.isHost === q.isHost &&
+      p.localIndex === q.localIndex &&
+      (p.appearance === q.appearance ||
+        (!!p.appearance && !!q.appearance && appearancesEqual(p.appearance, q.appearance)))
+    );
+  });
+}
+
+/** Patch ping badges in place (no DOM rebuild) after a ping-only lobby snapshot arrives. */
+export function updateLobbyPings(root: HTMLElement, players: readonly Pick<LobbyPlayerInfo, 'id' | 'pingMs'>[]): void {
+  for (const p of players) {
+    const badge = root.querySelector<HTMLElement>(`[data-ping-player="${p.id}"]`);
+    if (badge) badge.textContent = t('lobby.ping', { ms: p.pingMs });
+  }
+}
+
+const FOCUS_ATTRS = ['data-btn', 'data-ctl', 'data-add', 'data-remove', 'data-customize'] as const;
+
+function focusSelector(root: HTMLElement, el: Element | null): string | null {
+  if (!(el instanceof HTMLElement) || !root.contains(el)) return null;
+  for (const attr of FOCUS_ATTRS) {
+    if (el.hasAttribute(attr)) return `[${attr}="${el.getAttribute(attr)}"]`;
+  }
+  return null;
+}
+
 export function renderLobby(root: HTMLElement, props: LobbyViewProps): void {
   const { variant, settings } = props;
   const isHostOrLocal = variant !== 'client';
   const availMaps = mapsForMode(settings.mode);
   const records = loadRecords();
   const rec = records[settings.mapId];
+
+  // A lobby re-render replaces the whole panel. Keep the user's scroll position and focused
+  // control so host-driven updates (settings, roster) don't yank a scrolled mobile menu to the top.
+  const prevPanel = root.querySelector<HTMLElement>('.lobby-panel');
+  const prevScrollTop = prevPanel?.scrollTop ?? 0;
+  const prevFocus = focusSelector(root, document.activeElement);
 
   const totalCount = props.onlinePlayers ? props.onlinePlayers.length : props.localEntries.length;
   const canStart =
@@ -149,7 +217,14 @@ export function renderLobby(root: HTMLElement, props: LobbyViewProps): void {
       .map((p) => {
         const col = appearanceHexColor(p.appearance, p.slot);
         const hostBadge = p.isHost ? `<span class="badge gold">${t('lobby.hostTag')}</span>` : '';
-        const pingBadge = !p.isHost ? `<span class="badge">${t('lobby.ping', { ms: p.pingMs })}</span>` : '';
+        const pingBadge = !p.isHost
+          ? `<span class="badge" data-ping-player="${p.id}">${t('lobby.ping', { ms: p.pingMs })}</span>`
+          : '';
+        const localIndex = props.onlineLocalIndex?.[p.id];
+        const customBtn =
+          localIndex !== undefined && props.onCustomizeLocal
+            ? `<button class="small secondary" data-customize="${localIndex}">${t('char.customize')}</button>`
+            : '';
         return `
           <div class="player-row">
             <div class="row">
@@ -157,7 +232,7 @@ export function renderLobby(root: HTMLElement, props: LobbyViewProps): void {
               <strong>${p.name}</strong>
               ${hostBadge}
             </div>
-            <div class="row">${pingBadge}</div>
+            <div class="row">${customBtn}${pingBadge}</div>
           </div>
         `;
       })
@@ -233,7 +308,7 @@ export function renderLobby(root: HTMLElement, props: LobbyViewProps): void {
       : `<button class="primary" data-btn="start" data-autofocus="true" ${canStart ? '' : 'disabled'}>${t('menu.start')}</button>`;
 
   root.innerHTML = `
-    <div class="panel wide">
+    <div class="panel wide lobby-panel">
       <div class="row-between" style="margin-bottom:12px">
         <h2 style="margin:0">${t(titleKey)}</h2>
         <button class="small" data-back="true" data-btn="back">${variant === 'host' || variant === 'client' ? t('lobby.leave') : t('menu.back')}</button>
@@ -312,6 +387,10 @@ export function renderLobby(root: HTMLElement, props: LobbyViewProps): void {
   root.querySelectorAll<HTMLButtonElement>('[data-customize]').forEach((btn) => {
     btn.addEventListener('click', () => props.onCustomizeLocal?.(Number(btn.dataset.customize)));
   });
+
+  const panelEl = root.querySelector<HTMLElement>('.lobby-panel');
+  if (panelEl && prevPanel) panelEl.scrollTop = prevScrollTop;
+  if (prevFocus) root.querySelector<HTMLElement>(prevFocus)?.focus({ preventScroll: true });
 }
 
 export function renderJoinPrompt(

@@ -105,7 +105,8 @@ test.describe('Zombie Rush browser smoke tests', () => {
       });
     });
 
-    const pressButton = async (btnIndex: number, holdMs = 120) => {
+    // Headless SwiftShader can take >120ms between menu poll frames; hold long enough to be sampled.
+    const pressButton = async (btnIndex: number, holdMs = 400) => {
       await page.evaluate((idx) => (window as unknown as { __setPad: (p: unknown) => void }).__setPad({ pressed: [idx] }), btnIndex);
       await page.waitForTimeout(holdMs);
       await page.evaluate(() => (window as unknown as { __setPad: (p: unknown) => void }).__setPad({ pressed: [] }));
@@ -199,5 +200,82 @@ test.describe('Zombie Rush browser smoke tests', () => {
     await clientPage.screenshot({ path: path.join(SHOTS_DIR, '05-online-client.png') });
     expect(hostErrors).toEqual([]);
     expect(clientErrors).toEqual([]);
+  });
+});
+
+test.describe('Zombie Rush mobile portrait online lobby', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+
+  test('client lobby keeps its scroll position and can customize appearance while ping updates arrive', async ({
+    context,
+  }) => {
+    const errors: string[] = [];
+    const watch = (page: import('@playwright/test').Page) => {
+      page.on('console', (msg) => {
+        if (msg.type() === 'error') errors.push(msg.text());
+      });
+      page.on('pageerror', (err) => errors.push(String(err)));
+    };
+
+    const hostPage = await context.newPage();
+    watch(hostPage);
+    await hostPage.goto('/?transport=broadcast');
+    await hostPage.click('[data-btn="host"]');
+
+    const codeLocator = hostPage.locator('[data-testid="room-code"]');
+    await expect(codeLocator).toHaveText(/^[A-Z0-9]{6}$/);
+    const code = (await codeLocator.textContent())!.trim();
+
+    const clientPage = await context.newPage();
+    watch(clientPage);
+    await clientPage.goto(`/?transport=broadcast#join=${code}`);
+    await expect.poll(() => clientPage.evaluate(() => window.__debug?.getScreen())).toBe('lobby-client');
+    await expect(clientPage.locator('.player-row')).toHaveCount(2);
+
+    // The portrait lobby overflows its scrollable panel; Customize lives below the fold.
+    const scrolled = await clientPage.evaluate(() => {
+      const panel = document.querySelector<HTMLElement>('.lobby-panel')!;
+      panel.scrollTop = panel.scrollHeight;
+      return { top: panel.scrollTop, overflow: panel.scrollHeight - panel.clientHeight };
+    });
+    expect(scrolled.overflow).toBeGreaterThan(40);
+    expect(scrolled.top).toBeGreaterThan(0);
+
+    // Ping round-trips arrive every 1.5s. They must not rebuild the lobby and reset scrollTop to 0.
+    await clientPage.waitForTimeout(3600);
+    const topAfterPings = await clientPage.evaluate(
+      () => document.querySelector<HTMLElement>('.lobby-panel')!.scrollTop,
+    );
+    expect(topAfterPings).toBeGreaterThan(0);
+    await clientPage.screenshot({ path: path.join(SHOTS_DIR, '06-mobile-client-lobby.png') });
+
+    // The joined player's own roster row offers Customize (the host row does not).
+    await expect(clientPage.locator('.player-row [data-customize]')).toHaveCount(1);
+    await clientPage.locator('.player-row [data-customize]').click();
+    await expect.poll(() => clientPage.evaluate(() => window.__debug?.getScreen())).toBe('char-editor');
+
+    // Pick a swatch: the host acks the local-offer update with another WELCOME, which must not
+    // bounce the client out of the editor back to the top of the lobby.
+    const color = clientPage.locator('[data-color="4"]');
+    await color.click();
+    await clientPage.waitForTimeout(600);
+    await expect.poll(() => clientPage.evaluate(() => window.__debug?.getScreen())).toBe('char-editor');
+    await expect(color).toHaveClass(/active/);
+    await clientPage.screenshot({ path: path.join(SHOTS_DIR, '07-mobile-character-editor.png') });
+
+    await clientPage.locator('[data-btn="done-primary"]').click();
+    await expect.poll(() => clientPage.evaluate(() => window.__debug?.getScreen())).toBe('lobby-client');
+
+    // Both lobby views observe the new outfit color from the host's authoritative roster.
+    const expectedColor = 'rgb(168, 85, 247)';
+    const readLocalColor = (page: import('@playwright/test').Page) =>
+      page.evaluate(() => {
+        const dots = Array.from(document.querySelectorAll<HTMLElement>('.player-row .player-dot'));
+        return dots.map((d) => getComputedStyle(d).backgroundColor);
+      });
+    await expect.poll(async () => (await readLocalColor(clientPage)).at(-1)).toBe(expectedColor);
+    await expect.poll(async () => (await readLocalColor(hostPage)).at(-1)).toBe(expectedColor);
+
+    expect(errors).toEqual([]);
   });
 });

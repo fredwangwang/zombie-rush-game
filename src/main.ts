@@ -38,7 +38,13 @@ import { disposeCharacterEditorPreview, renderCharacterEditor } from './ui/chara
 import { renderGameOver } from './ui/gameOver';
 import { renderHelp } from './ui/help';
 import { HudView } from './ui/hud';
-import { renderJoinPrompt, renderLobby, type LocalRosterEntry } from './ui/lobby';
+import {
+  renderJoinPrompt,
+  renderLobby,
+  sameLobbyView,
+  updateLobbyPings,
+  type LocalRosterEntry,
+} from './ui/lobby';
 import { renderMainMenu } from './ui/mainMenu';
 import { renderPause } from './ui/pause';
 import { renderSettings } from './ui/settings';
@@ -127,6 +133,8 @@ function boot(): void {
   let hostSession: HostSession | null = null;
   let clientSession: ClientSession | null = null;
   let activeLobby: LobbySnapshot | null = null;
+  /** The online lobby snapshot the on-screen lobby was last built from. */
+  let renderedLobby: LobbySnapshot | null = null;
   let roomCode = '';
   let joinError = '';
   let connecting = false;
@@ -284,6 +292,7 @@ function boot(): void {
     clientSession?.dispose();
     clientSession = null;
     activeLobby = null;
+    renderedLobby = null;
     roomCode = '';
     connecting = false;
   };
@@ -464,7 +473,11 @@ function boot(): void {
       hostSession = new HostSession(tr, roomCode, settings, {
         onLobbyChange: (lobby) => {
           activeLobby = lobby;
-          if (screen === 'lobby-host') renderCurrentScreen();
+          if (screen !== 'lobby-host') return;
+          // Ping RTT snapshots arrive every ~1.5s. Patch those badges in place instead of
+          // rebuilding the lobby panel (which would reset its scroll position and drop taps).
+          if (sameLobbyView(renderedLobby, lobby)) updateLobbyPings(uiRoot, lobby.players);
+          else renderCurrentScreen();
         },
         onPeerJoined: () => showToast(t('toast.peerJoined')),
         onPeerLeft: (names) => showToast(t('toast.peerDisconnected', { name: names.join(', ') })),
@@ -550,7 +563,10 @@ function boot(): void {
             renderer.loadMap(getMap(lobby.settings.mapId));
           }
           settings = { ...lobby.settings };
-          if (screen === 'lobby-client') renderCurrentScreen();
+          if (screen !== 'lobby-client') return;
+          // Only rebuild the lobby when something visible changed; ping-only snapshots are patched.
+          if (sameLobbyView(renderedLobby, lobby)) updateLobbyPings(uiRoot, lobby.players);
+          else renderCurrentScreen();
         },
         onGameStart: (msg) => {
           if (!clientSession) return;
@@ -645,12 +661,30 @@ function boot(): void {
             : screen === 'lobby-host'
               ? 'host'
               : 'client';
+      // Mark this device's online roster rows so the Customize button sits on the player's own
+      // row (instead of only in the local-device chips below the fold on a portrait phone).
+      const localOnlineIds =
+        variant === 'host'
+          ? hostSession?.localPlayerIds
+          : variant === 'client'
+            ? clientSession?.localPlayerIds
+            : undefined;
+      const onlineLocalIndex: Record<number, number> = {};
+      if (localOnlineIds) {
+        for (const p of activeLobby?.players ?? []) {
+          const i = localOnlineIds.indexOf(p.id);
+          if (i < 0) continue;
+          const localIdx = p.localIndex ?? localEntries[i]?.localIndex;
+          if (localIdx !== undefined) onlineLocalIndex[p.id] = localIdx;
+        }
+      }
       renderLobby(uiRoot, {
         variant,
         roomCode,
         settings,
         localEntries,
         onlinePlayers: variant === 'host' || variant === 'client' ? (activeLobby?.players ?? []) : undefined,
+        onlineLocalIndex,
         connecting,
         onUpdateSettings: updateSettings,
         onAddDevice: (d) => {
@@ -675,6 +709,7 @@ function boot(): void {
           openMenu();
         },
       });
+      renderedLobby = variant === 'host' || variant === 'client' ? activeLobby : null;
     } else if (screen === 'char-editor') {
       const entryIdx = Math.max(0, localEntries.findIndex((e) => e.localIndex === charEditorLocalIdx));
       const entry = localEntries[entryIdx];

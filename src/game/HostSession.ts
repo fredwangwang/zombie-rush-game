@@ -110,6 +110,7 @@ export class HostSession implements GameSession {
       peerId: s.peerId,
       isHost: s.peerId === 'host',
       pingMs: s.peerId === 'host' ? 0 : (this.peerPings.get(s.peerId) ?? 0),
+      localIndex: s.localIndex,
       appearance: s.appearance,
     }));
     return {

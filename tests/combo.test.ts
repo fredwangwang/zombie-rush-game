@@ -39,8 +39,8 @@ describe('combo system', () => {
   });
 
   it('decays non-linearly: low combos hold long, high combos drop faster and refill per step', () => {
-    expect(comboDuration(1)).toBeGreaterThan(7.5);
-    expect(comboDuration(2)).toBeGreaterThan(7.0);
+    expect(comboDuration(1)).toBeGreaterThan(5.0);
+    expect(comboDuration(2)).toBeGreaterThan(4.5);
     expect(comboDuration(5)).toBeGreaterThan(comboDuration(15));
     expect(comboDuration(15)).toBeGreaterThan(comboDuration(30));
     expect(comboDuration(30)).toBeGreaterThan(comboDuration(50));
@@ -60,8 +60,8 @@ describe('combo system', () => {
     for (let i = 0; i < 3; i++) registerKill(w, lowP, 10);
     for (let i = 0; i < 50; i++) registerKill(w, highP, 10);
 
-    // Low combo (3x) easily survives 5 seconds without dropping
-    updateCombo(w, lowP, 5);
+    // Low combo (3x) survives 3 seconds without dropping
+    updateCombo(w, lowP, 3);
     expect(lowP.combo).toBe(3);
     expect(lowP.comboTimer).toBeGreaterThan(0);
 
@@ -71,9 +71,9 @@ describe('combo system', () => {
     expect(lowP.combo).toBe(2);
     expect(lowP.comboTimer).toBeCloseTo(comboDuration(2) - 0.05, 5);
 
-    // High combo (50x) loses multiple levels within 3 seconds
-    updateCombo(w, highP, 3);
-    expect(highP.combo).toBeLessThan(47);
+    // High combo (50x) loses multiple levels within 2 seconds
+    updateCombo(w, highP, 2);
+    expect(highP.combo).toBeLessThan(46);
 
     // After plenty of time, decays all the way to 0
     updateCombo(w, lowP, 40);

@@ -30,13 +30,13 @@ export const PLAYER = {
 
 export const COMBO = {
   /** Hold duration (seconds) for 1x combo before stepping down to 0. */
-  maxDuration: 8.5,
+  maxDuration: 5.5,
   /** Asymptotic minimum step duration (seconds) at extreme combos. */
-  minDuration: 0.14,
+  minDuration: 0.05,
   /** Combo level where duration reaches roughly halfway between max and min. */
-  halfPoint: 12,
+  halfPoint: 8,
   /** Steepness exponent: generous at low combos, accelerating at high combos. */
-  exponent: 1.85,
+  exponent: 1.7,
   /** Combo threshold where radiant white flame tier activates. */
   blazeThreshold: 50,
   /** Extra decay speed per additional player when co-op shared combo is on (matches spawn rate scaling). */

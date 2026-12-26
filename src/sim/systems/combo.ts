@@ -1,4 +1,4 @@
-import { COMBO } from '../../config/balance';
+import { comboDuration } from '../../config/balance';
 import { MAX_WEAPON_LEVEL, UPGRADE_STEP, WEAPONS, ammoPerCrateFor, maxAmmoFor } from '../../config/weapons';
 import { WEAPON_ORDER, type Player } from '../types';
 import type { World } from '../World';
@@ -44,16 +44,17 @@ export function registerKill(world: World, p: Player, baseScore: number): void {
     let cur = 0;
     for (const q of world.players) if (q.combo > cur) cur = q.combo;
     const next = cur + 1;
+    const dur = comboDuration(next);
     for (const q of world.players) {
       q.combo = next;
       if (next > q.bestCombo) q.bestCombo = next;
-      q.comboTimer = COMBO.window;
+      q.comboTimer = dur;
     }
     p.score += baseScore * Math.max(1, next);
   } else {
     p.combo++;
     if (p.combo > p.bestCombo) p.bestCombo = p.combo;
-    p.comboTimer = COMBO.window;
+    p.comboTimer = comboDuration(p.combo);
     p.score += baseScore * Math.max(1, p.combo);
   }
 
@@ -97,9 +98,12 @@ export function updateCombo(_world: World, p: Player, dt: number): void {
   p.comboTimer -= dt;
   while (p.comboTimer <= 0 && p.combo > 0) {
     p.combo--;
-    p.comboTimer += COMBO.decayStep;
+    if (p.combo > 0) {
+      p.comboTimer += comboDuration(p.combo);
+    } else {
+      p.comboTimer = 0;
+    }
   }
-  if (p.combo === 0) p.comboTimer = 0;
 }
 
 export function updateSharedCombo(world: World, dt: number): void {
@@ -116,9 +120,12 @@ export function updateSharedCombo(world: World, dt: number): void {
     timer -= dt;
     while (timer <= 0 && combo > 0) {
       combo--;
-      timer += COMBO.decayStep;
+      if (combo > 0) {
+        timer += comboDuration(combo);
+      } else {
+        timer = 0;
+      }
     }
-    if (combo === 0) timer = 0;
   }
   for (const q of world.players) {
     q.combo = combo;

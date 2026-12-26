@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { COMBO } from '../src/config/balance';
+import { COMBO, comboDuration } from '../src/config/balance';
 import { warehouse } from '../src/config/maps/warehouse';
 import { WEAPONS } from '../src/config/weapons';
 import { World } from '../src/sim/World';
 import { registerKill, updateCombo } from '../src/sim/systems/combo';
 import { hasWeapon } from '../src/sim/systems/playerSystem';
 import { DEFAULT_SETTINGS, WEAPON_ORDER } from '../src/sim/types';
+import { comboRarityFor } from '../src/ui/hud';
 
 describe('combo system', () => {
   it('increments multiplier, unlocks all weapons at thresholds, and upgrades them', () => {
@@ -37,28 +38,60 @@ describe('combo system', () => {
     expect(p.bestCombo).toBe(65);
   });
 
-  it('decays combo after window expires without kills', () => {
+  it('decays non-linearly: low combos hold long, high combos drop faster and refill per step', () => {
+    expect(comboDuration(1)).toBeGreaterThan(7.5);
+    expect(comboDuration(2)).toBeGreaterThan(7.0);
+    expect(comboDuration(5)).toBeGreaterThan(comboDuration(15));
+    expect(comboDuration(15)).toBeGreaterThan(comboDuration(30));
+    expect(comboDuration(30)).toBeGreaterThan(comboDuration(50));
+    expect(comboDuration(50)).toBeGreaterThan(comboDuration(100));
+    expect(comboDuration(100)).toBeGreaterThanOrEqual(COMBO.minDuration);
+
     const w = new World({
       map: warehouse,
       settings: { ...DEFAULT_SETTINGS, mode: 'survival' },
-      players: [{ id: 1, slot: 0, name: 'P1', group: 0, aimAssist: false }],
+      players: [
+        { id: 1, slot: 0, name: 'P1', group: 0, aimAssist: false },
+        { id: 2, slot: 1, name: 'P2', group: 0, aimAssist: false },
+      ],
       seed: 1,
     });
-    const p = w.players[0];
-    for (let i = 0; i < 10; i++) registerKill(w, p, 10);
-    expect(p.combo).toBe(10);
+    const [lowP, highP] = w.players;
+    for (let i = 0; i < 3; i++) registerKill(w, lowP, 10);
+    for (let i = 0; i < 50; i++) registerKill(w, highP, 10);
 
-    // Just before window ends: still 10
-    updateCombo(w, p, COMBO.window - 0.1);
-    expect(p.combo).toBe(10);
+    // Low combo (3x) easily survives 5 seconds without dropping
+    updateCombo(w, lowP, 5);
+    expect(lowP.combo).toBe(3);
+    expect(lowP.comboTimer).toBeGreaterThan(0);
 
-    // Past window + several decay steps
-    updateCombo(w, p, 0.1 + COMBO.decayStep * 5);
-    expect(p.combo).toBeLessThan(10);
+    // Stepping just past remaining timer drops 3 -> 2 and refills timer for 2x
+    const rem = lowP.comboTimer;
+    updateCombo(w, lowP, rem + 0.05);
+    expect(lowP.combo).toBe(2);
+    expect(lowP.comboTimer).toBeCloseTo(comboDuration(2) - 0.05, 5);
 
-    // After plenty of time: decays all the way to 0
-    updateCombo(w, p, 10);
-    expect(p.combo).toBe(0);
+    // High combo (50x) loses multiple levels within 3 seconds
+    updateCombo(w, highP, 3);
+    expect(highP.combo).toBeLessThan(47);
+
+    // After plenty of time, decays all the way to 0
+    updateCombo(w, lowP, 40);
+    expect(lowP.combo).toBe(0);
+    expect(lowP.comboTimer).toBe(0);
+  });
+
+  it('maps combo tiers to rarity colors and activates white flames at 50x+', () => {
+    expect(comboRarityFor(2).tier).toBe('common');
+    expect(comboRarityFor(5).tier).toBe('uncommon');
+    expect(comboRarityFor(10).tier).toBe('rare');
+    expect(comboRarityFor(20).tier).toBe('epic');
+    expect(comboRarityFor(30).tier).toBe('legendary');
+    expect(comboRarityFor(40).tier).toBe('mythic');
+    expect(comboRarityFor(49).blazing).toBe(false);
+    expect(comboRarityFor(50).tier).toBe('blazing');
+    expect(comboRarityFor(50).blazing).toBe(true);
+    expect(comboRarityFor(99).blazing).toBe(true);
   });
 
   it('keeps combos and unlocks independent by default in co-op', () => {

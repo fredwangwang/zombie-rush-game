@@ -29,11 +29,27 @@ export const PLAYER = {
 };
 
 export const COMBO = {
-  /** Seconds after a kill before the multiplier starts decaying. */
-  window: 2.6,
-  /** While decaying, lose one step every N seconds. */
-  decayStep: 0.12,
+  /** Hold duration (seconds) for 1x combo before stepping down to 0. */
+  maxDuration: 8.5,
+  /** Asymptotic minimum step duration (seconds) at extreme combos. */
+  minDuration: 0.14,
+  /** Combo level where duration reaches roughly halfway between max and min. */
+  halfPoint: 12,
+  /** Steepness exponent: generous at low combos, accelerating at high combos. */
+  exponent: 1.85,
+  /** Combo threshold where radiant white flame tier activates. */
+  blazeThreshold: 50,
 };
+
+/**
+ * Duration (seconds) that combo level `n` lasts before stepping down to `n - 1`.
+ * Low combos hold generously; higher combos drain progressively faster.
+ */
+export function comboDuration(n: number): number {
+  if (n <= 0) return 0;
+  const x = Math.max(0, n - 1) / COMBO.halfPoint;
+  return COMBO.minDuration + (COMBO.maxDuration - COMBO.minDuration) / (1 + x ** COMBO.exponent);
+}
 
 export const DROPS = {
   ammo: 0.11,

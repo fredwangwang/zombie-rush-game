@@ -88,7 +88,8 @@ function renderRulesTab(): string {
         <div class="help-card">
           <div class="help-card-title">${t('help.rule.combo.title')}</div>
           <div class="help-card-body">${t('help.rule.combo.body', {
-            window: COMBO.window,
+            maxDur: COMBO.maxDuration,
+            blaze: COMBO.blazeThreshold,
             step: UPGRADE_STEP,
             maxLv: MAX_WEAPON_LEVEL,
           })}</div>

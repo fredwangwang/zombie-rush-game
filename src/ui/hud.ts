@@ -1,7 +1,260 @@
-import { COMBO, SURVIVAL } from '../config/balance';
+import { COMBO, SURVIVAL, comboDuration } from '../config/balance';
 import { appearanceHexColor } from '../config/appearance';
 import { t, type TranslationKey } from '../i18n';
 import { WEAPON_ORDER, type Player, type SimEvent, type ViewState } from '../sim/types';
+
+export type ComboRarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary' | 'mythic' | 'blazing';
+
+export interface ComboRarityStyle {
+  tier: ComboRarity;
+  fillStart: string;
+  fillEnd: string;
+  border: string;
+  glow: string;
+  blazing: boolean;
+}
+
+export function comboRarityFor(combo: number): ComboRarityStyle {
+  if (combo >= COMBO.blazeThreshold) {
+    return {
+      tier: 'blazing',
+      fillStart: '#dbeafe',
+      fillEnd: '#ffffff',
+      border: '#ffffff',
+      glow: 'rgba(255, 255, 255, 0.95)',
+      blazing: true,
+    };
+  }
+  if (combo >= 40) {
+    return {
+      tier: 'mythic',
+      fillStart: '#e11d48',
+      fillEnd: '#fda4af',
+      border: '#fb7185',
+      glow: 'rgba(244, 63, 94, 0.82)',
+      blazing: false,
+    };
+  }
+  if (combo >= 30) {
+    return {
+      tier: 'legendary',
+      fillStart: '#ea580c',
+      fillEnd: '#fde047',
+      border: '#fbbf24',
+      glow: 'rgba(245, 158, 11, 0.82)',
+      blazing: false,
+    };
+  }
+  if (combo >= 20) {
+    return {
+      tier: 'epic',
+      fillStart: '#9333ea',
+      fillEnd: '#e879f9',
+      border: '#c084fc',
+      glow: 'rgba(168, 85, 247, 0.8)',
+      blazing: false,
+    };
+  }
+  if (combo >= 10) {
+    return {
+      tier: 'rare',
+      fillStart: '#0284c7',
+      fillEnd: '#7dd3fc',
+      border: '#38bdf8',
+      glow: 'rgba(14, 165, 233, 0.78)',
+      blazing: false,
+    };
+  }
+  if (combo >= 5) {
+    return {
+      tier: 'uncommon',
+      fillStart: '#16a34a',
+      fillEnd: '#86efac',
+      border: '#4ade80',
+      glow: 'rgba(34, 197, 94, 0.72)',
+      blazing: false,
+    };
+  }
+  return {
+    tier: 'common',
+    fillStart: '#94a3b8',
+    fillEnd: '#f1f5f9',
+    border: '#cbd5e1',
+    glow: 'rgba(203, 213, 225, 0.55)',
+    blazing: false,
+  };
+}
+
+interface ComboBadgeView {
+  root: HTMLDivElement;
+  auraEl: HTMLSpanElement;
+  hollowEl: HTMLSpanElement;
+  fillEl: HTMLSpanElement;
+  baseClass: string;
+}
+
+function createComboBadge(baseClass: string): ComboBadgeView {
+  const root = document.createElement('div');
+  root.className = `combo-art ${baseClass}`;
+  root.style.display = 'none';
+
+  const flames = document.createElement('span');
+  flames.className = 'combo-flames';
+  flames.setAttribute('aria-hidden', 'true');
+  for (let i = 1; i <= 8; i++) {
+    const f = document.createElement('span');
+    f.className = `flame f${i}`;
+    flames.appendChild(f);
+  }
+
+  const auraEl = document.createElement('span');
+  auraEl.className = 'combo-layer combo-aura';
+  auraEl.setAttribute('aria-hidden', 'true');
+
+  const hollowEl = document.createElement('span');
+  hollowEl.className = 'combo-layer combo-hollow';
+  hollowEl.setAttribute('aria-hidden', 'true');
+
+  const fillEl = document.createElement('span');
+  fillEl.className = 'combo-layer combo-fill-text';
+
+  root.append(flames, auraEl, hollowEl, fillEl);
+  return { root, auraEl, hollowEl, fillEl, baseClass };
+}
+
+function updateComboBadge(badge: ComboBadgeView, combo: number, timer: number, label: string, visible: boolean): void {
+  if (!visible || combo < 2) {
+    if (badge.root.style.display !== 'none') badge.root.style.display = 'none';
+    return;
+  }
+  const dur = comboDuration(combo);
+  const pct = dur > 0 ? Math.max(0, Math.min(100, (timer / dur) * 100)) : 0;
+  const style = comboRarityFor(combo);
+  const nextClass = `combo-art ${badge.baseClass} tier-${style.tier}${style.blazing ? ' blazing' : ''}`;
+  if (badge.root.className !== nextClass) badge.root.className = nextClass;
+  if (badge.root.style.display !== 'inline-grid') badge.root.style.display = 'inline-grid';
+
+  badge.root.style.setProperty('--c-start', style.fillStart);
+  badge.root.style.setProperty('--c-end', style.fillEnd);
+  badge.root.style.setProperty('--c-stroke', style.border);
+  badge.root.style.setProperty('--c-glow', style.glow);
+  badge.root.style.setProperty('--pct', `${pct.toFixed(2)}%`);
+
+  if (badge.fillEl.textContent !== label) {
+    badge.auraEl.textContent = label;
+    badge.hollowEl.textContent = label;
+    badge.fillEl.textContent = label;
+  }
+}
+
+interface CornerView {
+  root: HTMLDivElement;
+  nameEl: HTMLElement;
+  comboBadge: ComboBadgeView;
+  statEl: HTMLSpanElement;
+  hpFillEl: HTMLDivElement;
+  armorRowEl: HTMLDivElement;
+  armorFillEl: HTMLDivElement;
+  armorTagEl: HTMLSpanElement;
+  chargeTrackEl: HTMLDivElement;
+  chargeFillEl: HTMLDivElement;
+  statusEl: HTMLDivElement;
+  weaponNameEl: HTMLSpanElement;
+  weaponLvlEl: HTMLSpanElement;
+  ammoEl: HTMLElement;
+  slots: HTMLDivElement[];
+}
+
+function createCornerView(idx: number): CornerView {
+  const root = document.createElement('div');
+  root.className = `hud-corner c${idx}`;
+  root.style.display = 'none';
+
+  const header = document.createElement('div');
+  header.className = 'row-between';
+  const nameEl = document.createElement('strong');
+  const rightWrap = document.createElement('div');
+  rightWrap.className = 'row';
+  rightWrap.style.gap = '6px';
+  rightWrap.style.flexWrap = 'nowrap';
+  const comboBadge = createComboBadge('combo-chip');
+  const statEl = document.createElement('span');
+  statEl.style.fontWeight = '700';
+  statEl.style.whiteSpace = 'nowrap';
+  rightWrap.append(comboBadge.root, statEl);
+  header.append(nameEl, rightWrap);
+
+  const hpTrack = document.createElement('div');
+  hpTrack.className = 'hp-track';
+  const hpFillEl = document.createElement('div');
+  hpFillEl.className = 'hp-fill';
+  hpTrack.appendChild(hpFillEl);
+
+  const armorRowEl = document.createElement('div');
+  armorRowEl.className = 'armor-row';
+  armorRowEl.style.display = 'none';
+  const armorTrack = document.createElement('div');
+  armorTrack.className = 'armor-track';
+  const armorFillEl = document.createElement('div');
+  armorFillEl.className = 'armor-fill';
+  armorTrack.appendChild(armorFillEl);
+  const armorTagEl = document.createElement('span');
+  armorTagEl.className = 'armor-tag';
+  armorRowEl.append(armorTrack, armorTagEl);
+
+  const chargeTrackEl = document.createElement('div');
+  chargeTrackEl.className = 'charge-track';
+  chargeTrackEl.style.display = 'none';
+  const chargeFillEl = document.createElement('div');
+  chargeFillEl.className = 'charge-fill';
+  chargeTrackEl.appendChild(chargeFillEl);
+
+  const statusEl = document.createElement('div');
+  statusEl.style.fontWeight = '700';
+  statusEl.style.display = 'none';
+
+  const weaponRow = document.createElement('div');
+  weaponRow.className = 'row-between';
+  const weaponWrap = document.createElement('span');
+  const weaponNameEl = document.createElement('span');
+  const weaponLvlEl = document.createElement('span');
+  weaponLvlEl.style.color = '#facc15';
+  weaponWrap.append(weaponNameEl, weaponLvlEl);
+  const ammoEl = document.createElement('strong');
+  ammoEl.style.fontFamily = 'monospace';
+  ammoEl.style.fontSize = '14px';
+  weaponRow.append(weaponWrap, ammoEl);
+
+  const strip = document.createElement('div');
+  strip.className = 'weapon-strip';
+  const slots: HTMLDivElement[] = [];
+  for (let i = 0; i < WEAPON_ORDER.length; i++) {
+    const slot = document.createElement('div');
+    slot.className = 'w-slot';
+    slot.textContent = i === 9 ? '0' : String(i + 1);
+    strip.appendChild(slot);
+    slots.push(slot);
+  }
+
+  root.append(header, hpTrack, armorRowEl, chargeTrackEl, statusEl, weaponRow, strip);
+  return {
+    root,
+    nameEl,
+    comboBadge,
+    statEl,
+    hpFillEl,
+    armorRowEl,
+    armorFillEl,
+    armorTagEl,
+    chargeTrackEl,
+    chargeFillEl,
+    statusEl,
+    weaponNameEl,
+    weaponLvlEl,
+    ammoEl,
+    slots,
+  };
+}
 
 export class HudView {
   private root: HTMLElement;
@@ -9,10 +262,10 @@ export class HudView {
   private topSub: HTMLSpanElement;
   private ffBadge: HTMLSpanElement;
   private testPanelBtn: HTMLButtonElement;
-  private comboEl: HTMLDivElement;
+  private centerCombo: ComboBadgeView;
   private bannerEl: HTMLDivElement;
   private splitDividersEl: HTMLDivElement;
-  private corners: HTMLDivElement[] = [];
+  private corners: CornerView[] = [];
   private bannerTimer = 0;
 
   constructor(root: HTMLElement, onOpenTestPanel?: () => void) {
@@ -41,9 +294,8 @@ export class HudView {
     this.testPanelBtn.addEventListener('click', () => onOpenTestPanel?.());
     bar.append(this.topTitle, this.topSub, this.ffBadge, this.testPanelBtn);
 
-    this.comboEl = document.createElement('div');
-    this.comboEl.className = 'hud-combo';
-    top.append(bar, this.comboEl);
+    this.centerCombo = createComboBadge('hud-combo');
+    top.append(bar, this.centerCombo.root);
     this.root.appendChild(top);
 
     this.bannerEl = document.createElement('div');
@@ -51,11 +303,9 @@ export class HudView {
     this.root.appendChild(this.bannerEl);
 
     for (let i = 0; i < 4; i++) {
-      const c = document.createElement('div');
-      c.className = `hud-corner c${i}`;
-      c.style.display = 'none';
-      this.root.appendChild(c);
-      this.corners.push(c);
+      const corner = createCornerView(i);
+      this.root.appendChild(corner.root);
+      this.corners.push(corner);
     }
     this.setVisible(false);
   }
@@ -157,18 +407,10 @@ export class HudView {
           bestTimer = p.comboTimer;
         }
       }
-      if (bestCombo >= 2) {
-        const pct = Math.max(0, Math.min(100, (bestTimer / COMBO.window) * 100));
-        const label = t(isSharedCombo ? 'hud.sharedCombo' : 'hud.combo', { n: bestCombo });
-        this.comboEl.style.display = 'flex';
-        this.comboEl.innerHTML = `<span>${label}</span><div class="hud-combo-bar"><div class="hud-combo-fill" style="width:${pct.toFixed(0)}%"></div></div>`;
-      } else {
-        this.comboEl.style.display = 'none';
-        this.comboEl.innerHTML = '';
-      }
+      const label = bestCombo >= 2 ? t('hud.combo', { n: bestCombo }) : '';
+      updateComboBadge(this.centerCombo, bestCombo, bestTimer, label, true);
     } else {
-      this.comboEl.style.display = 'none';
-      this.comboEl.innerHTML = '';
+      updateComboBadge(this.centerCombo, 0, 0, '', false);
     }
 
     // Per-player corners: in split-screen, align each local player's HUD card to their viewport corner
@@ -185,91 +427,89 @@ export class HudView {
       for (const p of state.players) orderedPlayers.push(p);
     }
 
+    const isDm = state.mode.kind === 'deathmatch' || state.mode.kind === 'test';
     for (let i = 0; i < 4; i++) {
-      const el = this.corners[i];
+      const corner = this.corners[i];
       const p = orderedPlayers[i];
       if (!p) {
-        el.style.display = 'none';
+        if (corner.root.style.display !== 'none') corner.root.style.display = 'none';
         continue;
       }
-      el.style.display = 'block';
-      this.renderPlayerCorner(el, p, state.mode.kind === 'deathmatch' || state.mode.kind === 'test', showPersonalCombo);
+      if (corner.root.style.display !== 'block') corner.root.style.display = 'block';
+      this.renderPlayerCorner(corner, p, isDm, showPersonalCombo);
     }
   }
 
-  private renderPlayerCorner(el: HTMLDivElement, p: Player, isDm: boolean, showPersonalCombo: boolean): void {
+  private renderPlayerCorner(c: CornerView, p: Player, isDm: boolean, showPersonalCombo: boolean): void {
     const col = appearanceHexColor(p.appearance, p.slot);
-    el.style.borderLeftColor = col;
+    c.root.style.borderLeftColor = col;
+
+    c.nameEl.style.color = col;
+    if (c.nameEl.textContent !== p.name) c.nameEl.textContent = p.name;
+
+    const rightStat = isDm ? t('hud.kills', { n: p.kills }) : t('hud.score', { n: p.score });
+    if (c.statEl.textContent !== rightStat) c.statEl.textContent = rightStat;
+
+    updateComboBadge(c.comboBadge, p.combo, p.comboTimer, `${p.combo}x`, showPersonalCombo);
 
     const hpPct = Math.max(0, Math.min(100, (p.hp / Math.max(1, p.maxHp)) * 100));
-    const hpClass = p.downed ? 'down' : hpPct <= 30 ? 'low' : '';
-    const armorPct = p.armor > 0 ? Math.max(0, Math.min(100, (p.armor / Math.max(1, p.maxArmor)) * 100)) : 0;
-    const isThorns = p.armorKind === 'thorns';
-    const armorHtml =
-      p.armor > 0
-        ? `<div class="armor-row">
-            <div class="armor-track"><div class="armor-fill ${isThorns ? 'thorns' : ''}" style="width:${armorPct.toFixed(0)}%"></div></div>
-            <span class="armor-tag ${isThorns ? 'thorns' : ''}">${t(isThorns ? 'hud.thorns' : 'hud.armor')} ${Math.ceil(p.armor)}</span>
-          </div>`
-        : '';
+    const hpClass = p.downed ? 'hp-fill down' : hpPct <= 30 ? 'hp-fill low' : 'hp-fill';
+    if (c.hpFillEl.className !== hpClass) c.hpFillEl.className = hpClass;
+    c.hpFillEl.style.width = `${hpPct.toFixed(0)}%`;
+
+    if (p.armor > 0) {
+      const armorPct = Math.max(0, Math.min(100, (p.armor / Math.max(1, p.maxArmor)) * 100));
+      const isThorns = p.armorKind === 'thorns';
+      c.armorRowEl.style.display = 'flex';
+      c.armorFillEl.className = isThorns ? 'armor-fill thorns' : 'armor-fill';
+      c.armorFillEl.style.width = `${armorPct.toFixed(0)}%`;
+      c.armorTagEl.className = isThorns ? 'armor-tag thorns' : 'armor-tag';
+      c.armorTagEl.textContent = `${t(isThorns ? 'hud.thorns' : 'hud.armor')} ${Math.ceil(p.armor)}`;
+    } else if (c.armorRowEl.style.display !== 'none') {
+      c.armorRowEl.style.display = 'none';
+    }
+
+    if (p.charge > 0.01) {
+      c.chargeTrackEl.style.display = 'block';
+      c.chargeFillEl.style.width = `${(p.charge * 100).toFixed(0)}%`;
+    } else if (c.chargeTrackEl.style.display !== 'none') {
+      c.chargeTrackEl.style.display = 'none';
+    }
+
+    if (p.downed) {
+      c.statusEl.style.display = 'block';
+      if (p.reviveProgress > 0.01) {
+        c.statusEl.style.color = '#4ade80';
+        c.statusEl.textContent = t('hud.reviving', { pct: Math.round(p.reviveProgress * 100) });
+      } else {
+        c.statusEl.style.color = '#fde047';
+        c.statusEl.textContent = t('hud.downed', { s: Math.ceil(p.downTimer) });
+      }
+    } else if (!p.alive) {
+      c.statusEl.style.display = 'block';
+      c.statusEl.style.color = '#fca5a5';
+      c.statusEl.textContent = isDm ? t('hud.respawn', { s: Math.ceil(p.respawnTimer) }) : t('hud.dead');
+    } else if (c.statusEl.style.display !== 'none') {
+      c.statusEl.style.display = 'none';
+    }
+
     const wIdx = WEAPON_ORDER.indexOf(p.weapon);
     const ammo = p.ammo[wIdx];
     const ammoTxt = ammo < 0 ? '∞' : String(ammo);
     const lvl = p.levels[wIdx] ?? 1;
     const lvlTxt = lvl > 1 ? ` Lv.${lvl}` : '';
+    const wLabel = t(`weapon.${p.weapon}` as TranslationKey);
+    if (c.weaponNameEl.textContent !== wLabel) c.weaponNameEl.textContent = wLabel;
+    if (c.weaponLvlEl.textContent !== lvlTxt) c.weaponLvlEl.textContent = lvlTxt;
+    if (c.ammoEl.textContent !== ammoTxt) c.ammoEl.textContent = ammoTxt;
 
-    let statusLine = '';
-    if (p.downed) {
-      statusLine =
-        p.reviveProgress > 0.01
-          ? `<div style="color:#4ade80;font-weight:700">${t('hud.reviving', { pct: Math.round(p.reviveProgress * 100) })}</div>`
-          : `<div style="color:#fde047;font-weight:700">${t('hud.downed', { s: Math.ceil(p.downTimer) })}</div>`;
-    } else if (!p.alive) {
-      statusLine = isDm
-        ? `<div style="color:#fca5a5;font-weight:700">${t('hud.respawn', { s: Math.ceil(p.respawnTimer) })}</div>`
-        : `<div style="color:#fca5a5;font-weight:700">${t('hud.dead')}</div>`;
-    }
-
-    const chargeHtml =
-      p.charge > 0.01
-        ? `<div class="charge-track"><div class="charge-fill" style="width:${(p.charge * 100).toFixed(0)}%"></div></div>`
-        : '';
-
-    const strip = WEAPON_ORDER.map((w, idx) => {
+    for (let idx = 0; idx < WEAPON_ORDER.length; idx++) {
+      const w = WEAPON_ORDER[idx];
       const unlocked = (p.unlocked & (1 << idx)) !== 0;
       const active = p.weapon === w;
       const empty = unlocked && p.ammo[idx] === 0;
-      const cls = active ? 'active' : empty ? 'empty' : unlocked ? 'unlocked' : '';
-      const label = idx === 9 ? '0' : String(idx + 1);
-      return `<div class="w-slot ${cls}">${label}</div>`;
-    }).join('');
-
-    const rightStat = isDm ? t('hud.kills', { n: p.kills }) : t('hud.score', { n: p.score });
-    const comboChipHtml =
-      showPersonalCombo && p.combo >= 2
-        ? (() => {
-            const pct = Math.max(0, Math.min(100, (p.comboTimer / COMBO.window) * 100));
-            return `<span class="combo-chip"><span>${p.combo}x</span><span class="combo-chip-bar"><span class="combo-chip-fill" style="width:${pct.toFixed(0)}%"></span></span></span>`;
-          })()
-        : '';
-
-    el.innerHTML = `
-      <div class="row-between">
-        <strong style="color:${col}">${p.name}</strong>
-        <div class="row" style="gap:6px;flex-wrap:nowrap">
-          ${comboChipHtml}
-          <span style="font-weight:700;white-space:nowrap">${rightStat}</span>
-        </div>
-      </div>
-      <div class="hp-track"><div class="hp-fill ${hpClass}" style="width:${hpPct.toFixed(0)}%"></div></div>
-      ${armorHtml}
-      ${chargeHtml}
-      ${statusLine}
-      <div class="row-between">
-        <span>${t(`weapon.${p.weapon}` as TranslationKey)}<span style="color:#facc15">${lvlTxt}</span></span>
-        <strong style="font-family:monospace;font-size:14px">${ammoTxt}</strong>
-      </div>
-      <div class="weapon-strip">${strip}</div>
-    `;
+      const cls = active ? 'w-slot active' : empty ? 'w-slot empty' : unlocked ? 'w-slot unlocked' : 'w-slot';
+      if (c.slots[idx].className !== cls) c.slots[idx].className = cls;
+    }
   }
 }

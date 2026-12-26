@@ -3,7 +3,7 @@ import {
   unpackAppearance,
   type PlayerAppearance,
 } from '../config/appearance';
-import { COMBO } from '../config/balance';
+import { comboDuration } from '../config/balance';
 import { ZOMBIES } from '../config/zombies';
 import {
   WEAPON_ORDER,
@@ -309,7 +309,8 @@ export function encodeSnapshot(state: ViewState, baseline: Map<number, ZombieBas
     w.u32(lvls);
     w.u8(Math.min(255, Math.round(p.charge * 255)));
     w.u16(Math.min(65535, p.combo));
-    w.u8(Math.max(0, Math.min(255, Math.round((Math.min(COMBO.window, Math.max(0, p.comboTimer)) / COMBO.window) * 255))));
+    const cDur = p.combo > 0 ? comboDuration(p.combo) : 1;
+    w.u8(p.combo > 0 ? Math.max(0, Math.min(255, Math.round((Math.min(cDur, Math.max(0, p.comboTimer)) / cDur) * 255))) : 0);
     w.u16(Math.min(65535, p.bestCombo));
     w.u16(Math.min(65535, p.kills));
     w.u16(Math.min(65535, p.deaths));
@@ -495,7 +496,8 @@ export function decodeSnapshot(data: Uint8Array): DecodedSnapshot {
     for (let k = 0; k < WEAPON_ORDER.length; k++) levels.push(((lvlsRaw >>> (k * 2)) & 3) + 1);
     const charge = r.u8() / 255;
     const combo = r.u16();
-    const comboTimer = (r.u8() / 255) * COMBO.window;
+    const comboTimerRaw = r.u8();
+    const comboTimer = combo > 0 ? (comboTimerRaw / 255) * comboDuration(combo) : 0;
     const bestCombo = r.u16();
     const kills = r.u16();
     const deaths = r.u16();

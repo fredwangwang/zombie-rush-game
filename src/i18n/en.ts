@@ -76,7 +76,6 @@ export const en: Record<TranslationKey, string> = {
   'hud.rest': 'NEXT WAVE IN {s}s',
   'hud.remaining': 'Zombies left: {n}',
   'hud.combo': '{n}x COMBO',
-  'hud.sharedCombo': 'SHARED {n}x COMBO',
   'hud.score': 'Score {n}',
   'hud.kills': 'Kills {n}',
   'hud.downed': 'DOWNED {s}s — Teammate approach to revive!',
@@ -269,7 +268,7 @@ export const en: Record<TranslationKey, string> = {
 
   'help.section.mechanics': 'Core Mechanics',
   'help.rule.combo.title': 'Combo, Unlocks & Upgrades',
-  'help.rule.combo.body': 'Kill within {window}s to keep your combo multiplier. Reaching unlock thresholds grants new weapons; every +{step} combo upgrades a weapon up to Lv.{maxLv}, boosting stats, max ammo, and ammo per crate. In Co-op lobbies you can toggle Share Combo (team combo kept while any teammate stands) and Share Weapon Unlocks/Upgrades.',
+  'help.rule.combo.body': 'Low combos hold up to {maxDur}s and drain progressively faster at higher multipliers, stepping down one level at a time; {blaze}x+ ignites white flames. Reaching unlock thresholds grants new weapons; every +{step} combo upgrades a weapon up to Lv.{maxLv}, boosting stats, max ammo, and ammo per crate. In Co-op lobbies you can toggle Shared Multiplier (kept while any teammate stands) and Shared Weapon Unlocks.',
   'help.rule.place.title': 'Placeables & Blasts',
   'help.rule.place.body': 'Barricades block zombies and bullets until destroyed. Barrels chain-detonate from explosions. Mines arm and detonate on a short fuse when stepped on (never chain-detonate). All blasts damage players inside the radius ({selfPct}% self / co-op FF off, {fullPct}% DM / FF on).',
   'help.rule.coop.title': 'Downed & Revive',

@@ -469,61 +469,268 @@ input[type='range'] {
   font-weight: 600;
 }
 
-.hud-combo {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  font-size: 18px;
-  font-weight: 900;
-  color: var(--accent-2);
-  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
-  letter-spacing: 0.06em;
-}
-
-.hud-combo-bar {
-  width: 112px;
-  height: 4px;
-  border-radius: 2px;
-  background: rgba(250, 204, 21, 0.22);
-  overflow: hidden;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
-}
-
-.hud-combo-fill {
-  height: 100%;
-  background: linear-gradient(90deg, #f59e0b, #fde047);
-  transition: width 0.05s linear;
-}
-
-.combo-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: rgba(250, 204, 21, 0.18);
-  border: 1px solid rgba(250, 204, 21, 0.55);
-  color: #fde047;
-  font-size: 11px;
-  font-weight: 900;
-  line-height: 1.2;
+.combo-art {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  overflow: visible;
   white-space: nowrap;
+  font-family: 'Arial Black', 'Impact', 'Noto Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
+  font-weight: 900;
+  font-style: italic;
+  line-height: 1.05;
+  letter-spacing: 0.04em;
+  --pct: 100%;
+  --stroke-w: 4.5px;
 }
 
-.combo-chip-bar {
-  width: 24px;
-  height: 3px;
-  border-radius: 2px;
-  background: rgba(250, 204, 21, 0.24);
-  overflow: hidden;
+.combo-art::before {
+  content: '';
+  position: absolute;
+  inset: -10px -18px;
+  border-radius: 999px;
+  background: radial-gradient(ellipse at 50% 54%, var(--c-glow, rgba(203, 213, 225, 0.5)) 0%, transparent 70%);
+  filter: blur(8px);
+  opacity: 0.78;
+  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(var(--pct) + 2%), transparent calc(var(--pct) + 12%));
+  mask-image: linear-gradient(90deg, #000 0%, #000 calc(var(--pct) + 2%), transparent calc(var(--pct) + 12%));
+  pointer-events: none;
+  z-index: 0;
 }
 
-.combo-chip-fill {
+.combo-art.hud-combo {
+  font-size: 32px;
+  margin-top: 4px;
+  --stroke-w: 4.6px;
+}
+
+.combo-art.combo-chip {
+  font-size: 20px;
+  line-height: 1;
+  letter-spacing: 0.03em;
+  --stroke-w: 3.2px;
+}
+
+.combo-art.combo-chip::before {
+  inset: -6px -10px;
+  filter: blur(5px);
+}
+
+.combo-layer {
+  grid-area: 1 / 1;
+  padding: 0 5px;
+}
+
+.combo-aura {
+  z-index: 1;
+  color: var(--c-end, #f1f5f9);
+  text-shadow:
+    0 0 6px var(--c-end, #f1f5f9),
+    0 0 14px var(--c-glow, rgba(203, 213, 225, 0.55)),
+    0 0 26px var(--c-glow, rgba(203, 213, 225, 0.55));
+  clip-path: inset(-30px calc(100% - var(--pct)) -30px -30px);
+  pointer-events: none;
+}
+
+.combo-art.combo-chip .combo-aura {
+  text-shadow:
+    0 0 4px var(--c-end, #f1f5f9),
+    0 0 10px var(--c-glow, rgba(203, 213, 225, 0.55)),
+    0 0 18px var(--c-glow, rgba(203, 213, 225, 0.55));
+}
+
+.combo-hollow {
+  z-index: 2;
+  color: rgba(8, 12, 20, 0.68);
+  -webkit-text-stroke: var(--stroke-w) var(--c-stroke, #cbd5e1);
+  paint-order: stroke fill;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.96)) drop-shadow(0 0 2px rgba(0, 0, 0, 0.88));
+  pointer-events: none;
+}
+
+.combo-fill-text {
+  z-index: 3;
+  background: linear-gradient(180deg, #ffffff 0%, var(--c-end, #f1f5f9) 34%, var(--c-start, #94a3b8) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-stroke: 0.4px rgba(255, 255, 255, 0.35);
+  clip-path: inset(-16% calc(100% - var(--pct)) -16% -6%);
+}
+
+.combo-flames {
+  display: none;
+  position: absolute;
+  inset: -38px -12px -10px -12px;
+  pointer-events: none;
+  z-index: 1;
+  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(var(--pct) + 2%), transparent calc(var(--pct) + 14%));
+  mask-image: linear-gradient(90deg, #000 0%, #000 calc(var(--pct) + 2%), transparent calc(var(--pct) + 14%));
+}
+
+.combo-art.blazing::before {
+  opacity: 0.95;
+  background: radial-gradient(ellipse at 50% 54%, rgba(255, 255, 255, 0.95) 0%, rgba(224, 242, 254, 0.45) 48%, transparent 74%);
+  animation: comboFlameAura 0.65s ease-in-out infinite alternate;
+}
+
+.combo-art.blazing .combo-aura {
+  animation: comboBlazeTextPulse 0.8s ease-in-out infinite alternate;
+}
+
+.combo-art.blazing .combo-flames {
   display: block;
-  height: 100%;
-  background: #fde047;
-  transition: width 0.05s linear;
+}
+
+.combo-flames .flame {
+  position: absolute;
+  bottom: 24px;
+  width: 9px;
+  height: 22px;
+  clip-path: polygon(50% 0%, 62% 24%, 82% 54%, 76% 84%, 50% 100%, 24% 84%, 18% 54%, 38% 24%);
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.96) 0%,
+    #ffffff 45%,
+    rgba(224, 242, 254, 0.86) 80%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  filter: blur(0.6px) drop-shadow(0 0 3px #ffffff) drop-shadow(0 -2px 6px rgba(186, 230, 253, 0.9));
+  transform-origin: 50% 92%;
+  animation: comboWhiteFlame 0.62s ease-in-out infinite;
+}
+
+.combo-art.combo-chip .combo-flames {
+  inset: -24px -8px -6px -8px;
+}
+
+.combo-art.combo-chip .combo-flames .flame {
+  bottom: 14px;
+  width: 6px;
+  height: 13px;
+  filter: blur(0.45px) drop-shadow(0 0 2px #ffffff) drop-shadow(0 -1px 4px rgba(186, 230, 253, 0.88));
+}
+
+.combo-flames .f1 {
+  left: 6%;
+  bottom: 18px;
+  height: 18px;
+  --rot: -18deg;
+  animation-duration: 0.56s;
+  animation-delay: -0.08s;
+}
+.combo-flames .f2 {
+  left: 17%;
+  height: 24px;
+  --rot: -10deg;
+  animation-duration: 0.68s;
+  animation-delay: -0.34s;
+}
+.combo-flames .f3 {
+  left: 30%;
+  height: 28px;
+  --rot: -4deg;
+  animation-duration: 0.52s;
+  animation-delay: -0.19s;
+}
+.combo-flames .f4 {
+  left: 44%;
+  height: 31px;
+  --rot: 2deg;
+  animation-duration: 0.62s;
+  animation-delay: -0.44s;
+}
+.combo-flames .f5 {
+  left: 57%;
+  height: 27px;
+  --rot: 5deg;
+  animation-duration: 0.58s;
+  animation-delay: -0.14s;
+}
+.combo-flames .f6 {
+  left: 70%;
+  height: 23px;
+  --rot: 10deg;
+  animation-duration: 0.66s;
+  animation-delay: -0.38s;
+}
+.combo-flames .f7 {
+  right: 12%;
+  height: 20px;
+  --rot: 15deg;
+  animation-duration: 0.54s;
+  animation-delay: -0.24s;
+}
+.combo-flames .f8 {
+  right: 4%;
+  bottom: 18px;
+  height: 16px;
+  --rot: 20deg;
+  animation-duration: 0.6s;
+  animation-delay: -0.48s;
+}
+
+.combo-art.combo-chip .combo-flames .f1,
+.combo-art.combo-chip .combo-flames .f8 {
+  bottom: 10px;
+  height: 11px;
+}
+
+.combo-art.combo-chip .combo-flames .f2,
+.combo-art.combo-chip .combo-flames .f3,
+.combo-art.combo-chip .combo-flames .f4,
+.combo-art.combo-chip .combo-flames .f5,
+.combo-art.combo-chip .combo-flames .f6 {
+  height: 16px;
+}
+
+.combo-art.combo-chip .combo-flames .f7 {
+  height: 12px;
+}
+
+@keyframes comboBlazeTextPulse {
+  0% {
+    text-shadow:
+      0 0 6px #ffffff,
+      0 0 16px rgba(255, 255, 255, 0.9),
+      0 -3px 26px rgba(224, 242, 254, 0.82);
+  }
+  100% {
+    text-shadow:
+      0 0 10px #ffffff,
+      0 0 22px #ffffff,
+      0 -6px 36px rgba(224, 242, 254, 0.98);
+  }
+}
+
+@keyframes comboFlameAura {
+  0% {
+    transform: translateY(0px) scale(0.98, 0.94);
+    opacity: 0.78;
+  }
+  100% {
+    transform: translateY(-3px) scale(1.04, 1.12);
+    opacity: 1;
+  }
+}
+
+@keyframes comboWhiteFlame {
+  0% {
+    transform: rotate(var(--rot, 0deg)) translateY(3px) scale(0.84, 0.76) skewX(-7deg);
+    opacity: 0.74;
+  }
+  42% {
+    transform: rotate(var(--rot, 0deg)) translateY(-6px) scale(1.06, 1.18) skewX(6deg);
+    opacity: 1;
+  }
+  78% {
+    transform: rotate(var(--rot, 0deg)) translateY(-10px) scale(0.76, 1.05) skewX(-5deg);
+    opacity: 0.72;
+  }
+  100% {
+    transform: rotate(var(--rot, 0deg)) translateY(-14px) scale(0.45, 0.82) skewX(4deg);
+    opacity: 0;
+  }
 }
 
 .hud-banner {

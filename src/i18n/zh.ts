@@ -74,7 +74,6 @@ export const zh = {
   'hud.rest': '下一波倒计时 {s}s',
   'hud.remaining': '剩余僵尸 {n}',
   'hud.combo': '{n}x 连击',
-  'hud.sharedCombo': '共享 {n}x 连击',
   'hud.score': '得分 {n}',
   'hud.kills': '击杀 {n}',
   'hud.downed': '倒地 {s}s — 队友靠近救援！',
@@ -267,7 +266,7 @@ export const zh = {
 
   'help.section.mechanics': '核心机制',
   'help.rule.combo.title': '连击、解锁与升级',
-  'help.rule.combo.body': '击杀后 {window}s 内继续击杀可维持连击倍率；达到对应连击解锁新武器，之后每增加 {step} 连击升一级（最高 Lv.{maxLv}），提升伤害、射速、弹药上限与每箱补给量。合作大厅可开启“共享连击”（全队共用顶部连击，只要有队友存活即不中断）和“共享武器解锁/升级”。',
+  'help.rule.combo.body': '低连击最长可保持 {maxDur}s，连击越高衰减越快，归零后逐级回退；{blaze}x 以上触发炽白火焰特效。达到对应连击解锁新武器，之后每增加 {step} 连击升一级（最高 Lv.{maxLv}），提升伤害、射速、弹药上限与每箱补给量。合作大厅可开启“共享倍率”（全队共用顶部连击，只要有队友存活即不中断）和“共享武器解锁”。',
   'help.rule.place.title': '放置物与爆炸伤害',
   'help.rule.place.body': '路障可阻挡僵尸与子弹，但会被啃食或炸毁；炸药桶会被爆炸连锁引爆；地雷踩踏后延时引爆，不会被其他爆炸连锁引爆。所有爆炸都会伤及范围内的玩家（自身/无友伤合作模式 {selfPct}%，对战/开启友伤 {fullPct}%）。',
   'help.rule.coop.title': '倒地与救援',

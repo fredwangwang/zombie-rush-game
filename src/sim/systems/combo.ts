@@ -4,36 +4,91 @@ import { WEAPON_ORDER, type Player } from '../types';
 import type { World } from '../World';
 import { hasWeapon } from './playerSystem';
 
-export function registerKill(world: World, p: Player, baseScore: number): void {
-  p.kills++;
-  p.combo++;
-  if (p.combo > p.bestCombo) p.bestCombo = p.combo;
-  p.comboTimer = COMBO.window;
-  p.score += baseScore * Math.max(1, p.combo);
-
-  if (world.settings.mode !== 'survival') return;
-
+function applyWeaponUnlocks(
+  p: Player,
+  comboValue: number,
+  emitUnlock: (wIdx: number, w: (typeof WEAPON_ORDER)[number]) => void,
+  emitUpgrade: (wIdx: number, w: (typeof WEAPON_ORDER)[number], lvl: number) => void,
+): void {
   for (let i = 0; i < WEAPON_ORDER.length; i++) {
     const w = WEAPON_ORDER[i];
     const def = WEAPONS[w];
     if (!hasWeapon(p, i)) {
-      if (p.combo >= def.unlockCombo) {
+      if (comboValue >= def.unlockCombo) {
         p.unlocked |= 1 << i;
         p.ammo[i] = def.startAmmo;
         if (def.kind === 'place' && !p.placeItem) p.placeItem = w;
-        world.emit({ t: 'unlock', pid: p.id, w });
+        emitUnlock(i, w);
       }
     } else if (p.levels[i] < MAX_WEAPON_LEVEL) {
       const nextLvl = p.levels[i] + 1;
       const threshold = def.unlockCombo + UPGRADE_STEP * (nextLvl - 1);
-      if (p.combo >= threshold) {
+      if (comboValue >= threshold) {
         p.levels[i] = nextLvl;
         if (def.maxAmmo > 0) {
           p.ammo[i] = Math.min(maxAmmoFor(def, nextLvl), p.ammo[i] + ammoPerCrateFor(def, nextLvl));
         }
-        world.emit({ t: 'upgrade', pid: p.id, w, lvl: nextLvl });
+        emitUpgrade(i, w, nextLvl);
       }
     }
+  }
+}
+
+export function registerKill(world: World, p: Player, baseScore: number): void {
+  p.kills++;
+  const isSurvival = world.settings.mode === 'survival';
+  const shareCombo = isSurvival && world.settings.shareCombo;
+  const shareUnlock = isSurvival && world.settings.shareUnlock;
+
+  if (shareCombo) {
+    let cur = 0;
+    for (const q of world.players) if (q.combo > cur) cur = q.combo;
+    const next = cur + 1;
+    for (const q of world.players) {
+      q.combo = next;
+      if (next > q.bestCombo) q.bestCombo = next;
+      q.comboTimer = COMBO.window;
+    }
+    p.score += baseScore * Math.max(1, next);
+  } else {
+    p.combo++;
+    if (p.combo > p.bestCombo) p.bestCombo = p.combo;
+    p.comboTimer = COMBO.window;
+    p.score += baseScore * Math.max(1, p.combo);
+  }
+
+  if (!isSurvival) return;
+
+  if (shareUnlock) {
+    const comboValue = p.combo;
+    const unlockedEmitted = new Set<number>();
+    const upgradedEmitted = new Set<string>();
+    for (const q of world.players) {
+      applyWeaponUnlocks(
+        q,
+        comboValue,
+        (wIdx, w) => {
+          if (!unlockedEmitted.has(wIdx)) {
+            unlockedEmitted.add(wIdx);
+            world.emit({ t: 'unlock', pid: p.id, w });
+          }
+        },
+        (wIdx, w, lvl) => {
+          const key = `${wIdx}:${lvl}`;
+          if (!upgradedEmitted.has(key)) {
+            upgradedEmitted.add(key);
+            world.emit({ t: 'upgrade', pid: p.id, w, lvl });
+          }
+        },
+      );
+    }
+  } else {
+    applyWeaponUnlocks(
+      p,
+      p.combo,
+      (_wIdx, w) => world.emit({ t: 'unlock', pid: p.id, w }),
+      (_wIdx, w, lvl) => world.emit({ t: 'upgrade', pid: p.id, w, lvl }),
+    );
   }
 }
 
@@ -45,4 +100,28 @@ export function updateCombo(_world: World, p: Player, dt: number): void {
     p.comboTimer += COMBO.decayStep;
   }
   if (p.combo === 0) p.comboTimer = 0;
+}
+
+export function updateSharedCombo(world: World, dt: number): void {
+  if (world.players.length === 0) return;
+  let combo = 0;
+  let timer = 0;
+  for (const q of world.players) {
+    if (q.combo > combo || (q.combo === combo && q.comboTimer > timer)) {
+      combo = q.combo;
+      timer = q.comboTimer;
+    }
+  }
+  if (combo > 0) {
+    timer -= dt;
+    while (timer <= 0 && combo > 0) {
+      combo--;
+      timer += COMBO.decayStep;
+    }
+    if (combo === 0) timer = 0;
+  }
+  for (const q of world.players) {
+    q.combo = combo;
+    q.comboTimer = timer;
+  }
 }

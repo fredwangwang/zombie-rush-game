@@ -27,6 +27,8 @@ describe('snapshot binary codec', () => {
     w.players[0].angle = 2.13;
     w.players[0].kills = 17;
     w.players[0].score = 4850;
+    w.players[0].combo = 12;
+    w.players[0].comboTimer = 1.3;
     w.players[0].armor = 60;
     w.players[0].armorKind = 'kevlar';
     w.players[0].lastSeq = 1234;
@@ -60,6 +62,8 @@ describe('snapshot binary codec', () => {
     expect(angleDist(snap.players[0].angle, 2.13)).toBeLessThanOrEqual(0.03);
     expect(snap.players[0].kills).toBe(17);
     expect(snap.players[0].score).toBe(4850);
+    expect(snap.players[0].combo).toBe(12);
+    expect(Math.abs(snap.players[0].comboTimer - 1.3)).toBeLessThanOrEqual(0.02);
     expect(snap.players[0].armor).toBe(60);
     expect(snap.players[0].armorKind).toBe('kevlar');
     expect(snap.players[0].lastSeq).toBe(1234);

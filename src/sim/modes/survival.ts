@@ -153,9 +153,18 @@ export function updateSurvival(world: World, m: SurvivalState, dt: number): void
 
 export function onPlayerKilledSurvival(world: World, p: Player, by: number): void {
   p.deaths++;
-  p.combo = 0;
-  p.comboTimer = 0;
   const teammateStanding = world.players.some((o) => o.id !== p.id && o.alive && !o.downed);
+  if (world.settings.shareCombo) {
+    if (!teammateStanding) {
+      for (const q of world.players) {
+        q.combo = 0;
+        q.comboTimer = 0;
+      }
+    }
+  } else {
+    p.combo = 0;
+    p.comboTimer = 0;
+  }
   if (teammateStanding) {
     p.downed = true;
     p.downTimer = PLAYER.downTime;

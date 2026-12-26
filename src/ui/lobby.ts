@@ -86,7 +86,24 @@ export function renderLobby(root: HTMLElement, props: LobbyViewProps): void {
             <option value="off" ${!settings.friendlyFire ? 'selected' : ''}>${t('opt.off')}</option>
             <option value="on" ${settings.friendlyFire ? 'selected' : ''}>${t('opt.on')}</option>
           </select>
-        </div>`
+        </div>${
+          variant !== 'single'
+            ? `<div class="field">
+                <label>${t('opt.shareCombo')}</label>
+                <select data-ctl="shareCombo" ${isHostOrLocal ? '' : 'disabled'}>
+                  <option value="off" ${!settings.shareCombo ? 'selected' : ''}>${t('opt.separate')}</option>
+                  <option value="on" ${settings.shareCombo ? 'selected' : ''}>${t('opt.shared')}</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>${t('opt.shareUnlock')}</label>
+                <select data-ctl="shareUnlock" ${isHostOrLocal ? '' : 'disabled'}>
+                  <option value="off" ${!settings.shareUnlock ? 'selected' : ''}>${t('opt.separate')}</option>
+                  <option value="on" ${settings.shareUnlock ? 'selected' : ''}>${t('opt.shared')}</option>
+                </select>
+              </div>`
+            : ''
+        }`
       : `<div class="field">
           <label>${t('opt.killLimit')}</label>
           <select data-ctl="killLimit" ${isHostOrLocal ? '' : 'disabled'}>
@@ -269,6 +286,12 @@ export function renderLobby(root: HTMLElement, props: LobbyViewProps): void {
   });
   root.querySelector<HTMLSelectElement>('[data-ctl="ff"]')?.addEventListener('change', (e) => {
     props.onUpdateSettings({ friendlyFire: (e.target as HTMLSelectElement).value === 'on' });
+  });
+  root.querySelector<HTMLSelectElement>('[data-ctl="shareCombo"]')?.addEventListener('change', (e) => {
+    props.onUpdateSettings({ shareCombo: (e.target as HTMLSelectElement).value === 'on' });
+  });
+  root.querySelector<HTMLSelectElement>('[data-ctl="shareUnlock"]')?.addEventListener('change', (e) => {
+    props.onUpdateSettings({ shareUnlock: (e.target as HTMLSelectElement).value === 'on' });
   });
   root.querySelector<HTMLSelectElement>('[data-ctl="killLimit"]')?.addEventListener('change', (e) => {
     props.onUpdateSettings({ killLimit: Number((e.target as HTMLSelectElement).value) });

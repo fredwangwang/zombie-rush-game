@@ -27,6 +27,10 @@ export const zh = {
   'map.best': '最高纪录：第 {wave} 波 · {score} 分',
 
   'opt.friendlyFire': '友军伤害',
+  'opt.shareCombo': '分数倍率',
+  'opt.shareUnlock': '武器解锁',
+  'opt.separate': '各自独立',
+  'opt.shared': '全队共享',
   'opt.dmZombies': '对战僵尸干扰',
   'opt.killLimit': '击杀上限',
   'opt.timeLimit': '时间上限',
@@ -69,6 +73,7 @@ export const zh = {
   'hud.rest': '下一波倒计时 {s}s',
   'hud.remaining': '剩余僵尸 {n}',
   'hud.combo': '{n}x 连击',
+  'hud.sharedCombo': '共享 {n}x 连击',
   'hud.score': '得分 {n}',
   'hud.kills': '击杀 {n}',
   'hud.downed': '倒地 {s}s — 队友靠近救援！',

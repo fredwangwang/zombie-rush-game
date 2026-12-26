@@ -29,6 +29,10 @@ export const en: Record<TranslationKey, string> = {
   'map.best': 'Best: Wave {wave} · {score} pts',
 
   'opt.friendlyFire': 'Friendly Fire',
+  'opt.shareCombo': 'Score Multiplier',
+  'opt.shareUnlock': 'Weapon Unlocks',
+  'opt.separate': 'Individual',
+  'opt.shared': 'Shared',
   'opt.dmZombies': 'Roaming Zombies',
   'opt.killLimit': 'Kill Limit',
   'opt.timeLimit': 'Time Limit',
@@ -71,6 +75,7 @@ export const en: Record<TranslationKey, string> = {
   'hud.rest': 'NEXT WAVE IN {s}s',
   'hud.remaining': 'Zombies left: {n}',
   'hud.combo': '{n}x COMBO',
+  'hud.sharedCombo': 'SHARED {n}x COMBO',
   'hud.score': 'Score {n}',
   'hud.kills': 'Kills {n}',
   'hud.downed': 'DOWNED {s}s — Teammate approach to revive!',

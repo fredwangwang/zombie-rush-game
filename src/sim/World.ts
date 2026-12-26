@@ -10,7 +10,7 @@ import { initSurvival, onPlayerKilledSurvival, onZombieKilledSurvival, updateSur
 import { initTestMode, onPlayerKilledTest, onZombieKilledTest, spawnInitialTestZombies, updateTestMode } from './modes/testMode';
 import { Rng } from './rng';
 import { SpatialHash } from './spatialHash';
-import { registerKill, updateCombo } from './systems/combo';
+import { registerKill, updateCombo, updateSharedCombo } from './systems/combo';
 import { processExplosions, updatePlaceables, type ExplosionSpec, explodeNow } from './systems/explosions';
 import { maybeDrop, updatePickups } from './systems/pickups';
 import { updatePlayers } from './systems/playerSystem';
@@ -215,7 +215,11 @@ export class World implements ViewState {
     this.updateHazards(DT);
     this.updateBurning(DT);
     updatePickups(this, DT);
-    for (const p of this.players) updateCombo(this, p, DT);
+    if (this.settings.mode === 'survival' && this.settings.shareCombo) {
+      updateSharedCombo(this, DT);
+    } else {
+      for (const p of this.players) updateCombo(this, p, DT);
+    }
     if (this.mode.kind === 'survival') updateSurvival(this, this.mode, DT);
     else if (this.mode.kind === 'deathmatch') updateDeathmatch(this, this.mode, DT);
     else updateTestMode(this, this.mode, DT);

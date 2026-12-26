@@ -148,7 +148,7 @@ export class SnapshotInterpolator {
         cooldown: 0,
         charge: fresh.charge,
         combo: fresh.combo,
-        comboTimer: 0,
+        comboTimer: fresh.comboTimer,
         bestCombo: fresh.bestCombo,
         kills: fresh.kills,
         deaths: fresh.deaths,

@@ -243,6 +243,8 @@ export interface GameSettings {
   mode: GameMode;
   mapId: string;
   friendlyFire: boolean;
+  shareCombo: boolean;
+  shareUnlock: boolean;
   zombiesInDeathmatch: boolean;
   killLimit: number;
   timeLimit: number; // seconds
@@ -254,6 +256,8 @@ export const DEFAULT_SETTINGS: GameSettings = {
   mode: 'survival',
   mapId: 'warehouse',
   friendlyFire: false,
+  shareCombo: false,
+  shareUnlock: false,
   zombiesInDeathmatch: false,
   killLimit: 10,
   timeLimit: 300,

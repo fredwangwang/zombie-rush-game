@@ -1,4 +1,4 @@
-import { SURVIVAL } from '../config/balance';
+import { COMBO, SURVIVAL } from '../config/balance';
 import { appearanceHexColor } from '../config/appearance';
 import { t, type TranslationKey } from '../i18n';
 import { WEAPON_ORDER, type Player, type SimEvent, type ViewState } from '../sim/types';
@@ -139,10 +139,33 @@ export class HudView {
       this.testPanelBtn.textContent = t('test.openPanel');
     }
 
-    // Max active combo
-    let bestCombo = 0;
-    for (const p of state.players) if (p.combo > bestCombo) bestCombo = p.combo;
-    this.comboEl.textContent = bestCombo >= 2 ? t('hud.combo', { n: bestCombo }) : '';
+    const isMulti = state.players.length > 1 || splitCount > 1;
+    const isSharedCombo = state.settings.mode === 'survival' && state.settings.shareCombo && isMulti;
+    const showCenterCombo = !isMulti || isSharedCombo;
+    const showPersonalCombo = isMulti && !isSharedCombo;
+
+    if (showCenterCombo) {
+      let bestCombo = 0;
+      let bestTimer = 0;
+      for (const p of state.players) {
+        if (p.combo > bestCombo || (p.combo === bestCombo && p.comboTimer > bestTimer)) {
+          bestCombo = p.combo;
+          bestTimer = p.comboTimer;
+        }
+      }
+      if (bestCombo >= 2) {
+        const pct = Math.max(0, Math.min(100, (bestTimer / COMBO.window) * 100));
+        const label = t(isSharedCombo ? 'hud.sharedCombo' : 'hud.combo', { n: bestCombo });
+        this.comboEl.style.display = 'flex';
+        this.comboEl.innerHTML = `<span>${label}</span><div class="hud-combo-bar"><div class="hud-combo-fill" style="width:${pct.toFixed(0)}%"></div></div>`;
+      } else {
+        this.comboEl.style.display = 'none';
+        this.comboEl.innerHTML = '';
+      }
+    } else {
+      this.comboEl.style.display = 'none';
+      this.comboEl.innerHTML = '';
+    }
 
     // Per-player corners: in split-screen, align each local player's HUD card to their viewport corner
     const orderedPlayers: (Player | undefined)[] = [];
@@ -166,11 +189,11 @@ export class HudView {
         continue;
       }
       el.style.display = 'block';
-      this.renderPlayerCorner(el, p, state.mode.kind === 'deathmatch' || state.mode.kind === 'test');
+      this.renderPlayerCorner(el, p, state.mode.kind === 'deathmatch' || state.mode.kind === 'test', showPersonalCombo);
     }
   }
 
-  private renderPlayerCorner(el: HTMLDivElement, p: Player, isDm: boolean): void {
+  private renderPlayerCorner(el: HTMLDivElement, p: Player, isDm: boolean, showPersonalCombo: boolean): void {
     const col = appearanceHexColor(p.appearance, p.slot);
     el.style.borderLeftColor = col;
 
@@ -218,11 +241,21 @@ export class HudView {
     }).join('');
 
     const rightStat = isDm ? t('hud.kills', { n: p.kills }) : t('hud.score', { n: p.score });
+    const comboChipHtml =
+      showPersonalCombo && p.combo >= 2
+        ? (() => {
+            const pct = Math.max(0, Math.min(100, (p.comboTimer / COMBO.window) * 100));
+            return `<span class="combo-chip"><span>${p.combo}x</span><span class="combo-chip-bar"><span class="combo-chip-fill" style="width:${pct.toFixed(0)}%"></span></span></span>`;
+          })()
+        : '';
 
     el.innerHTML = `
       <div class="row-between">
         <strong style="color:${col}">${p.name}</strong>
-        <span style="font-weight:700">${rightStat}</span>
+        <div class="row" style="gap:6px;flex-wrap:nowrap">
+          ${comboChipHtml}
+          <span style="font-weight:700;white-space:nowrap">${rightStat}</span>
+        </div>
       </div>
       <div class="hp-track"><div class="hp-fill ${hpClass}" style="width:${hpPct.toFixed(0)}%"></div></div>
       ${armorHtml}

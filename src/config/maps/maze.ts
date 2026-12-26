@@ -1,0 +1,91 @@
+import { Rng } from '../../sim/rng';
+import { normalizeTiles, type MapDef } from './types';
+
+const CW = 13; // coarse columns
+const CH = 9; // coarse rows
+const W = CW * 3 + 1; // 40
+const H = CH * 3 + 1; // 28
+
+/**
+ * Generated once, deterministically (fixed seed), so every client builds exactly the same maze.
+ * 2-cell-wide corridors, a braided (loopy) maze so you can't get trapped in every dead end,
+ * and an open room in the middle where the players start.
+ */
+function generate(): string[] {
+  const rng = new Rng(0x5eed_3a2e);
+  const g: string[][] = [];
+  for (let y = 0; y < H; y++) g.push(new Array<string>(W).fill('#'));
+  const open = (x: number, y: number) => {
+    g[y][x] = '.';
+  };
+  for (let j = 0; j < CH; j++)
+    for (let i = 0; i < CW; i++) {
+      for (let dy = 1; dy <= 2; dy++) for (let dx = 1; dx <= 2; dx++) open(3 * i + dx, 3 * j + dy);
+    }
+  const carveBetween = (i: number, j: number, ni: number, nj: number) => {
+    if (ni !== i) {
+      const x = 3 * Math.max(i, ni);
+      for (let dy = 1; dy <= 2; dy++) open(x, 3 * j + dy);
+    } else {
+      const y = 3 * Math.max(j, nj);
+      for (let dx = 1; dx <= 2; dx++) open(3 * i + dx, y);
+    }
+  };
+  // recursive backtracker
+  const visited = new Uint8Array(CW * CH);
+  const stack: [number, number][] = [[6, 4]];
+  visited[4 * CW + 6] = 1;
+  const dirs: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  while (stack.length) {
+    const [i, j] = stack[stack.length - 1];
+    const options = dirs
+      .map(([dx, dy]) => [i + dx, j + dy] as [number, number])
+      .filter(([ni, nj]) => ni >= 0 && nj >= 0 && ni < CW && nj < CH && !visited[nj * CW + ni]);
+    if (!options.length) {
+      stack.pop();
+      continue;
+    }
+    const [ni, nj] = options[rng.int(options.length)];
+    visited[nj * CW + ni] = 1;
+    carveBetween(i, j, ni, nj);
+    stack.push([ni, nj]);
+  }
+  // braid: knock out ~30% of the remaining inner walls so there are loops
+  for (let j = 0; j < CH; j++)
+    for (let i = 0; i < CW; i++) {
+      if (i + 1 < CW && rng.chance(0.3)) carveBetween(i, j, i + 1, j);
+      if (j + 1 < CH && rng.chance(0.3)) carveBetween(i, j, i, j + 1);
+    }
+  // central room
+  for (let y = 10; y <= 17; y++) for (let x = 16; x <= 23; x++) open(x, y);
+  // a few crates for cover in the room
+  g[11][17] = 'c';
+  g[11][22] = 'c';
+  g[16][17] = 'c';
+  g[16][22] = 'c';
+  // player spawns
+  g[13][18] = 'P';
+  g[13][21] = 'P';
+  g[14][18] = 'P';
+  g[14][21] = 'P';
+  // zombie spawns: corners + edge midpoints
+  const spawns: [number, number][] = [
+    [1, 1], [W - 2, 1], [1, H - 2], [W - 2, H - 2], [19, 1], [20, H - 2], [1, 13], [W - 2, 14],
+  ];
+  for (const [x, y] of spawns) g[y][x] = 'S';
+  // weapon crate spawns for deathmatch
+  const crates: [number, number][] = [[7, 7], [32, 7], [7, 20], [32, 20], [19, 4], [20, 23]];
+  for (const [x, y] of crates) g[y][x] = 'W';
+  return g.map((r) => r.join(''));
+}
+
+export const maze: MapDef = {
+  id: 'maze',
+  size: [W, H],
+  modes: ['survival', 'deathmatch'],
+  theme: {
+    floor: 0x5a604e, floorAlt: 0x535946, grime: 0x363b2c, wall: 0x4e5a44, wallTop: 0x6c7a5a, crate: 0x7a5a3a,
+    ambient: 0x8090a0, sun: 0xe8f0ff, fog: 0x121512,
+  },
+  tiles: normalizeTiles(generate(), W, H),
+};

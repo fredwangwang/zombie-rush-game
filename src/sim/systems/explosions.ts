@@ -1,0 +1,146 @@
+import { WEAPONS } from '../../config/weapons';
+import type { Placeable } from '../types';
+import type { World } from '../World';
+
+export interface ExplosionSpec {
+  x: number;
+  y: number;
+  r: number;
+  dmg: number;
+  /** Override damage dealt to players (defaults to 60% of dmg). */
+  playerDmg?: number;
+  /** Player id who owns the explosion, or -1 for hostile / environment. */
+  owner: number;
+  knock?: number;
+  /** If true, damages players unconditionally (e.g. Bloater explosion). */
+  hostile?: boolean;
+}
+
+export function damagePlaceable(world: World, pl: Placeable, dmg: number, by: number): void {
+  if (pl.hp <= 0) return;
+  pl.hp -= dmg;
+  if (pl.hp > 0) return;
+  pl.hp = 0;
+  world.emit({ t: 'propBreak', kind: pl.kind, x: pl.x, y: pl.y });
+  if (pl.kind === 'barrel') {
+    const def = WEAPONS.barrel;
+    world.pendingExplosions.push({
+      x: pl.x,
+      y: pl.y,
+      r: def.explosionRadius ?? 3.2,
+      dmg: def.damage,
+      owner: by >= 0 ? by : pl.owner,
+      knock: def.knockback,
+    });
+  } else if (pl.kind === 'mine') {
+    const def = WEAPONS.mine;
+    world.pendingExplosions.push({
+      x: pl.x,
+      y: pl.y,
+      r: def.explosionRadius ?? 2.6,
+      dmg: def.damage,
+      owner: by >= 0 ? by : pl.owner,
+      knock: def.knockback,
+    });
+  }
+}
+
+export function explodeNow(world: World, spec: ExplosionSpec): void {
+  const { x, y, r, dmg } = spec;
+  const knock = spec.knock ?? 6;
+  world.emit({ t: 'explosion', x, y, r });
+
+  // Zombies
+  for (const z of world.zombies) {
+    if (z.hp <= 0) continue;
+    const dx = z.x - x;
+    const dy = z.y - y;
+    const d = Math.hypot(dx, dy);
+    const maxR = r + z.radius;
+    if (d >= maxR) continue;
+    const falloff = Math.max(0.15, 1 - d / maxR);
+    const nx = d > 1e-5 ? dx / d : 1;
+    const ny = d > 1e-5 ? dy / d : 0;
+    world.damageZombie(z, dmg * falloff, spec.owner, nx * knock * falloff, ny * knock * falloff);
+  }
+
+  // Players
+  const basePlayerDmg = spec.playerDmg ?? dmg * 0.6;
+  const by = spec.hostile ? -1 : spec.owner;
+  for (const p of world.players) {
+    if (!world.isTargetable(p)) continue;
+    const dx = p.x - x;
+    const dy = p.y - y;
+    const d = Math.hypot(dx, dy);
+    const maxR = r + p.radius;
+    if (d >= maxR) continue;
+    const falloff = Math.max(0.15, 1 - d / maxR);
+    world.damagePlayer(p, basePlayerDmg * falloff, by, true);
+  }
+
+  // Placeables (barrels & mines chain-detonate with a short visual delay)
+  for (const pl of world.placeables) {
+    if (pl.hp <= 0) continue;
+    const d = Math.hypot(pl.x - x, pl.y - y);
+    const maxR = r + 0.5;
+    if (d >= maxR) continue;
+    if (pl.kind === 'barrel' || pl.kind === 'mine') {
+      if (pl.fuse <= 0) {
+        pl.fuse = 0.08 + d * 0.03;
+        pl.fuseOwner = spec.owner >= 0 ? spec.owner : pl.owner;
+      }
+    } else {
+      const falloff = Math.max(0.15, 1 - d / maxR);
+      damagePlaceable(world, pl, dmg * falloff * 1.1, spec.owner);
+    }
+  }
+}
+
+export function processExplosions(world: World): void {
+  let guard = 0;
+  while (world.pendingExplosions.length > 0 && guard < 64) {
+    guard++;
+    const batch = world.pendingExplosions;
+    world.pendingExplosions = [];
+    for (const spec of batch) explodeNow(world, spec);
+  }
+}
+
+export function updatePlaceables(world: World, dt: number): void {
+  for (const pl of world.placeables) {
+    if (pl.hp <= 0) continue;
+    if (pl.fuse > 0) {
+      pl.fuse -= dt;
+      if (pl.fuse <= 0) {
+        damagePlaceable(world, pl, pl.hp + 1, pl.fuseOwner);
+        continue;
+      }
+    }
+    if (pl.kind === 'mine') {
+      if (pl.armTimer > 0) {
+        pl.armTimer = Math.max(0, pl.armTimer - dt);
+        continue;
+      }
+      let triggered = false;
+      for (const z of world.zombies) {
+        if (z.hp <= 0) continue;
+        const r = z.radius + 0.55;
+        if ((z.x - pl.x) ** 2 + (z.y - pl.y) ** 2 < r * r) {
+          triggered = true;
+          break;
+        }
+      }
+      if (!triggered && (world.settings.mode === 'deathmatch' || world.settings.friendlyFire)) {
+        for (const p of world.players) {
+          if (!world.isTargetable(p) || p.id === pl.owner) continue;
+          const r = p.radius + 0.45;
+          if ((p.x - pl.x) ** 2 + (p.y - pl.y) ** 2 < r * r) {
+            triggered = true;
+            break;
+          }
+        }
+      }
+      if (triggered) damagePlaceable(world, pl, pl.hp + 1, pl.owner);
+    }
+  }
+}

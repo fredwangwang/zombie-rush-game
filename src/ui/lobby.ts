@@ -1,0 +1,313 @@
+import { mapsForMode } from '../config/maps';
+import { t, type TranslationKey } from '../i18n';
+import { gamepadIndexOf, isGamepadDevice, type DeviceId } from '../input/types';
+import type { LobbyPlayerInfo } from '../net/protocol';
+import { PLAYER_HEX } from '../render/models/boxPerson';
+import type { GameMode, GameSettings } from '../sim/types';
+import { loadRecords } from '../storage';
+
+export type LobbyVariant = 'single' | 'local' | 'host' | 'client';
+
+export interface LocalRosterEntry {
+  localIndex: number;
+  device: DeviceId;
+  name: string;
+}
+
+export interface LobbyViewProps {
+  variant: LobbyVariant;
+  roomCode?: string;
+  settings: GameSettings;
+  localEntries: LocalRosterEntry[];
+  /** For online host/client: full roster synced from HostSession. */
+  onlinePlayers?: LobbyPlayerInfo[];
+  connecting?: boolean;
+  onUpdateSettings: (patch: Partial<GameSettings>) => void;
+  onAddDevice: (device: DeviceId) => void;
+  onRemoveLocal: (localIndex: number) => void;
+  onStart: () => void;
+  onCopyInvite?: () => void;
+  onBack: () => void;
+}
+
+function deviceLabel(dev: DeviceId): string {
+  if (dev === 'kbm') return t('device.kbm');
+  if (dev === 'kbLeft') return t('device.kbLeft');
+  if (dev === 'kbRight') return t('device.kbRight');
+  if (isGamepadDevice(dev)) return t('device.gamepad', { n: gamepadIndexOf(dev) + 1 });
+  return t('device.remote');
+}
+
+function mapTitle(id: string): string {
+  return t(`map.${id}` as TranslationKey);
+}
+
+export function renderLobby(root: HTMLElement, props: LobbyViewProps): void {
+  const { variant, settings } = props;
+  const isHostOrLocal = variant !== 'client';
+  const availMaps = mapsForMode(settings.mode);
+  const records = loadRecords();
+  const rec = records[settings.mapId];
+
+  const totalCount = props.onlinePlayers ? props.onlinePlayers.length : props.localEntries.length;
+  const canStart =
+    isHostOrLocal &&
+    !props.connecting &&
+    (settings.mode === 'deathmatch' ? totalCount >= 2 : totalCount >= 1);
+
+  const titleKey: TranslationKey =
+    variant === 'single'
+      ? 'lobby.title.single'
+      : variant === 'local'
+        ? 'lobby.title.local'
+        : variant === 'host'
+          ? 'lobby.title.host'
+          : 'lobby.title.client';
+
+  const modeHtml =
+    variant === 'single'
+      ? `<div class="badge gold">${t('mode.survival')}</div>`
+      : `<select data-ctl="mode" ${isHostOrLocal ? '' : 'disabled'}>
+          <option value="survival" ${settings.mode === 'survival' ? 'selected' : ''}>${t('mode.survival')}</option>
+          <option value="deathmatch" ${settings.mode === 'deathmatch' ? 'selected' : ''}>${t('mode.deathmatch')}</option>
+        </select>`;
+
+  const mapOptions = availMaps
+    .map((m) => `<option value="${m.id}" ${m.id === settings.mapId ? 'selected' : ''}>${mapTitle(m.id)}</option>`)
+    .join('');
+
+  const modeExtraHtml =
+    settings.mode === 'survival'
+      ? `<div class="field">
+          <label>${t('opt.friendlyFire')}</label>
+          <select data-ctl="ff" ${isHostOrLocal ? '' : 'disabled'}>
+            <option value="off" ${!settings.friendlyFire ? 'selected' : ''}>${t('opt.off')}</option>
+            <option value="on" ${settings.friendlyFire ? 'selected' : ''}>${t('opt.on')}</option>
+          </select>
+        </div>`
+      : `<div class="field">
+          <label>${t('opt.killLimit')}</label>
+          <select data-ctl="killLimit" ${isHostOrLocal ? '' : 'disabled'}>
+            ${[5, 10, 15, 20].map((n) => `<option value="${n}" ${settings.killLimit === n ? 'selected' : ''}>${n}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field">
+          <label>${t('opt.timeLimit')}</label>
+          <select data-ctl="timeLimit" ${isHostOrLocal ? '' : 'disabled'}>
+            ${[180, 300, 480].map((s) => `<option value="${s}" ${settings.timeLimit === s ? 'selected' : ''}>${s / 60}m</option>`).join('')}
+          </select>
+        </div>
+        <div class="field">
+          <label>${t('opt.dmZombies')}</label>
+          <select data-ctl="dmZombies" ${isHostOrLocal ? '' : 'disabled'}>
+            <option value="off" ${!settings.zombiesInDeathmatch ? 'selected' : ''}>${t('opt.off')}</option>
+            <option value="on" ${settings.zombiesInDeathmatch ? 'selected' : ''}>${t('opt.on')}</option>
+          </select>
+        </div>`;
+
+  // Room banner for online host/client
+  let roomHtml = '';
+  if (variant === 'host' || variant === 'client') {
+    roomHtml = `
+      <div class="room-banner">
+        <div>
+          <div class="muted">${t('lobby.roomCode')}</div>
+          <div class="room-code" data-testid="room-code">${props.connecting ? '......' : (props.roomCode ?? '')}</div>
+        </div>
+        ${
+          props.connecting
+            ? `<div class="muted">${t('lobby.connecting')}</div>`
+            : `<button class="small secondary" data-btn="copy">${t('lobby.copyLink')}</button>`
+        }
+      </div>
+    `;
+  }
+
+  // Player roster list
+  let playersHtml = '';
+  if (props.onlinePlayers) {
+    playersHtml = props.onlinePlayers
+      .map((p) => {
+        const col = PLAYER_HEX[p.slot % PLAYER_HEX.length];
+        const hostBadge = p.isHost ? `<span class="badge gold">${t('lobby.hostTag')}</span>` : '';
+        const pingBadge = !p.isHost ? `<span class="badge">${t('lobby.ping', { ms: p.pingMs })}</span>` : '';
+        return `
+          <div class="player-row">
+            <div class="row">
+              <span class="player-dot" style="background:${col}"></span>
+              <strong>${p.name}</strong>
+              ${hostBadge}
+            </div>
+            <div class="row">${pingBadge}</div>
+          </div>
+        `;
+      })
+      .join('');
+  } else {
+    playersHtml = props.localEntries
+      .map((entry, idx) => {
+        const col = PLAYER_HEX[idx % PLAYER_HEX.length];
+        const removeBtn =
+          variant !== 'single' && props.localEntries.length > 0
+            ? `<button class="small" data-remove="${entry.localIndex}">${t('lobby.remove')}</button>`
+            : '';
+        return `
+          <div class="player-row">
+            <div class="row">
+              <span class="player-dot" style="background:${col}"></span>
+              <strong>${entry.name}</strong>
+              <span class="badge cyan">${deviceLabel(entry.device)}</span>
+            </div>
+            ${removeBtn}
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  // Local device management buttons (also available for online host/client to bring extra local players!)
+  const localDevHtml =
+    variant !== 'single'
+      ? `
+      <div class="muted" style="margin-top:6px">${t('lobby.pressToJoin')}</div>
+      <div class="row" style="margin-top:8px">
+        <button class="small" data-add="kbm" ${totalCount >= 4 ? 'disabled' : ''}>${t('lobby.addKbMouse')}</button>
+        <button class="small" data-add="kbLeft" ${totalCount >= 4 ? 'disabled' : ''}>${t('lobby.addKbLeft')}</button>
+        <button class="small" data-add="kbRight" ${totalCount >= 4 ? 'disabled' : ''}>${t('lobby.addKbRight')}</button>
+      </div>
+      ${
+        props.onlinePlayers && props.localEntries.length > 0
+          ? `<div class="row" style="margin-top:8px">
+              ${props.localEntries
+                .map(
+                  (e) =>
+                    `<span class="badge cyan">${e.name}: ${deviceLabel(e.device)} ${
+                      props.localEntries.length > 1
+                        ? `<button class="small" style="padding:1px 6px;margin-left:4px" data-remove="${e.localIndex}">×</button>`
+                        : ''
+                    }</span>`,
+                )
+                .join('')}
+            </div>`
+          : ''
+      }
+    `
+      : '';
+
+  const warnMsg =
+    settings.mode === 'deathmatch' && totalCount < 2
+      ? `<div class="muted" style="color:#fca5a5">${t('lobby.needTwoPlayers')}</div>`
+      : totalCount < 1
+        ? `<div class="muted" style="color:#fca5a5">${t('lobby.needOnePlayer')}</div>`
+        : '';
+
+  const footerBtn =
+    variant === 'client'
+      ? `<div class="muted">${t('lobby.waitingHost')}</div>`
+      : `<button class="primary" data-btn="start" data-autofocus="true" ${canStart ? '' : 'disabled'}>${t('menu.start')}</button>`;
+
+  root.innerHTML = `
+    <div class="panel wide">
+      <div class="row-between" style="margin-bottom:12px">
+        <h2 style="margin:0">${t(titleKey)}</h2>
+        <button class="small" data-back="true" data-btn="back">${variant === 'host' || variant === 'client' ? t('lobby.leave') : t('menu.back')}</button>
+      </div>
+      ${roomHtml}
+      <div class="grid-2" style="margin-bottom:14px">
+        <div class="section-box stack">
+          <div class="field">
+            <label>${t('mode.label')}</label>
+            ${modeHtml}
+          </div>
+          <div class="field">
+            <label>${t('map.label')}</label>
+            <select data-ctl="map" ${isHostOrLocal ? '' : 'disabled'}>${mapOptions}</select>
+            ${rec ? `<div class="muted">${t('map.best', { wave: rec.wave, score: rec.score })}</div>` : ''}
+          </div>
+          ${modeExtraHtml}
+        </div>
+        <div class="section-box">
+          <div class="row-between">
+            <strong>${t('lobby.players', { count: totalCount })}</strong>
+          </div>
+          <div class="player-list">${playersHtml}</div>
+          ${localDevHtml}
+        </div>
+      </div>
+      <div class="row-between">
+        <div>${warnMsg}</div>
+        <div class="row">${footerBtn}</div>
+      </div>
+    </div>
+  `;
+
+  root.querySelector('[data-btn="back"]')?.addEventListener('click', props.onBack);
+  root.querySelector('[data-btn="start"]')?.addEventListener('click', props.onStart);
+  root.querySelector('[data-btn="copy"]')?.addEventListener('click', () => {
+    props.onCopyInvite?.();
+    const btn = root.querySelector('[data-btn="copy"]');
+    if (btn) btn.textContent = t('lobby.copied');
+  });
+
+  root.querySelector<HTMLSelectElement>('[data-ctl="mode"]')?.addEventListener('change', (e) => {
+    const mode = (e.target as HTMLSelectElement).value as GameMode;
+    const maps = mapsForMode(mode);
+    const mapId = maps.some((m) => m.id === settings.mapId) ? settings.mapId : maps[0].id;
+    props.onUpdateSettings({ mode, mapId });
+  });
+  root.querySelector<HTMLSelectElement>('[data-ctl="map"]')?.addEventListener('change', (e) => {
+    props.onUpdateSettings({ mapId: (e.target as HTMLSelectElement).value });
+  });
+  root.querySelector<HTMLSelectElement>('[data-ctl="ff"]')?.addEventListener('change', (e) => {
+    props.onUpdateSettings({ friendlyFire: (e.target as HTMLSelectElement).value === 'on' });
+  });
+  root.querySelector<HTMLSelectElement>('[data-ctl="killLimit"]')?.addEventListener('change', (e) => {
+    props.onUpdateSettings({ killLimit: Number((e.target as HTMLSelectElement).value) });
+  });
+  root.querySelector<HTMLSelectElement>('[data-ctl="timeLimit"]')?.addEventListener('change', (e) => {
+    props.onUpdateSettings({ timeLimit: Number((e.target as HTMLSelectElement).value) });
+  });
+  root.querySelector<HTMLSelectElement>('[data-ctl="dmZombies"]')?.addEventListener('change', (e) => {
+    props.onUpdateSettings({ zombiesInDeathmatch: (e.target as HTMLSelectElement).value === 'on' });
+  });
+
+  root.querySelectorAll<HTMLButtonElement>('[data-add]').forEach((btn) => {
+    btn.addEventListener('click', () => props.onAddDevice(btn.dataset.add as DeviceId));
+  });
+  root.querySelectorAll<HTMLButtonElement>('[data-remove]').forEach((btn) => {
+    btn.addEventListener('click', () => props.onRemoveLocal(Number(btn.dataset.remove)));
+  });
+}
+
+export function renderJoinPrompt(
+  root: HTMLElement,
+  opts: { initialCode?: string; error?: string; connecting?: boolean; onJoin: (code: string) => void; onBack: () => void },
+): void {
+  root.innerHTML = `
+    <div class="panel">
+      <div class="row-between" style="margin-bottom:14px">
+        <h2 style="margin:0">${t('menu.joinRoom')}</h2>
+        <button class="small" data-back="true" data-btn="back">${t('menu.back')}</button>
+      </div>
+      <div class="stack">
+        <div class="field">
+          <label>${t('lobby.enterCode')}</label>
+          <input type="text" maxlength="6" data-input="code" value="${opts.initialCode ?? ''}" placeholder="ABC234" style="text-transform:uppercase;font-size:22px;letter-spacing:0.18em;text-align:center;font-weight:800" data-autofocus="true" />
+        </div>
+        ${opts.error ? `<div class="muted" style="color:#fca5a5">${opts.error}</div>` : ''}
+        <button class="primary" data-btn="join" ${opts.connecting ? 'disabled' : ''}>${opts.connecting ? t('lobby.connecting') : t('lobby.join')}</button>
+      </div>
+    </div>
+  `;
+
+  const input = root.querySelector<HTMLInputElement>('[data-input="code"]');
+  const submit = () => {
+    const val = (input?.value ?? '').trim().toUpperCase();
+    if (val.length >= 4) opts.onJoin(val);
+  };
+  root.querySelector('[data-btn="join"]')?.addEventListener('click', submit);
+  root.querySelector('[data-btn="back"]')?.addEventListener('click', opts.onBack);
+  input?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') submit();
+  });
+}

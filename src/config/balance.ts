@@ -1,0 +1,76 @@
+import type { ZombieKind } from '../sim/types';
+
+export const TICK_RATE = 60;
+export const DT = 1 / TICK_RATE;
+
+export const PLAYER = {
+  radius: 0.33,
+  speed: 4.3,
+  maxHp: 100,
+  downTime: 30, // seconds before a downed player bleeds out
+  reviveTime: 3,
+  reviveRange: 1.3,
+  respawnTime: 3, // deathmatch
+  spawnInvuln: 2,
+  /** Local multiplayer: players sharing a screen can't spread further than this (cells). */
+  leashW: 30,
+  leashH: 19,
+};
+
+export const COMBO = {
+  /** Seconds after a kill before the multiplier starts decaying. */
+  window: 2.6,
+  /** While decaying, lose one step every N seconds. */
+  decayStep: 0.12,
+};
+
+export const DROPS = {
+  ammo: 0.11,
+  health: 0.045,
+  pickupLife: 22,
+  healthAmount: 35,
+};
+
+export const SURVIVAL = {
+  restTime: 5,
+  firstRest: 3,
+  maxAlive: 120,
+  bossEvery: 10,
+};
+
+/** Wave n (1-based): total zombie count. */
+export function waveCount(n: number, players: number): number {
+  const base = 8 + 4 * n + 0.5 * n * n;
+  return Math.floor(base * (1 + 0.5 * Math.max(0, players - 1)));
+}
+
+/** Seconds between spawns during wave n. */
+export function spawnInterval(n: number, players: number): number {
+  return Math.max(0.18, 1.15 - 0.055 * n) / (1 + 0.35 * Math.max(0, players - 1));
+}
+
+/** HP multiplier for wave n. */
+export function hpScale(n: number): number {
+  return 1 + 0.07 * (n - 1);
+}
+
+export function speedScale(n: number): number {
+  return Math.min(1.3, 1 + 0.015 * (n - 1));
+}
+
+/** Spawn weights per zombie kind for wave n (boss handled separately). */
+export function waveWeights(n: number): [ZombieKind, number][] {
+  const w: [ZombieKind, number][] = [['walker', 10]];
+  if (n >= 3) w.push(['runner', 3 + n * 0.3]);
+  if (n >= 4) w.push(['bloater', 1.4 + n * 0.05]);
+  if (n >= 5) w.push(['brute', 1 + n * 0.15]);
+  if (n >= 6) w.push(['spitter', 1.5 + n * 0.05]);
+  if (n >= 8) w.push(['devil', 1 + n * 0.1]);
+  return w;
+}
+
+export const DEATHMATCH = {
+  crateRespawn: 14,
+  zombieCap: 8,
+  zombieInterval: 4,
+};

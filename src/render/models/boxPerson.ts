@@ -1,0 +1,940 @@
+import * as THREE from 'three';
+import { BOSS_ABILITIES, ZOMBIES } from '../../config/zombies';
+import { ZOMBIE_ATTACK_ANIM, ZOMBIE_SPIT_ANIM } from '../../sim/systems/zombieAI';
+import { ZOMBIE_KINDS, type Player, type WeaponId, type Zombie, type ZombieKind } from '../../sim/types';
+import { createFlamerBackpack, createWeaponArsenal, type WeaponRigEntry } from './weapons';
+
+export const PLAYER_COLORS = [
+  0x3b82f6, // P1 Blue
+  0xef4444, // P2 Red
+  0x22c55e, // P3 Green
+  0xeab308, // P4 Yellow
+  0xa855f7,
+  0x06b6d4,
+  0xf97316,
+  0xec4899,
+] as const;
+
+export const PLAYER_HEX = [
+  '#3b82f6',
+  '#ef4444',
+  '#22c55e',
+  '#eab308',
+  '#a855f7',
+  '#06b6d4',
+  '#f97316',
+  '#ec4899',
+] as const;
+
+export interface PlayerRig {
+  group: THREE.Group;
+  bodyRoot: THREE.Group;
+  armL: THREE.Group;
+  armR: THREE.Group;
+  legL: THREE.Group;
+  legR: THREE.Group;
+  weapons: Record<WeaponId, WeaponRigEntry>;
+  flamerPack: THREE.Group;
+  ring: THREE.Mesh;
+  chargeGlow: THREE.Mesh;
+  materials: THREE.MeshLambertMaterial[];
+  baseColors: THREE.Color[];
+  currentWeapon: WeaponId;
+}
+
+interface PartBox {
+  x: number;
+  y: number;
+  z: number;
+  w: number;
+  h: number;
+  d: number;
+  /** Shade multiplier (0..1.2) stored in vertex colors so instanceColor tints cleanly. */
+  shade: number;
+  /** Optional tint factor (defaults to neutral grayscale `shade`). */
+  r?: number;
+  g?: number;
+  b?: number;
+}
+
+/** Merge multiple axis-aligned boxes into one indexed BufferGeometry with shaded vertex colors. */
+function mergeBoxParts(parts: PartBox[]): THREE.BufferGeometry {
+  const geo = new THREE.BufferGeometry();
+  const n = parts.length;
+  const positions = new Float32Array(n * 24 * 3);
+  const normals = new Float32Array(n * 24 * 3);
+  const colors = new Float32Array(n * 24 * 3);
+  const indices = new Uint16Array(n * 36);
+
+  const faces: [number[], number[][], number][] = [
+    [[0, 1, 0], [[-0.5, 0.5, -0.5], [-0.5, 0.5, 0.5], [0.5, 0.5, 0.5], [0.5, 0.5, -0.5]], 1.06],
+    [[0, 0, 1], [[-0.5, -0.5, 0.5], [0.5, -0.5, 0.5], [0.5, 0.5, 0.5], [-0.5, 0.5, 0.5]], 0.96],
+    [[0, 0, -1], [[0.5, -0.5, -0.5], [-0.5, -0.5, -0.5], [-0.5, 0.5, -0.5], [0.5, 0.5, -0.5]], 0.9],
+    [[1, 0, 0], [[0.5, -0.5, 0.5], [0.5, -0.5, -0.5], [0.5, 0.5, -0.5], [0.5, 0.5, 0.5]], 1.0],
+    [[-1, 0, 0], [[-0.5, -0.5, -0.5], [-0.5, -0.5, 0.5], [-0.5, 0.5, 0.5], [-0.5, 0.5, -0.5]], 0.85],
+    [[0, -1, 0], [[-0.5, -0.5, 0.5], [-0.5, -0.5, -0.5], [0.5, -0.5, -0.5], [0.5, -0.5, 0.5]], 0.72],
+  ];
+
+  let vOff = 0;
+  let iOff = 0;
+  for (const p of parts) {
+    const cr = p.r ?? p.shade;
+    const cg = p.g ?? p.shade;
+    const cb = p.b ?? p.shade;
+    for (const [norm, corners, faceShade] of faces) {
+      const baseV = vOff;
+      for (const c of corners) {
+        const k = vOff * 3;
+        positions[k] = p.x + c[0] * p.w;
+        positions[k + 1] = p.y + c[1] * p.h;
+        positions[k + 2] = p.z + c[2] * p.d;
+        normals[k] = norm[0];
+        normals[k + 1] = norm[1];
+        normals[k + 2] = norm[2];
+        // Slight vertical gradient for crisp volume
+        const vGrad = c[1] > 0 ? 1.04 : 0.86;
+        const mul = faceShade * vGrad;
+        colors[k] = Math.min(1, cr * mul);
+        colors[k + 1] = Math.min(1, cg * mul);
+        colors[k + 2] = Math.min(1, cb * mul);
+        vOff++;
+      }
+      indices[iOff++] = baseV;
+      indices[iOff++] = baseV + 1;
+      indices[iOff++] = baseV + 2;
+      indices[iOff++] = baseV;
+      indices[iOff++] = baseV + 2;
+      indices[iOff++] = baseV + 3;
+    }
+  }
+
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.setIndex(new THREE.BufferAttribute(indices, 1));
+  return geo;
+}
+
+const skinColor = 0xf2c9a0;
+const legGeo = new THREE.BoxGeometry(0.16, 0.3, 0.16);
+const bootGeo = new THREE.BoxGeometry(0.21, 0.13, 0.17);
+const torsoGeo = new THREE.BoxGeometry(0.28, 0.44, 0.4);
+const vestGeo = new THREE.BoxGeometry(0.32, 0.28, 0.43);
+const beltGeo = new THREE.BoxGeometry(0.31, 0.08, 0.42);
+const pouchGeo = new THREE.BoxGeometry(0.1, 0.1, 0.09);
+const shoulderPadGeo = new THREE.BoxGeometry(0.22, 0.1, 0.14);
+const headGeo = new THREE.BoxGeometry(0.36, 0.36, 0.36);
+const hairCapGeo = new THREE.BoxGeometry(0.39, 0.11, 0.39);
+const visorGeo = new THREE.BoxGeometry(0.13, 0.04, 0.34);
+const armGeo = new THREE.BoxGeometry(0.14, 0.28, 0.14);
+const gloveGeo = new THREE.BoxGeometry(0.13, 0.12, 0.13);
+const eyeGeo = new THREE.BoxGeometry(0.045, 0.065, 0.065);
+const browGeo = new THREE.BoxGeometry(0.05, 0.03, 0.085);
+const ringGeo = new THREE.RingGeometry(0.39, 0.5, 24);
+ringGeo.rotateX(-Math.PI / 2);
+
+export function createPlayerRig(slot: number): PlayerRig {
+  const color = PLAYER_COLORS[slot % PLAYER_COLORS.length];
+  const group = new THREE.Group();
+  const bodyRoot = new THREE.Group();
+  group.add(bodyRoot);
+
+  const materials: THREE.MeshLambertMaterial[] = [];
+  const baseColors: THREE.Color[] = [];
+  const makeMat = (hex: number) => {
+    const m = new THREE.MeshLambertMaterial({ color: hex });
+    materials.push(m);
+    baseColors.push(new THREE.Color(hex));
+    return m;
+  };
+
+  const torsoMat = makeMat(color);
+  const vestMat = makeMat(0x27303f);
+  const headMat = makeMat(skinColor);
+  const hairMat = makeMat(0x2b221e);
+  const legMat = makeMat(0x2d3340);
+  const bootMat = makeMat(0x18181b);
+  const armMat = makeMat(color);
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
+
+  // Legs with combat boots
+  const legL = new THREE.Group();
+  legL.position.set(0, 0.42, -0.11);
+  const legLMesh = new THREE.Mesh(legGeo, legMat);
+  legLMesh.position.y = -0.15;
+  legLMesh.castShadow = true;
+  const bootL = new THREE.Mesh(bootGeo, bootMat);
+  bootL.position.set(0.025, -0.35, 0);
+  bootL.castShadow = true;
+  legL.add(legLMesh, bootL);
+  bodyRoot.add(legL);
+
+  const legR = new THREE.Group();
+  legR.position.set(0, 0.42, 0.11);
+  const legRMesh = new THREE.Mesh(legGeo, legMat);
+  legRMesh.position.y = -0.15;
+  legRMesh.castShadow = true;
+  const bootR = new THREE.Mesh(bootGeo, bootMat);
+  bootR.position.set(0.025, -0.35, 0);
+  bootR.castShadow = true;
+  legR.add(legRMesh, bootR);
+  bodyRoot.add(legR);
+
+  // Torso + tactical vest + belt + pouches + shoulder pads
+  const torso = new THREE.Mesh(torsoGeo, torsoMat);
+  torso.position.y = 0.64;
+  torso.castShadow = true;
+  const vest = new THREE.Mesh(vestGeo, vestMat);
+  vest.position.y = 0.69;
+  vest.castShadow = true;
+  const belt = new THREE.Mesh(beltGeo, bootMat);
+  belt.position.y = 0.49;
+  const pouchL = new THREE.Mesh(pouchGeo, vestMat);
+  pouchL.position.set(0.08, 0.51, -0.22);
+  const pouchR = new THREE.Mesh(pouchGeo, vestMat);
+  pouchR.position.set(0.08, 0.51, 0.22);
+  const padL = new THREE.Mesh(shoulderPadGeo, torsoMat);
+  padL.position.set(0, 0.84, -0.22);
+  const padR = new THREE.Mesh(shoulderPadGeo, torsoMat);
+  padR.position.set(0, 0.84, 0.22);
+  bodyRoot.add(torso, vest, belt, pouchL, pouchR, padL, padR);
+
+  // Flamer pressurized twin backpack (shown only when flamer equipped)
+  const flamerPack = createFlamerBackpack();
+  flamerPack.visible = false;
+  bodyRoot.add(flamerPack);
+
+  // Head + cap/hair + visor + eyes + brows facing +X
+  const head = new THREE.Mesh(headGeo, headMat);
+  head.position.y = 1.05;
+  head.castShadow = true;
+  const cap = new THREE.Mesh(hairCapGeo, slot % 2 === 0 ? vestMat : hairMat);
+  cap.position.set(0, 0.16, 0);
+  cap.castShadow = true;
+  const visor = new THREE.Mesh(visorGeo, slot % 2 === 0 ? torsoMat : hairMat);
+  visor.position.set(0.18, 0.125, 0);
+  const eyeL = new THREE.Mesh(eyeGeo, eyeMat);
+  eyeL.position.set(0.175, 0.015, -0.075);
+  const eyeR = new THREE.Mesh(eyeGeo, eyeMat);
+  eyeR.position.set(0.175, 0.015, 0.075);
+  const browL = new THREE.Mesh(browGeo, hairMat);
+  browL.position.set(0.18, 0.068, -0.075);
+  browL.rotation.x = 0.12;
+  const browR = new THREE.Mesh(browGeo, hairMat);
+  browR.position.set(0.18, 0.068, 0.075);
+  browR.rotation.x = -0.12;
+  head.add(cap, visor, eyeL, eyeR, browL, browR);
+  bodyRoot.add(head);
+
+  // Left arm with tactical glove
+  const armL = new THREE.Group();
+  armL.position.set(0.02, 0.8, -0.27);
+  const armLMesh = new THREE.Mesh(armGeo, armMat);
+  armLMesh.position.y = -0.12;
+  armLMesh.castShadow = true;
+  const handL = new THREE.Mesh(gloveGeo, bootMat);
+  handL.position.y = -0.28;
+  handL.castShadow = true;
+  armL.add(armLMesh, handL);
+  bodyRoot.add(armL);
+
+  // Right arm holding detailed multi-part weapon arsenal
+  const armR = new THREE.Group();
+  armR.position.set(0.06, 0.78, 0.25);
+  const armRMesh = new THREE.Mesh(armGeo, armMat);
+  armRMesh.rotation.z = Math.PI / 2;
+  armRMesh.position.set(0.12, 0, 0);
+  armRMesh.castShadow = true;
+  const handR = new THREE.Mesh(gloveGeo, bootMat);
+  handR.position.set(0.27, 0, 0);
+  handR.castShadow = true;
+  armR.add(armRMesh, handR);
+
+  const weapons = createWeaponArsenal();
+  for (const k of Object.keys(weapons) as WeaponId[]) {
+    const entry = weapons[k];
+    entry.group.visible = k === 'pistol';
+    armR.add(entry.group);
+  }
+
+  const chargeGlow = new THREE.Mesh(
+    new THREE.SphereGeometry(0.12, 8, 8),
+    new THREE.MeshBasicMaterial({ color: 0x66ddff, transparent: true, opacity: 0.9 }),
+  );
+  chargeGlow.position.set(weapons.railgun.muzzleX, 0.06, 0);
+  chargeGlow.visible = false;
+  armR.add(chargeGlow);
+
+  bodyRoot.add(armR);
+
+  // Identity ring on floor
+  const ringMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55, depthWrite: false });
+  const ring = new THREE.Mesh(ringGeo, ringMat);
+  ring.position.y = 0.025;
+  group.add(ring);
+
+  return {
+    group,
+    bodyRoot,
+    armL,
+    armR,
+    legL,
+    legR,
+    weapons,
+    flamerPack,
+    ring,
+    chargeGlow,
+    materials,
+    baseColors,
+    currentWeapon: 'pistol',
+  };
+}
+
+export function updatePlayerRig(rig: PlayerRig, p: Player, alpha: number, time: number): void {
+  rig.group.visible = p.alive;
+  if (!p.alive) return;
+
+  const ix = p.prevX + (p.x - p.prevX) * alpha;
+  const iy = p.prevY + (p.y - p.prevY) * alpha;
+  rig.group.position.set(ix, 0, iy);
+
+  if (p.weapon !== rig.currentWeapon) {
+    rig.weapons[rig.currentWeapon].group.visible = false;
+    rig.currentWeapon = p.weapon;
+    rig.weapons[p.weapon].group.visible = true;
+    rig.flamerPack.visible = p.weapon === 'flamer';
+  }
+
+  const activeW = rig.weapons[rig.currentWeapon];
+
+  // Downed posture: fallen sideways on the floor
+  if (p.downed) {
+    rig.bodyRoot.rotation.set(0, -p.angle, Math.PI * 0.45);
+    rig.bodyRoot.position.y = 0.16;
+    rig.legL.rotation.z = 0;
+    rig.legR.rotation.z = 0;
+    rig.armL.rotation.set(0, 0, 0.4);
+    rig.armR.position.set(0.06, 0.78, 0.25);
+    rig.armR.rotation.z = 0;
+    rig.chargeGlow.visible = false;
+    (rig.ring.material as THREE.MeshBasicMaterial).opacity = 0.35 + 0.35 * Math.sin(time * 8);
+  } else {
+    const recoil = p.firing < 0.11 ? (1 - p.firing / 0.11) : 0;
+    const kickScale =
+      p.weapon === 'shotgun' || p.weapon === 'rocket' || p.weapon === 'railgun'
+        ? 1.5
+        : p.weapon === 'uzi'
+          ? 0.65
+          : 1.0;
+
+    rig.bodyRoot.rotation.set(0, -p.angle + recoil * 0.16 * kickScale, 0);
+    const swing = p.moving ? Math.sin(p.walkPhase) * 0.65 : 0;
+    rig.bodyRoot.position.y = p.moving ? Math.abs(Math.sin(p.walkPhase)) * 0.06 : 0;
+    rig.legL.rotation.z = swing;
+    rig.legR.rotation.z = -swing;
+
+    // Two-handed grip pose vs swinging left arm
+    if (activeW.twoHanded) {
+      rig.armL.rotation.set(0, -0.78, 1.35);
+      rig.armL.position.set(0.04, 0.78, -0.25);
+    } else {
+      rig.armL.rotation.set(0, 0, -swing * 0.7);
+      rig.armL.position.set(0.02, 0.8, -0.27);
+    }
+
+    rig.armR.position.x = 0.06 - recoil * 0.16 * kickScale;
+    rig.armR.position.y = activeW.shoulderMounted ? 0.86 : 0.78;
+    rig.armR.rotation.z = recoil * 0.22 * kickScale;
+
+    if (p.charge > 0.02 && p.weapon === 'railgun') {
+      rig.chargeGlow.visible = true;
+      rig.chargeGlow.position.set(rig.weapons.railgun.muzzleX, 0.06, 0);
+      const s = 0.45 + p.charge * 1.15;
+      rig.chargeGlow.scale.setScalar(s);
+    } else {
+      rig.chargeGlow.visible = false;
+    }
+
+    rig.bodyRoot.visible = true;
+    (rig.ring.material as THREE.MeshBasicMaterial).opacity =
+      p.invuln > 0 ? 0.35 + 0.55 * (Math.floor(time * 12) % 2) : 0.55;
+  }
+
+  // Hurt flash / burn / invuln tint
+  const flash = p.hurtFlash > 0;
+  const invulnPulse = p.invuln > 0 && Math.floor(time * 12) % 2 === 0;
+  const burn = p.burn > 0;
+  for (let i = 0; i < rig.materials.length; i++) {
+    const m = rig.materials[i];
+    if (flash) m.color.setHex(0xffffff);
+    else if (invulnPulse) m.color.copy(rig.baseColors[i]).lerp(WHITE, 0.4);
+    else if (burn) m.color.copy(rig.baseColors[i]).lerp(BURN_COLOR, 0.45);
+    else m.color.copy(rig.baseColors[i]);
+  }
+}
+
+interface ZombieKindBatch {
+  kind: ZombieKind;
+  capacity: number;
+  head: THREE.InstancedMesh;
+  body: THREE.InstancedMesh;
+  armL: THREE.InstancedMesh;
+  armR: THREE.InstancedMesh;
+  legL: THREE.InstancedMesh;
+  legR: THREE.InstancedMesh;
+  eyes: THREE.InstancedMesh;
+  feature?: THREE.InstancedMesh;
+  weapon?: THREE.InstancedMesh;
+  count: number;
+  headBase: THREE.Color;
+  bodyBase: THREE.Color;
+  legBase: THREE.Color;
+  eyeColor: THREE.Color;
+  featureBase: THREE.Color;
+}
+
+const WHITE = new THREE.Color(0xffffff);
+const BURN_COLOR = new THREE.Color(0xff7722);
+const FUSE_COLOR = new THREE.Color(0xd9ff33);
+const RAGE_COLOR = new THREE.Color(0xff3333);
+const TMP_COLOR = new THREE.Color();
+
+function makeZombieHeadGeo(kind: ZombieKind): THREE.BufferGeometry {
+  const parts: PartBox[] = [
+    { x: 0, y: 0.02, z: 0, w: 0.35, h: 0.34, d: 0.35, shade: 1.0 }, // skull
+    { x: 0.14, y: 0.08, z: 0, w: 0.11, h: 0.06, d: 0.34, shade: 0.8 }, // heavy brow ridge
+    { x: 0.09, y: -0.14, z: 0, w: 0.22, h: 0.1, d: 0.24, shade: 0.72 }, // sagging jaw
+  ];
+  if (kind === 'walker' || kind === 'runner') {
+    parts.push({ x: -0.02, y: 0.2, z: 0.02, w: 0.32, h: 0.07, d: 0.32, shade: 0.55 }); // ragged hair
+  } else if (kind === 'brute' || kind === 'boss') {
+    parts.push(
+      { x: 0.02, y: 0.19, z: 0, w: 0.39, h: 0.09, d: 0.39, shade: 0.62 }, // thick brow/plate
+      { x: 0.11, y: -0.15, z: 0, w: 0.26, h: 0.12, d: 0.3, shade: 0.65 }, // heavy jaw
+    );
+  }
+  return mergeBoxParts(parts);
+}
+
+function makeZombieBodyGeo(kind: ZombieKind): THREE.BufferGeometry {
+  if (kind === 'bloater') {
+    return mergeBoxParts([
+      { x: 0, y: 0.02, z: 0, w: 0.36, h: 0.46, d: 0.48, shade: 1.0 }, // wide chest
+      { x: 0.12, y: -0.06, z: 0, w: 0.32, h: 0.34, d: 0.42, shade: 1.1 }, // huge bulging belly
+      { x: -0.08, y: 0.14, z: 0, w: 0.26, h: 0.24, d: 0.44, shade: 0.88 }, // hunched back
+      { x: 0, y: -0.22, z: 0, w: 0.3, h: 0.08, d: 0.42, shade: 0.55 }, // torn waist
+    ]);
+  }
+  if (kind === 'brute' || kind === 'boss') {
+    return mergeBoxParts([
+      { x: 0, y: 0.02, z: 0, w: 0.36, h: 0.48, d: 0.54, shade: 1.0 }, // massive torso
+      { x: 0.03, y: 0.14, z: 0, w: 0.4, h: 0.26, d: 0.58, shade: 1.08 }, // muscular upper chest
+      { x: 0, y: -0.21, z: 0, w: 0.34, h: 0.1, d: 0.48, shade: 0.5 }, // heavy belt/apron rim
+      { x: 0.06, y: 0.23, z: -0.27, w: 0.26, h: 0.14, d: 0.18, shade: 0.62 }, // armor pauldron L
+      { x: 0.06, y: 0.23, z: 0.27, w: 0.26, h: 0.14, d: 0.18, shade: 0.62 }, // armor pauldron R
+    ]);
+  }
+  if (kind === 'spitter') {
+    return mergeBoxParts([
+      { x: -0.03, y: 0.0, z: 0, w: 0.26, h: 0.44, d: 0.36, shade: 1.0 },
+      { x: -0.08, y: 0.14, z: 0, w: 0.24, h: 0.22, d: 0.34, shade: 0.86 }, // hunch
+      { x: 0.13, y: 0.06, z: 0, w: 0.16, h: 0.22, d: 0.22, shade: 1.1 }, // swollen chest sac base
+      { x: 0, y: -0.21, z: 0, w: 0.28, h: 0.07, d: 0.38, shade: 0.55 },
+    ]);
+  }
+  if (kind === 'devil') {
+    return mergeBoxParts([
+      { x: 0, y: 0.02, z: 0, w: 0.3, h: 0.46, d: 0.44, shade: 1.0 },
+      { x: 0.04, y: 0.14, z: 0, w: 0.32, h: 0.2, d: 0.48, shade: 1.1 }, // broad muscular upper chest
+      { x: 0, y: -0.2, z: 0, w: 0.28, h: 0.08, d: 0.4, shade: 0.52 },
+      { x: -0.18, y: 0.1, z: 0, w: 0.1, h: 0.36, d: 0.2, shade: 0.72 }, // spine ridge
+    ]);
+  }
+  // walker / runner
+  return mergeBoxParts([
+    { x: 0, y: 0, z: 0, w: 0.27, h: 0.44, d: 0.38, shade: 1.0 },
+    { x: 0.13, y: 0.08, z: 0, w: 0.05, h: 0.16, d: 0.28, shade: 0.7 }, // torn jacket lapels
+    { x: 0, y: -0.2, z: 0, w: 0.29, h: 0.08, d: 0.4, shade: 0.58 }, // ragged belt
+    { x: -0.04, y: 0.2, z: 0, w: 0.22, h: 0.08, d: 0.4, shade: 0.78 }, // collar
+  ]);
+}
+
+function makeZombieArmGeo(kind: ZombieKind): THREE.BufferGeometry {
+  const thick = kind === 'brute' || kind === 'boss' ? 1.38 : 1.0;
+  return mergeBoxParts([
+    { x: 0.14, y: 0, z: 0, w: 0.28, h: 0.14 * thick, d: 0.14 * thick, shade: 1.0 }, // upper sleeve
+    { x: 0.33, y: -0.01, z: 0, w: 0.14, h: 0.12 * thick, d: 0.12 * thick, shade: 0.85 }, // forearm/wrist
+    { x: 0.42, y: -0.02, z: 0, w: 0.08, h: 0.1 * thick, d: 0.1 * thick, shade: 0.65 }, // clawed hand
+  ]);
+}
+
+function makeZombieLegGeo(kind: ZombieKind): THREE.BufferGeometry {
+  const thick = kind === 'brute' || kind === 'boss' ? 1.32 : 1.0;
+  return mergeBoxParts([
+    { x: 0, y: -0.15, z: 0, w: 0.16 * thick, h: 0.3, d: 0.16 * thick, shade: 1.0 },
+    { x: 0.025, y: -0.35, z: 0, w: 0.21 * thick, h: 0.13, d: 0.17 * thick, shade: 0.58 }, // boot
+  ]);
+}
+
+function makeZombieEyesGeo(): THREE.BufferGeometry {
+  return mergeBoxParts([
+    { x: 0.19, y: 0.02, z: -0.08, w: 0.04, h: 0.055, d: 0.068, shade: 1.0 },
+    { x: 0.19, y: 0.02, z: 0.08, w: 0.04, h: 0.055, d: 0.068, shade: 1.0 },
+  ]);
+}
+
+function makeFeatureGeo(kind: ZombieKind): THREE.BufferGeometry | null {
+  if (kind === 'devil') {
+    return mergeBoxParts([
+      // Left curved horn
+      { x: 0.03, y: 0.23, z: -0.14, w: 0.09, h: 0.12, d: 0.09, shade: 0.9 },
+      { x: 0.0, y: 0.33, z: -0.2, w: 0.07, h: 0.12, d: 0.07, shade: 1.05 },
+      { x: 0.05, y: 0.41, z: -0.22, w: 0.05, h: 0.1, d: 0.05, shade: 1.2 },
+      // Right curved horn
+      { x: 0.03, y: 0.23, z: 0.14, w: 0.09, h: 0.12, d: 0.09, shade: 0.9 },
+      { x: 0.0, y: 0.33, z: 0.2, w: 0.07, h: 0.12, d: 0.07, shade: 1.05 },
+      { x: 0.05, y: 0.41, z: 0.22, w: 0.05, h: 0.1, d: 0.05, shade: 1.2 },
+      // Shoulder spikes
+      { x: 0.02, y: -0.14, z: -0.29, w: 0.1, h: 0.14, d: 0.09, shade: 0.95 },
+      { x: 0.02, y: -0.14, z: 0.29, w: 0.1, h: 0.14, d: 0.09, shade: 0.95 },
+    ]);
+  }
+  if (kind === 'boss') {
+    return mergeBoxParts([
+      // Heavy crown horns
+      { x: 0.04, y: 0.25, z: -0.18, w: 0.11, h: 0.18, d: 0.11, shade: 1.0 },
+      { x: 0.08, y: 0.39, z: -0.24, w: 0.08, h: 0.16, d: 0.08, shade: 1.15 },
+      { x: 0.04, y: 0.25, z: 0.18, w: 0.11, h: 0.18, d: 0.11, shade: 1.0 },
+      { x: 0.08, y: 0.39, z: 0.24, w: 0.08, h: 0.16, d: 0.08, shade: 1.15 },
+      // Spiked shoulder ridges
+      { x: 0.06, y: -0.11, z: -0.32, w: 0.12, h: 0.18, d: 0.1, shade: 0.85 },
+      { x: 0.06, y: -0.11, z: 0.32, w: 0.12, h: 0.18, d: 0.1, shade: 0.85 },
+    ]);
+  }
+  if (kind === 'bloater') {
+    return mergeBoxParts([
+      // Glowing volatile toxic boils across back & belly
+      { x: 0.23, y: -0.44, z: -0.12, w: 0.15, h: 0.15, d: 0.15, shade: 1.0 },
+      { x: 0.22, y: -0.36, z: 0.14, w: 0.12, h: 0.12, d: 0.12, shade: 1.05 },
+      { x: -0.16, y: -0.32, z: 0.08, w: 0.17, h: 0.17, d: 0.17, shade: 0.95 },
+      { x: -0.12, y: -0.22, z: -0.16, w: 0.13, h: 0.13, d: 0.13, shade: 1.1 },
+    ]);
+  }
+  if (kind === 'spitter') {
+    return mergeBoxParts([
+      // Acid throat sac + dorsal spines
+      { x: 0.18, y: -0.26, z: 0, w: 0.18, h: 0.2, d: 0.24, shade: 1.0 },
+      { x: -0.14, y: -0.22, z: 0, w: 0.11, h: 0.11, d: 0.07, shade: 1.1 },
+      { x: -0.16, y: -0.38, z: 0, w: 0.11, h: 0.1, d: 0.07, shade: 1.0 },
+    ]);
+  }
+  if (kind === 'runner') {
+    return mergeBoxParts([
+      // Ragged swept-back crest
+      { x: -0.1, y: 0.22, z: 0, w: 0.22, h: 0.09, d: 0.1, shade: 0.85 },
+      { x: -0.16, y: 0.16, z: 0, w: 0.12, h: 0.08, d: 0.08, shade: 0.75 },
+    ]);
+  }
+  return null;
+}
+
+function makeBossCleaverGeo(): THREE.BufferGeometry {
+  return mergeBoxParts([
+    { x: 0.42, y: -0.02, z: 0.0, w: 0.08, h: 0.28, d: 0.07, shade: 0.55, r: 0.36, g: 0.24, b: 0.15 }, // handle
+    { x: 0.54, y: 0.22, z: 0.0, w: 0.26, h: 0.48, d: 0.04, shade: 1.0, r: 0.78, g: 0.82, b: 0.88 }, // steel blade
+    { x: 0.65, y: 0.22, z: 0.0, w: 0.07, h: 0.48, d: 0.046, shade: 1.0, r: 0.78, g: 0.12, b: 0.12 }, // bloody edge
+  ]);
+}
+
+const EYE_COLORS: Record<ZombieKind, number> = {
+  walker: 0xfef08a,
+  runner: 0xfb923c,
+  brute: 0xef4444,
+  bloater: 0xbeff33,
+  spitter: 0xa3e635,
+  devil: 0xffd60a,
+  boss: 0xff2222,
+};
+
+const FEATURE_COLORS: Record<ZombieKind, number> = {
+  walker: 0xffffff,
+  runner: 0x6b5c28,
+  brute: 0xffffff,
+  bloater: 0xbef264,
+  spitter: 0x84cc16,
+  devil: 0x2a0808,
+  boss: 0xe5e5e5,
+};
+
+/**
+ * InstancedMesh renderer for all 6 zombie kinds + Boss.
+ * Keeps draw calls constant regardless of zombie count while delivering rich distinct silhouettes.
+ */
+export class ZombieBatchRenderer {
+  readonly group = new THREE.Group();
+  private batches = new Map<ZombieKind, ZombieKindBatch>();
+  private dummy = new THREE.Object3D();
+  private partMatrix = new THREE.Matrix4();
+  private rootMatrix = new THREE.Matrix4();
+  private worldMatrix = new THREE.Matrix4();
+  private bossBarGroup: THREE.Group;
+  private bossBarFill: THREE.Mesh;
+
+  constructor(shadows: boolean) {
+    for (const kind of ZOMBIE_KINDS) {
+      const def = ZOMBIES[kind];
+      const cap = kind === 'boss' ? 8 : 256;
+      const makeInst = (geo: THREE.BufferGeometry, mat: THREE.Material, castShadow: boolean) => {
+        const mesh = new THREE.InstancedMesh(geo, mat, cap);
+        mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        mesh.castShadow = castShadow && shadows;
+        mesh.receiveShadow = false;
+        mesh.frustumCulled = false;
+        mesh.count = 0;
+        for (let i = 0; i < cap; i++) mesh.setColorAt(i, WHITE);
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+        this.group.add(mesh);
+        return mesh;
+      };
+
+      const vMat = () => new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true });
+      const bMat = () => new THREE.MeshBasicMaterial({ color: 0xffffff });
+
+      const batch: ZombieKindBatch = {
+        kind,
+        capacity: cap,
+        head: makeInst(makeZombieHeadGeo(kind), vMat(), true),
+        body: makeInst(makeZombieBodyGeo(kind), vMat(), true),
+        armL: makeInst(makeZombieArmGeo(kind), vMat(), false),
+        armR: makeInst(makeZombieArmGeo(kind), vMat(), false),
+        legL: makeInst(makeZombieLegGeo(kind), vMat(), false),
+        legR: makeInst(makeZombieLegGeo(kind), vMat(), false),
+        eyes: makeInst(makeZombieEyesGeo(), bMat(), false),
+        count: 0,
+        headBase: new THREE.Color(def.headColor),
+        bodyBase: new THREE.Color(def.bodyColor),
+        legBase: new THREE.Color(def.legColor),
+        eyeColor: new THREE.Color(EYE_COLORS[kind]),
+        featureBase: new THREE.Color(FEATURE_COLORS[kind]),
+      };
+
+      const fGeo = makeFeatureGeo(kind);
+      if (fGeo) {
+        const emissive = kind === 'bloater' || kind === 'spitter';
+        batch.feature = makeInst(fGeo, emissive ? bMat() : vMat(), kind === 'devil' || kind === 'boss');
+      }
+      if (kind === 'boss') {
+        batch.weapon = makeInst(makeBossCleaverGeo(), vMat(), true);
+      }
+
+      this.batches.set(kind, batch);
+    }
+
+    // Floating 3D Boss health bar
+    this.bossBarGroup = new THREE.Group();
+    const bg = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.6, 0.28),
+      new THREE.MeshBasicMaterial({ color: 0x111111, side: THREE.DoubleSide }),
+    );
+    const fillGeo = new THREE.PlaneGeometry(2.48, 0.18);
+    fillGeo.translate(1.24, 0, 0);
+    this.bossBarFill = new THREE.Mesh(
+      fillGeo,
+      new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide }),
+    );
+    this.bossBarFill.position.set(-1.24, 0, 0.01);
+    this.bossBarGroup.add(bg, this.bossBarFill);
+    this.bossBarGroup.rotation.x = -Math.PI * 0.3;
+    this.bossBarGroup.visible = false;
+    this.group.add(this.bossBarGroup);
+  }
+
+  setShadows(enabled: boolean): void {
+    for (const b of this.batches.values()) {
+      b.head.castShadow = enabled;
+      b.body.castShadow = enabled;
+      if (b.weapon) b.weapon.castShadow = enabled;
+    }
+  }
+
+  update(zombies: readonly Zombie[], alpha: number, time: number): void {
+    for (const b of this.batches.values()) b.count = 0;
+    let activeBoss: Zombie | null = null;
+    const d = this.dummy;
+
+    for (const z of zombies) {
+      if (z.hp <= 0) continue;
+      if (z.kind === 'boss') activeBoss = z;
+      const b = this.batches.get(z.kind);
+      if (!b || b.count >= b.capacity) continue;
+      const idx = b.count++;
+      const def = ZOMBIES[z.kind];
+
+      const ix = z.prevX + (z.x - z.prevX) * alpha;
+      const iy = z.prevY + (z.y - z.prevY) * alpha;
+      const flinch = z.hurtFlash > 0;
+      const pulse = z.state === 'fuse' ? 1 + 0.2 * Math.sin(time * 28) : 1;
+      const swing = Math.sin(z.walkPhase) * 0.55;
+
+      // Attack / ability pose offsets (in local rig space: +X forward, +Y up, +Z right)
+      let lunge = 0;
+      let attackLeanZ = 0;
+      let attackYaw = 0;
+      let extraHop = 0;
+      let extraSquashY = 1;
+      let armLX = 0.08;
+      let armRX = 0.08;
+      let armLRz = 0.15 + swing * 0.25;
+      let armRRz = 0.15 - swing * 0.25;
+      let armLRy = 0;
+      let armRRy = 0;
+      let headRz = flinch ? 0.14 : 0;
+
+      if (z.state === 'attack') {
+        const p = Math.max(0, Math.min(1, 1 - z.stateTimer / ZOMBIE_ATTACK_ANIM));
+        if (z.kind === 'boss') {
+          // Mighty overhead cleaver chop + torso twist
+          if (p < 0.22) {
+            const u = p / 0.22;
+            attackLeanZ = 0.18 * u;
+            attackYaw = -0.22 * u;
+            armRRz = 0.15 + 1.45 * u;
+            armRRy = -0.35 * u;
+            armLRz = 0.15 + 0.25 * u;
+            armLRy = 0.3 * u;
+          } else if (p < 0.56) {
+            const s = Math.sin(((p - 0.22) / 0.34) * Math.PI * 0.5);
+            lunge = 0.24 * s;
+            attackLeanZ = 0.18 - 0.54 * s;
+            attackYaw = -0.22 + 0.54 * s;
+            armRX = 0.08 + 0.14 * s;
+            armRRz = 1.6 - 2.65 * s;
+            armRRy = -0.35 + 0.9 * s;
+            armLRz = 0.4 - 0.55 * s;
+            armLRy = 0.3 - 0.1 * s;
+            headRz -= 0.18 * s;
+          } else {
+            const r = 1 - (p - 0.56) / 0.44;
+            lunge = 0.24 * r;
+            attackLeanZ = -0.36 * r;
+            attackYaw = 0.32 * r;
+            armRX = 0.08 + 0.14 * r;
+            armRRz = -1.05 * r + (0.15 - swing * 0.25) * (1 - r);
+            armRRy = 0.55 * r;
+            armLRz = -0.15 * r + (0.15 + swing * 0.25) * (1 - r);
+            armLRy = 0.2 * r;
+            headRz -= 0.18 * r;
+          }
+        } else if (z.kind === 'brute') {
+          // Heavy two-handed overhead smash
+          if (p < 0.24) {
+            const u = p / 0.24;
+            attackLeanZ = 0.16 * u;
+            extraHop = 0.06 * def.scale * u;
+            armLRz = 0.15 + 1.25 * u;
+            armRRz = 0.15 + 1.25 * u;
+            armLRy = 0.22 * u;
+            armRRy = -0.22 * u;
+          } else if (p < 0.56) {
+            const s = Math.sin(((p - 0.24) / 0.32) * Math.PI * 0.5);
+            lunge = 0.28 * s;
+            attackLeanZ = 0.16 - 0.54 * s;
+            extraHop = 0.06 * def.scale * (1 - s);
+            extraSquashY = 1 - 0.08 * s;
+            armLX = 0.08 + 0.12 * s;
+            armRX = 0.08 + 0.12 * s;
+            armLRz = 1.4 - 2.35 * s;
+            armRRz = 1.4 - 2.35 * s;
+            armLRy = 0.22 - 0.58 * s;
+            armRRy = -0.22 + 0.58 * s;
+            headRz -= 0.24 * s;
+          } else {
+            const r = 1 - (p - 0.56) / 0.44;
+            lunge = 0.28 * r;
+            attackLeanZ = -0.38 * r;
+            extraSquashY = 1 - 0.08 * r;
+            armLX = 0.08 + 0.12 * r;
+            armRX = 0.08 + 0.12 * r;
+            armLRz = -0.95 * r + (0.15 + swing * 0.25) * (1 - r);
+            armRRz = -0.95 * r + (0.15 - swing * 0.25) * (1 - r);
+            armLRy = -0.36 * r;
+            armRRy = 0.36 * r;
+            headRz -= 0.24 * r;
+          }
+        } else {
+          // Standard melee lunge + double-arm claw/bite slash
+          if (p < 0.2) {
+            const u = p / 0.2;
+            attackLeanZ = 0.12 * u;
+            armLRz = 0.15 + 1.0 * u;
+            armRRz = 0.15 + 0.85 * u;
+            armLRy = 0.35 * u;
+            armRRy = -0.35 * u;
+          } else if (p < 0.56) {
+            const s = Math.sin(((p - 0.2) / 0.36) * Math.PI * 0.5);
+            lunge = 0.26 * s;
+            attackLeanZ = 0.12 - 0.46 * s;
+            armLX = 0.08 + 0.13 * s;
+            armRX = 0.08 + 0.13 * s;
+            armLRz = 1.15 - 1.95 * s;
+            armRRz = 1.0 - 1.85 * s;
+            armLRy = 0.35 - 0.85 * s;
+            armRRy = -0.35 + 0.85 * s;
+            headRz -= 0.28 * s;
+          } else {
+            const r = 1 - (p - 0.56) / 0.44;
+            lunge = 0.26 * r;
+            attackLeanZ = -0.34 * r;
+            armLX = 0.08 + 0.13 * r;
+            armRX = 0.08 + 0.13 * r;
+            armLRz = -0.8 * r + (0.15 + swing * 0.25) * (1 - r);
+            armRRz = -0.85 * r + (0.15 - swing * 0.25) * (1 - r);
+            armLRy = -0.5 * r;
+            armRRy = 0.5 * r;
+            headRz -= 0.28 * r;
+          }
+        }
+      } else if (z.state === 'spit') {
+        const p = Math.max(0, Math.min(1, 1 - z.stateTimer / ZOMBIE_SPIT_ANIM));
+        const snap = p < 0.28 ? Math.sin((p / 0.28) * Math.PI * 0.5) : Math.max(0, 1 - (p - 0.28) / 0.72);
+        if (z.kind === 'devil') {
+          // Two-handed demonic energy wave cast
+          lunge = 0.16 * snap;
+          attackLeanZ = -0.26 * snap;
+          armLX = 0.08 + 0.18 * snap;
+          armRX = 0.08 + 0.18 * snap;
+          armLRz = 0.15 + 0.35 * snap;
+          armRRz = 0.15 + 0.35 * snap;
+          armLRy = -0.28 * snap;
+          armRRy = 0.28 * snap;
+          headRz -= 0.15 * snap;
+        } else {
+          // Acid spit forward heave
+          lunge = 0.14 * snap;
+          attackLeanZ = -0.34 * snap;
+          armLRz = 0.15 - 0.5 * snap;
+          armRRz = 0.15 - 0.5 * snap;
+          armLRy = 0.5 * snap;
+          armRRy = -0.5 * snap;
+          headRz -= 0.42 * snap;
+        }
+      } else if (z.state === 'slam') {
+        const p = Math.max(0, Math.min(1, 1 - z.stateTimer / BOSS_ABILITIES.slamWindup));
+        if (p < 0.78) {
+          const u = p / 0.78;
+          attackLeanZ = 0.26 * u;
+          extraHop = 0.22 * def.scale * u;
+          armLRz = 0.15 + 1.5 * u;
+          armRRz = 0.15 + 1.55 * u;
+        } else {
+          const s = Math.sin(((p - 0.78) / 0.22) * Math.PI * 0.5);
+          attackLeanZ = 0.26 - 0.7 * s;
+          extraHop = 0.22 * def.scale * (1 - s);
+          extraSquashY = 1 - 0.14 * s;
+          armLRz = 1.65 - 2.75 * s;
+          armRRz = 1.7 - 2.85 * s;
+        }
+      } else if (z.state === 'windup') {
+        extraSquashY = 0.9;
+        attackLeanZ = -0.2;
+        armLRz = -0.45;
+        armRRz = -0.45;
+        armLRy = 0.45;
+        armRRy = -0.45;
+      }
+
+      const sx = def.scale * (z.kind === 'runner' ? 0.85 : z.kind === 'bloater' ? 1.24 : 1) * pulse * (flinch ? 1.07 : 1);
+      const sy = def.scale * (z.kind === 'bloater' ? 0.96 : 1) * pulse * (flinch ? 0.92 : 1) * extraSquashY;
+      const sz = sx;
+
+      const hop = Math.abs(Math.sin(z.walkPhase)) * 0.05 * def.scale + extraHop;
+      const baseLeanZ = z.state === 'charge' ? -0.26 : z.kind === 'runner' ? -0.18 : 0;
+      const leanZ = baseLeanZ + (flinch ? 0.26 : 0) + attackLeanZ;
+      const lx = ix + Math.cos(z.angle) * lunge * def.scale;
+      const ly = iy + Math.sin(z.angle) * lunge * def.scale;
+      d.position.set(lx, hop, ly);
+      d.rotation.set(0, -z.angle + attackYaw, leanZ);
+      d.scale.set(sx, sy, sz);
+      d.updateMatrix();
+      this.rootMatrix.copy(d.matrix);
+
+      const setPart = (mesh: THREE.InstancedMesh, px: number, py: number, pz: number, rx: number, ry: number, rz: number) => {
+        d.position.set(px, py, pz);
+        d.rotation.set(rx, ry, rz);
+        d.scale.set(1, 1, 1);
+        d.updateMatrix();
+        this.partMatrix.copy(d.matrix);
+        this.worldMatrix.multiplyMatrices(this.rootMatrix, this.partMatrix);
+        mesh.setMatrixAt(idx, this.worldMatrix);
+      };
+
+      const armSpreadZ = z.kind === 'brute' || z.kind === 'boss' ? 0.34 : z.kind === 'bloater' ? 0.31 : 0.26;
+      setPart(b.body, 0, 0.64, 0, 0, 0, 0);
+      setPart(b.head, 0, 1.05, 0, 0, 0, headRz);
+      setPart(b.eyes, 0, 1.05, 0, 0, 0, headRz);
+      setPart(b.armL, armLX, 0.78, -armSpreadZ, 0, armLRy, armLRz);
+      setPart(b.armR, armRX, 0.78, armSpreadZ, 0, armRRy, armRRz);
+      setPart(b.legL, 0, 0.42, -0.11, 0, 0, swing);
+      setPart(b.legR, 0, 0.42, 0.11, 0, 0, -swing);
+      if (b.feature) {
+        const headMounted = z.kind === 'devil' || z.kind === 'boss' || z.kind === 'runner';
+        setPart(b.feature, 0, 1.05, 0, 0, 0, headMounted ? headRz : 0);
+      }
+      if (b.weapon) setPart(b.weapon, armRX, 0.78, armSpreadZ, 0, armRRy, armRRz);
+
+      const setTint = (mesh: THREE.InstancedMesh, base: THREE.Color) => {
+        if (z.state === 'fuse' && Math.floor(time * 20) % 2 === 0) {
+          mesh.setColorAt(idx, FUSE_COLOR);
+        } else if ((z.state === 'windup' || z.state === 'slam' || z.state === 'charge') && Math.floor(time * 14) % 2 === 0) {
+          TMP_COLOR.copy(base).lerp(RAGE_COLOR, 0.6);
+          mesh.setColorAt(idx, TMP_COLOR);
+        } else if (z.burn > 0) {
+          TMP_COLOR.copy(base).lerp(BURN_COLOR, 0.5);
+          mesh.setColorAt(idx, TMP_COLOR);
+        } else {
+          mesh.setColorAt(idx, base);
+        }
+      };
+
+      setTint(b.head, b.headBase);
+      setTint(b.body, b.bodyBase);
+      setTint(b.armL, b.bodyBase);
+      setTint(b.armR, b.bodyBase);
+      setTint(b.legL, b.legBase);
+      setTint(b.legR, b.legBase);
+      b.eyes.setColorAt(idx, b.eyeColor);
+      if (b.feature) {
+        if (z.kind === 'bloater' && z.state === 'fuse' && Math.floor(time * 22) % 2 === 0) {
+          b.feature.setColorAt(idx, WHITE);
+        } else {
+          b.feature.setColorAt(idx, b.featureBase);
+        }
+      }
+      if (b.weapon) b.weapon.setColorAt(idx, WHITE);
+    }
+
+    for (const b of this.batches.values()) {
+      const meshes = [b.head, b.body, b.armL, b.armR, b.legL, b.legR, b.eyes];
+      if (b.feature) meshes.push(b.feature);
+      if (b.weapon) meshes.push(b.weapon);
+      for (const m of meshes) {
+        m.count = b.count;
+        if (b.count > 0) {
+          m.instanceMatrix.needsUpdate = true;
+          if (m.instanceColor) m.instanceColor.needsUpdate = true;
+        }
+      }
+    }
+
+    if (activeBoss) {
+      const ix = activeBoss.prevX + (activeBoss.x - activeBoss.prevX) * alpha;
+      const iy = activeBoss.prevY + (activeBoss.y - activeBoss.prevY) * alpha;
+      this.bossBarGroup.visible = true;
+      this.bossBarGroup.position.set(ix, 4.35, iy);
+      const frac = Math.max(0.001, activeBoss.hp / Math.max(1, activeBoss.maxHp));
+      this.bossBarFill.scale.x = frac;
+    } else {
+      this.bossBarGroup.visible = false;
+    }
+  }
+}

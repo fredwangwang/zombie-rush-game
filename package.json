@@ -1,0 +1,29 @@
+{
+  "name": "zombie-rush",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Zombie Rush - a Boxhead-inspired low-poly zombie shooter for the browser (survival co-op + deathmatch, local & P2P multiplayer)",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "e2e": "playwright test"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "peerjs": "^1.5.5",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

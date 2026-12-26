@@ -1,0 +1,231 @@
+import { PLAYER } from '../../config/balance';
+import { WEAPONS, fireIntervalFor } from '../../config/weapons';
+import type { Grid } from '../grid';
+import { OCC_NONE, TILE_FLOOR } from '../grid';
+import { WEAPON_ORDER, type Player, type PlayerInput, type WeaponId } from '../types';
+import type { World } from '../World';
+import { circleOverlapsCell, moveCircle } from './collision';
+import { fireFlame, fireHitscan, fireRail, launchProjectile } from './projectiles';
+
+/**
+ * Movement + facing only. Shared verbatim by the authoritative simulation and by client-side
+ * prediction, so both produce identical results for identical inputs.
+ */
+export function movePlayer(grid: Grid, p: Player, input: PlayerInput, dt: number): void {
+  if (!p.alive || p.downed) {
+    p.moving = false;
+    return;
+  }
+  let mx = input.moveX;
+  let my = input.moveY;
+  const len = Math.hypot(mx, my);
+  if (len > 1) {
+    mx /= len;
+    my /= len;
+  }
+  const moving = len > 0.08;
+  if (moving) moveCircle(grid, p, p.radius, mx * PLAYER.speed * dt, my * PLAYER.speed * dt);
+  p.moving = moving;
+  if (moving) p.walkPhase += dt * 11 * Math.min(1, len);
+  if (input.aimX !== 0 || input.aimY !== 0) p.angle = Math.atan2(input.aimY, input.aimX);
+  else if (moving && !input.strafe) p.angle = Math.atan2(my, mx);
+}
+
+export function hasWeapon(p: Player, i: number): boolean {
+  return (p.unlocked & (1 << i)) !== 0;
+}
+
+function usable(p: Player, i: number): boolean {
+  return hasWeapon(p, i) && p.ammo[i] !== 0;
+}
+
+export function switchWeapon(world: World, p: Player, w: WeaponId): void {
+  if (p.weapon === w) return;
+  p.weapon = w;
+  p.charge = 0;
+  p.cooldown = Math.max(p.cooldown, 0.12);
+  if (WEAPONS[w].kind === 'place') p.placeItem = w;
+  world.emit({ t: 'switch', pid: p.id, w });
+}
+
+/** Out of ammo: fall back to the strongest gun (not a placeable) that still has ammo, else the pistol. */
+export function autoSwitch(world: World, p: Player): void {
+  for (let i = WEAPON_ORDER.length - 1; i > 0; i--) {
+    const w = WEAPON_ORDER[i];
+    if (WEAPONS[w].kind !== 'place' && usable(p, i)) {
+      switchWeapon(world, p, w);
+      return;
+    }
+  }
+  switchWeapon(world, p, 'pistol');
+}
+
+function cycle(world: World, p: Player, dir: 1 | -1): void {
+  const n = WEAPON_ORDER.length;
+  let i = WEAPON_ORDER.indexOf(p.weapon);
+  for (let k = 0; k < n; k++) {
+    i = (i + dir + n) % n;
+    if (usable(p, i)) {
+      switchWeapon(world, p, WEAPON_ORDER[i]);
+      return;
+    }
+  }
+}
+
+/** Drop a barricade / barrel / mine in the cell in front of the player. */
+export function placeItem(world: World, p: Player, w: WeaponId): boolean {
+  const def = WEAPONS[w];
+  const idx = WEAPON_ORDER.indexOf(w);
+  if (!def.placeKind || !hasWeapon(p, idx) || p.ammo[idx] <= 0) return false;
+  const g = world.grid;
+  const ca = Math.cos(p.angle);
+  const sa = Math.sin(p.angle);
+  let cx = Math.floor(p.x + ca * 0.95);
+  let cy = Math.floor(p.y + sa * 0.95);
+  if (cx === Math.floor(p.x) && cy === Math.floor(p.y)) {
+    cx = Math.floor(p.x + ca * 1.45);
+    cy = Math.floor(p.y + sa * 1.45);
+  }
+  if (!g.inBounds(cx, cy) || g.tile(cx, cy) !== TILE_FLOOR || g.occKind[cy * g.w + cx] !== OCC_NONE) return false;
+  const solid = def.placeKind !== 'mine';
+  if (solid) {
+    for (const o of world.players) if (o.alive && circleOverlapsCell(o.x, o.y, o.radius * 0.9, cx, cy)) return false;
+    for (const z of world.zombies) if (z.hp > 0 && circleOverlapsCell(z.x, z.y, z.radius * 0.9, cx, cy)) return false;
+  }
+  const id = world.newId();
+  world.placeables.push({
+    id, kind: def.placeKind, cx, cy, x: cx + 0.5, y: cy + 0.5, hp: def.placeHp ?? 100, maxHp: def.placeHp ?? 100,
+    owner: p.id, armTimer: def.placeKind === 'mine' ? 0.9 : 0, fuse: 0, fuseOwner: p.id,
+  });
+  g.occupy(cx, cy, id, def.placeKind);
+  p.ammo[idx]--;
+  world.emit({ t: 'place', kind: def.placeKind, x: cx + 0.5, y: cy + 0.5 });
+  if (p.ammo[idx] === 0 && p.weapon === w) autoSwitch(world, p);
+  return true;
+}
+
+export function updatePlayers(world: World, getInput: (id: number) => PlayerInput, dt: number): void {
+  for (const p of world.players) {
+    p.invuln = Math.max(0, p.invuln - dt);
+    p.hurtFlash = Math.max(0, p.hurtFlash - dt);
+    p.firing += dt;
+    p.cooldown = Math.max(-1, p.cooldown - dt);
+    if (!p.alive || p.downed) {
+      p.charge = 0;
+      p.moving = false;
+      continue;
+    }
+    const input = getInput(p.id);
+    movePlayer(world.grid, p, input, dt);
+
+    // weapon selection
+    if (input.weaponSlot >= 0 && input.weaponSlot < WEAPON_ORDER.length) {
+      if (usable(p, input.weaponSlot)) switchWeapon(world, p, WEAPON_ORDER[input.weaponSlot]);
+    }
+    if (input.weaponNext) cycle(world, p, 1);
+    if (input.weaponPrev) cycle(world, p, -1);
+
+    // dedicated place button: last selected placeable, else any placeable with ammo
+    if (input.place) {
+      let item: WeaponId | null = p.placeItem;
+      if (!item || p.ammo[WEAPON_ORDER.indexOf(item)] <= 0) {
+        item = null;
+        for (const w of ['barricade', 'barrel', 'mine'] as const) {
+          if (usable(p, WEAPON_ORDER.indexOf(w))) {
+            item = w;
+            break;
+          }
+        }
+      }
+      if (item) placeItem(world, p, item);
+    }
+
+    const def = WEAPONS[p.weapon];
+    const idx = WEAPON_ORDER.indexOf(p.weapon);
+    const level = p.levels[idx];
+    if (def.kind === 'rail') {
+      if (input.fire && p.ammo[idx] !== 0 && p.cooldown <= 0) {
+        if (p.charge === 0) world.emit({ t: 'charge', pid: p.id });
+        p.charge = Math.min(1, p.charge + dt / (def.chargeTime ?? 0.5));
+        if (p.charge >= 1) {
+          fireRail(world, p, def, level);
+          p.charge = 0;
+          p.cooldown = fireIntervalFor(def, level);
+          p.firing = 0;
+          if (p.ammo[idx] > 0) p.ammo[idx]--;
+          if (p.ammo[idx] === 0) autoSwitch(world, p);
+        }
+      } else {
+        p.charge = Math.max(0, p.charge - dt * 3);
+        if (input.fire && p.ammo[idx] === 0 && p.cooldown <= 0) {
+          world.emit({ t: 'empty', pid: p.id });
+          autoSwitch(world, p);
+        }
+      }
+      continue;
+    }
+    if (!input.fire || p.cooldown > 0) continue;
+    if (p.ammo[idx] === 0) {
+      world.emit({ t: 'empty', pid: p.id });
+      autoSwitch(world, p);
+      p.cooldown = 0.25;
+      continue;
+    }
+    switch (def.kind) {
+      case 'hitscan':
+        fireHitscan(world, p, def, level);
+        break;
+      case 'projectile':
+        launchProjectile(world, p, def, level);
+        break;
+      case 'flame':
+        fireFlame(world, p, def, level);
+        break;
+      case 'place':
+        // placing with the fire button; the item handles its own ammo
+        placeItem(world, p, p.weapon);
+        p.cooldown = fireIntervalFor(def, level);
+        continue;
+    }
+    p.cooldown += fireIntervalFor(def, level);
+    if (p.cooldown < 0) p.cooldown = 0;
+    p.firing = 0;
+    if (p.ammo[idx] > 0) p.ammo[idx]--;
+    if (p.ammo[idx] === 0) autoSwitch(world, p);
+  }
+}
+
+/** Players sharing one screen can't drift further apart than the camera can frame. */
+export function applyLeash(world: World): void {
+  if (world.players.length < 2) return;
+  const groups = new Map<number, Player[]>();
+  for (const p of world.players) {
+    if (!p.alive) continue;
+    const g = world.specs.get(p.id)?.group ?? p.id;
+    let arr = groups.get(g);
+    if (!arr) groups.set(g, (arr = []));
+    arr.push(p);
+  }
+  for (const arr of groups.values()) {
+    if (arr.length < 2) continue;
+    for (const p of arr) {
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      for (const o of arr) {
+        if (o === p) continue;
+        minX = Math.min(minX, o.x);
+        maxX = Math.max(maxX, o.x);
+        minY = Math.min(minY, o.y);
+        maxY = Math.max(maxY, o.y);
+      }
+      const newW = Math.max(maxX, p.x) - Math.min(minX, p.x);
+      const oldW = Math.max(maxX, p.prevX) - Math.min(minX, p.prevX);
+      if (newW > PLAYER.leashW && newW > oldW) p.x = p.prevX;
+      const newH = Math.max(maxY, p.y) - Math.min(minY, p.y);
+      const oldH = Math.max(maxY, p.prevY) - Math.min(minY, p.prevY);
+      if (newH > PLAYER.leashH && newH > oldH) p.y = p.prevY;
+    }
+  }
+}

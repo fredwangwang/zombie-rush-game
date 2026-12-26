@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest';
+import { DT, PLAYER, SURVIVAL, waveCount } from '../src/config/balance';
+import { arena } from '../src/config/maps/arena';
+import { warehouse } from '../src/config/maps/warehouse';
+import { World } from '../src/sim/World';
+import { DEFAULT_SETTINGS, emptyInput } from '../src/sim/types';
+
+describe('survival & deathmatch modes', () => {
+  it('computes wave count formula and multiplayer multiplier accurately', () => {
+    // 8 + 4n + 0.5n^2
+    expect(waveCount(1, 1)).toBe(Math.floor(8 + 4 + 0.5));
+    expect(waveCount(4, 1)).toBe(Math.floor(8 + 16 + 8));
+    expect(waveCount(10, 1)).toBe(Math.floor(8 + 40 + 50));
+    // Multiplayer: x (1 + 0.5 * (players - 1))
+    expect(waveCount(4, 2)).toBe(Math.floor(32 * 1.5));
+    expect(waveCount(4, 4)).toBe(Math.floor(32 * 2.5));
+  });
+
+  it('spawns wave 1 after rest period and ends game when solo player dies', () => {
+    const w = new World({
+      map: warehouse,
+      settings: { ...DEFAULT_SETTINGS, mode: 'survival' },
+      players: [{ id: 1, slot: 0, name: 'P1', group: 0, aimAssist: false }],
+      seed: 42,
+    });
+
+    const empty = new Map([[1, emptyInput()]]);
+    // Step past initial rest period (3s = 180 ticks) + a bit for first spawn
+    for (let i = 0; i < Math.ceil((SURVIVAL.firstRest + 1.5) / DT); i++) {
+      w.step(empty);
+    }
+    expect(w.mode.kind === 'survival' && w.mode.wave).toBe(1);
+    expect(w.zombies.length).toBeGreaterThan(0);
+
+    // Kill the solo player -> immediate gameOver
+    w.players[0].invuln = 0;
+    w.damagePlayer(w.players[0], 999, -1, false);
+    expect(w.players[0].alive).toBe(false);
+    expect(w.gameOver).toBe(true);
+  });
+
+  it('downs a co-op player instead of instant death and lets a teammate revive in 3s', () => {
+    const w = new World({
+      map: warehouse,
+      settings: { ...DEFAULT_SETTINGS, mode: 'survival' },
+      players: [
+        { id: 1, slot: 0, name: 'P1', group: 0, aimAssist: false },
+        { id: 2, slot: 1, name: 'P2', group: 0, aimAssist: false },
+      ],
+      seed: 7,
+    });
+    const [p1, p2] = w.players;
+    p1.x = p1.prevX = 14.5;
+    p1.y = p1.prevY = 14.5;
+    p2.x = p2.prevX = 15.2; // within PLAYER.reviveRange (1.3)
+    p2.y = p2.prevY = 14.5;
+    p1.invuln = 0;
+
+    w.damagePlayer(p1, 200, -1, false);
+    expect(p1.downed).toBe(true);
+    expect(w.gameOver).toBe(false);
+
+    let revived = false;
+    for (let i = 0; i < Math.ceil((PLAYER.reviveTime + 0.2) / DT); i++) {
+      const evs = w.step(new Map());
+      if (evs.some((e) => e.t === 'revive' && e.pid === 1)) revived = true;
+    }
+    expect(revived).toBe(true);
+    expect(p1.downed).toBe(false);
+    expect(p1.hp).toBeGreaterThan(0);
+  });
+
+  it('deathmatch awards winner at kill limit and spawns weapon crates', () => {
+    const w = new World({
+      map: arena,
+      settings: { ...DEFAULT_SETTINGS, mode: 'deathmatch', mapId: 'arena', killLimit: 2, timeLimit: 120 },
+      players: [
+        { id: 1, slot: 0, name: 'P1', group: 0, aimAssist: false },
+        { id: 2, slot: 1, name: 'P2', group: 0, aimAssist: false },
+      ],
+      seed: 99,
+    });
+
+    expect(w.pickups.some((pk) => pk.kind === 'weapon')).toBe(true);
+    const p2 = w.players[1];
+
+    // Kill P2 twice by P1
+    p2.invuln = 0;
+    w.damagePlayer(p2, 200, 1, false);
+    expect(w.players[0].kills).toBe(1);
+    expect(w.gameOver).toBe(false);
+
+    // Wait for respawn
+    for (let i = 0; i < Math.ceil((PLAYER.respawnTime + 0.1) / DT); i++) w.step(new Map());
+    expect(p2.alive).toBe(true);
+    p2.invuln = 0;
+    w.damagePlayer(p2, 200, 1, false);
+    expect(w.players[0].kills).toBe(2);
+    expect(w.gameOver).toBe(true);
+    expect(w.mode.kind === 'deathmatch' && w.mode.winner).toBe(1);
+  });
+});

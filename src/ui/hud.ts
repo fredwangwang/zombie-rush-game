@@ -1,0 +1,182 @@
+import { SURVIVAL } from '../config/balance';
+import { t, type TranslationKey } from '../i18n';
+import { PLAYER_HEX } from '../render/models/boxPerson';
+import { WEAPON_ORDER, type Player, type SimEvent, type ViewState } from '../sim/types';
+
+export class HudView {
+  private root: HTMLElement;
+  private topTitle: HTMLSpanElement;
+  private topSub: HTMLSpanElement;
+  private ffBadge: HTMLSpanElement;
+  private comboEl: HTMLDivElement;
+  private bannerEl: HTMLDivElement;
+  private corners: HTMLDivElement[] = [];
+  private bannerTimer = 0;
+
+  constructor(root: HTMLElement) {
+    this.root = root;
+    this.root.innerHTML = '';
+
+    const top = document.createElement('div');
+    top.className = 'hud-top';
+    const bar = document.createElement('div');
+    bar.className = 'hud-wave-bar';
+    this.topTitle = document.createElement('span');
+    this.topTitle.className = 'hud-wave-title';
+    this.topSub = document.createElement('span');
+    this.topSub.className = 'hud-wave-sub';
+    this.ffBadge = document.createElement('span');
+    this.ffBadge.className = 'badge red';
+    this.ffBadge.style.display = 'none';
+    bar.append(this.topTitle, this.topSub, this.ffBadge);
+
+    this.comboEl = document.createElement('div');
+    this.comboEl.className = 'hud-combo';
+    top.append(bar, this.comboEl);
+    this.root.appendChild(top);
+
+    this.bannerEl = document.createElement('div');
+    this.bannerEl.className = 'hud-banner';
+    this.root.appendChild(this.bannerEl);
+
+    for (let i = 0; i < 4; i++) {
+      const c = document.createElement('div');
+      c.className = `hud-corner c${i}`;
+      c.style.display = 'none';
+      this.root.appendChild(c);
+      this.corners.push(c);
+    }
+    this.setVisible(false);
+  }
+
+  setVisible(visible: boolean): void {
+    this.root.style.display = visible ? 'block' : 'none';
+    if (!visible) {
+      this.bannerTimer = 0;
+      this.bannerEl.classList.remove('show');
+    }
+  }
+
+  showBanner(text: string, duration = 2.4): void {
+    this.bannerEl.textContent = text;
+    this.bannerEl.classList.add('show');
+    this.bannerTimer = duration;
+  }
+
+  consumeEvents(events: readonly SimEvent[]): void {
+    for (const e of events) {
+      if (e.t === 'unlock') {
+        this.showBanner(t('hud.unlock', { w: t(`weapon.${e.w}` as TranslationKey) }), 2.6);
+      } else if (e.t === 'upgrade') {
+        this.showBanner(t('hud.upgrade', { w: t(`weapon.${e.w}` as TranslationKey), lvl: e.lvl }), 2.2);
+      } else if (e.t === 'wave') {
+        this.showBanner(e.boss ? t('hud.bossIncoming') : t('hud.wave', { n: e.n }), e.boss ? 3.2 : 2.0);
+      } else if (e.t === 'waveClear') {
+        this.showBanner(t('hud.waveClear', { n: e.n }), 2.2);
+      }
+    }
+  }
+
+  update(state: ViewState, dt: number): void {
+    if (this.bannerTimer > 0) {
+      this.bannerTimer -= dt;
+      if (this.bannerTimer <= 0) this.bannerEl.classList.remove('show');
+    }
+
+    // Top bar
+    if (state.mode.kind === 'survival') {
+      const m = state.mode;
+      const isBoss = m.wave > 0 && m.wave % SURVIVAL.bossEvery === 0;
+      this.topTitle.className = `hud-wave-title${isBoss ? ' boss' : ''}`;
+      this.topTitle.textContent = m.wave === 0 ? t('mode.survival') : t(isBoss ? 'hud.bossWave' : 'hud.wave', { n: m.wave });
+      if (m.phase === 'rest') {
+        this.topSub.textContent = t('hud.rest', { s: Math.ceil(m.restTimer) });
+      } else {
+        this.topSub.textContent = t('hud.remaining', { n: m.toSpawn + state.zombies.length });
+      }
+      this.ffBadge.style.display = state.settings.friendlyFire ? 'inline-block' : 'none';
+      this.ffBadge.textContent = t('hud.friendlyFireOn');
+    } else {
+      const m = state.mode;
+      const mins = Math.floor(m.timeLeft / 60);
+      const secs = Math.floor(m.timeLeft % 60);
+      this.topTitle.className = 'hud-wave-title';
+      this.topTitle.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+      this.topSub.textContent = t('hud.dmGoal', { n: m.killLimit });
+      this.ffBadge.style.display = 'none';
+    }
+
+    // Max active combo
+    let bestCombo = 0;
+    for (const p of state.players) if (p.combo > bestCombo) bestCombo = p.combo;
+    this.comboEl.textContent = bestCombo >= 2 ? t('hud.combo', { n: bestCombo }) : '';
+
+    // Per-player corners
+    for (let i = 0; i < 4; i++) {
+      const el = this.corners[i];
+      const p = state.players[i];
+      if (!p) {
+        el.style.display = 'none';
+        continue;
+      }
+      el.style.display = 'block';
+      this.renderPlayerCorner(el, p, state.mode.kind === 'deathmatch');
+    }
+  }
+
+  private renderPlayerCorner(el: HTMLDivElement, p: Player, isDm: boolean): void {
+    const col = PLAYER_HEX[p.slot % PLAYER_HEX.length];
+    el.style.borderLeftColor = col;
+
+    const hpPct = Math.max(0, Math.min(100, (p.hp / Math.max(1, p.maxHp)) * 100));
+    const hpClass = p.downed ? 'down' : hpPct <= 30 ? 'low' : '';
+    const wIdx = WEAPON_ORDER.indexOf(p.weapon);
+    const ammo = p.ammo[wIdx];
+    const ammoTxt = ammo < 0 ? '∞' : String(ammo);
+    const lvl = p.levels[wIdx] ?? 1;
+    const lvlTxt = lvl > 1 ? ` Lv.${lvl}` : '';
+
+    let statusLine = '';
+    if (p.downed) {
+      statusLine =
+        p.reviveProgress > 0.01
+          ? `<div style="color:#4ade80;font-weight:700">${t('hud.reviving', { pct: Math.round(p.reviveProgress * 100) })}</div>`
+          : `<div style="color:#fde047;font-weight:700">${t('hud.downed', { s: Math.ceil(p.downTimer) })}</div>`;
+    } else if (!p.alive) {
+      statusLine = isDm
+        ? `<div style="color:#fca5a5;font-weight:700">${t('hud.respawn', { s: Math.ceil(p.respawnTimer) })}</div>`
+        : `<div style="color:#fca5a5;font-weight:700">${t('hud.dead')}</div>`;
+    }
+
+    const chargeHtml =
+      p.charge > 0.01
+        ? `<div class="charge-track"><div class="charge-fill" style="width:${(p.charge * 100).toFixed(0)}%"></div></div>`
+        : '';
+
+    const strip = WEAPON_ORDER.map((w, idx) => {
+      const unlocked = (p.unlocked & (1 << idx)) !== 0;
+      const active = p.weapon === w;
+      const empty = unlocked && p.ammo[idx] === 0;
+      const cls = active ? 'active' : empty ? 'empty' : unlocked ? 'unlocked' : '';
+      const label = idx === 9 ? '0' : String(idx + 1);
+      return `<div class="w-slot ${cls}">${label}</div>`;
+    }).join('');
+
+    const rightStat = isDm ? t('hud.kills', { n: p.kills }) : t('hud.score', { n: p.score });
+
+    el.innerHTML = `
+      <div class="row-between">
+        <strong style="color:${col}">${p.name}</strong>
+        <span style="font-weight:700">${rightStat}</span>
+      </div>
+      <div class="hp-track"><div class="hp-fill ${hpClass}" style="width:${hpPct.toFixed(0)}%"></div></div>
+      ${chargeHtml}
+      ${statusLine}
+      <div class="row-between">
+        <span>${t(`weapon.${p.weapon}` as TranslationKey)}<span style="color:#facc15">${lvlTxt}</span></span>
+        <strong style="font-family:monospace;font-size:14px">${ammoTxt}</strong>
+      </div>
+      <div class="weapon-strip">${strip}</div>
+    `;
+  }
+}

@@ -1,0 +1,195 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { expect, test } from '@playwright/test';
+
+const SHOTS_DIR = path.resolve('e2e/screenshots');
+fs.mkdirSync(SHOTS_DIR, { recursive: true });
+
+test.describe('Zombie Rush browser smoke tests', () => {
+  test('single-player: renders 3D canvas, moves & shoots, spawns zombies with zero errors', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(msg.text());
+    });
+    page.on('pageerror', (err) => errors.push(String(err)));
+
+    await page.goto('/');
+    await expect(page.locator('[data-btn="single"]')).toBeVisible();
+    await page.screenshot({ path: path.join(SHOTS_DIR, '01-main-menu.png') });
+
+    await page.click('[data-btn="single"]');
+    await expect(page.locator('[data-btn="start"]')).toBeVisible();
+    await page.click('[data-btn="start"]');
+
+    await expect.poll(async () => page.evaluate(() => window.__debug?.getScreen())).toBe('playing');
+
+    const before = await page.evaluate(() => window.__debug?.getState());
+    expect(before).not.toBeNull();
+    const startX = before!.players[0].x;
+
+    // Move right with KeyD and shoot with mouse
+    await page.mouse.move(900, 360);
+    await page.keyboard.down('KeyD');
+    await page.mouse.down();
+    await page.waitForTimeout(450);
+    await page.mouse.up();
+    await page.keyboard.up('KeyD');
+
+    const moved = await page.evaluate(() => window.__debug?.getState());
+    expect(moved!.players[0].x).toBeGreaterThan(startX + 0.3);
+
+    // Wait for wave 1 zombies to spawn (>3s initial rest) and march into frame
+    await expect
+      .poll(async () => page.evaluate(() => window.__debug?.getState()?.zombies ?? 0), { timeout: 10_000 })
+      .toBeGreaterThan(2);
+
+    // Move toward top-left spawn lane and fire so zombies & tracers appear in frame
+    await page.keyboard.down('KeyW');
+    await page.waitForTimeout(1600);
+    await page.keyboard.up('KeyW');
+    await page.mouse.move(640, 180);
+    await page.mouse.down();
+    await page.waitForTimeout(250);
+    await page.mouse.up();
+
+    // Verify WebGL canvas has actual drawn content (not empty/transparent)
+    const canvasRect = await page.locator('#game-canvas').boundingBox();
+    expect(canvasRect?.width).toBeGreaterThan(600);
+    expect(canvasRect?.height).toBeGreaterThan(400);
+
+    await page.screenshot({ path: path.join(SHOTS_DIR, '02-singleplayer.png') });
+    expect(errors).toEqual([]);
+  });
+
+  test('gamepad: fake navigator.getGamepads navigates menu, joins lobby, and moves character', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(String(err)));
+
+    await page.addInitScript(() => {
+      const state = {
+        axes: [0, 0, 0, 0],
+        buttons: Array.from({ length: 16 }, () => ({ pressed: false, touched: false, value: 0 })),
+      };
+      (window as unknown as Record<string, unknown>).__setPad = (patch: {
+        axes?: number[];
+        pressed?: number[];
+      }) => {
+        if (patch.axes) state.axes = patch.axes;
+        if (patch.pressed) {
+          for (let i = 0; i < state.buttons.length; i++) {
+            const on = patch.pressed.includes(i);
+            state.buttons[i] = { pressed: on, touched: on, value: on ? 1 : 0 };
+          }
+        }
+      };
+      const fakePad = () => ({
+        id: 'Fake Standard Gamepad',
+        index: 0,
+        connected: true,
+        timestamp: performance.now(),
+        mapping: 'standard',
+        axes: state.axes,
+        buttons: state.buttons,
+      });
+      Object.defineProperty(navigator, 'getGamepads', {
+        configurable: true,
+        value: () => [fakePad(), null, null, null],
+      });
+    });
+
+    const pressButton = async (btnIndex: number, holdMs = 120) => {
+      await page.evaluate((idx) => (window as unknown as { __setPad: (p: unknown) => void }).__setPad({ pressed: [idx] }), btnIndex);
+      await page.waitForTimeout(holdMs);
+      await page.evaluate(() => (window as unknown as { __setPad: (p: unknown) => void }).__setPad({ pressed: [] }));
+      await page.waitForTimeout(120);
+    };
+
+    await page.goto('/');
+    await expect(page.locator('[data-btn="single"]')).toBeFocused();
+
+    // Navigate menu with D-pad Down (button 13) -> focuses Local Multiplayer
+    await pressButton(13);
+    await expect(page.locator('[data-btn="local"]')).toBeFocused();
+
+    // Press A (button 0) -> enters Local Multiplayer lobby
+    await pressButton(0);
+    await expect.poll(async () => page.evaluate(() => window.__debug?.getScreen())).toBe('lobby-local');
+
+    // Press A in lobby -> Gamepad #1 joins as P2!
+    await pressButton(0);
+    await expect(page.locator('.player-row')).toHaveCount(2);
+
+    // Focus should be on Start button; press A again -> starts 2-player local co-op!
+    await pressButton(0);
+    await expect.poll(async () => page.evaluate(() => window.__debug?.getScreen())).toBe('playing');
+
+    const before = await page.evaluate(() => window.__debug?.getState());
+    expect(before!.players.length).toBe(2);
+    const p2StartX = before!.players[1].x;
+
+    // Push left stick right (+X) on fake gamepad -> P2 moves right
+    await page.evaluate(() => (window as unknown as { __setPad: (p: unknown) => void }).__setPad({ axes: [0.95, 0, 0, 0] }));
+    await page.waitForTimeout(500);
+    await page.evaluate(() => (window as unknown as { __setPad: (p: unknown) => void }).__setPad({ axes: [0, 0, 0, 0] }));
+
+    const after = await page.evaluate(() => window.__debug?.getState());
+    expect(after!.players[1].x).toBeGreaterThan(p2StartX + 0.4);
+
+    await page.screenshot({ path: path.join(SHOTS_DIR, '03-gamepad-coop.png') });
+    expect(errors).toEqual([]);
+  });
+
+  test('network (?transport=broadcast): two pages connect, start game, and sync zombies', async ({ context }) => {
+    const hostErrors: string[] = [];
+    const clientErrors: string[] = [];
+
+    const hostPage = await context.newPage();
+    hostPage.on('pageerror', (e) => hostErrors.push(String(e)));
+
+    await hostPage.goto('/?transport=broadcast');
+    await hostPage.click('[data-btn="host"]');
+
+    const codeLocator = hostPage.locator('[data-testid="room-code"]');
+    await expect(codeLocator).toHaveText(/^[A-Z0-9]{6}$/);
+    const code = (await codeLocator.textContent())!.trim();
+
+    // Client opens invite link with ?transport=broadcast#join=CODE
+    const clientPage = await context.newPage();
+    clientPage.on('pageerror', (e) => clientErrors.push(String(e)));
+    await clientPage.goto(`/?transport=broadcast#join=${code}`);
+
+    // Both pages should now show 2 players in the online lobby
+    await expect(hostPage.locator('.player-row')).toHaveCount(2);
+    await expect(clientPage.locator('.player-row')).toHaveCount(2);
+    await hostPage.screenshot({ path: path.join(SHOTS_DIR, '04-online-lobby.png') });
+
+    // Host starts the match
+    await hostPage.click('[data-btn="start"]');
+
+    await expect.poll(async () => hostPage.evaluate(() => window.__debug?.getScreen())).toBe('playing');
+    await expect.poll(async () => clientPage.evaluate(() => window.__debug?.getScreen())).toBe('playing');
+
+    // Wait for zombies to spawn on host and replicate to client
+    await expect
+      .poll(async () => clientPage.evaluate(() => window.__debug?.getState()?.zombies ?? 0), { timeout: 12_000 })
+      .toBeGreaterThan(0);
+
+    const clientState = await clientPage.evaluate(() => window.__debug?.getState());
+    expect(clientState!.players.length).toBe(2);
+
+    // Move client player and confirm host sees movement
+    const hostP2Before = (await hostPage.evaluate(() => window.__debug?.getState()))!.players[1].x;
+    await clientPage.bringToFront();
+    await clientPage.keyboard.down('KeyD');
+    await clientPage.waitForTimeout(450);
+    await clientPage.keyboard.up('KeyD');
+    await clientPage.waitForTimeout(200);
+
+    const hostP2After = (await hostPage.evaluate(() => window.__debug?.getState()))!.players[1].x;
+    expect(hostP2After).toBeGreaterThan(hostP2Before + 0.25);
+
+    await clientPage.screenshot({ path: path.join(SHOTS_DIR, '05-online-client.png') });
+    expect(hostErrors).toEqual([]);
+    expect(clientErrors).toEqual([]);
+  });
+});

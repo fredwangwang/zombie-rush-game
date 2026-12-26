@@ -1,0 +1,736 @@
+import './ui/styles.css';
+
+import { SoundEngine } from './audio/sfx';
+import { getMap, mapsForMode } from './config/maps';
+import { ClientSession } from './game/ClientSession';
+import { HostSession } from './game/HostSession';
+import { LocalSession } from './game/LocalSession';
+import { FixedLoop } from './game/loop';
+import type { GameSession } from './game/Session';
+import { getLang, onLangChange, setLang, t } from './i18n';
+import { InputManager } from './input/InputManager';
+import { MenuNavigator } from './input/menuNav';
+import { deviceNeedsAimAssist, type DeviceId } from './input/types';
+import { BroadcastTransport } from './net/BroadcastTransport';
+import { PeerTransport } from './net/PeerTransport';
+import { PROTOCOL_VERSION, type LobbySnapshot, type LocalPlayerOffer } from './net/protocol';
+import { generateRoomCode, normalizeRoomCode, type Transport } from './net/Transport';
+import { GameRenderer } from './render/Renderer';
+import { DEFAULT_SETTINGS, type GameSettings, type PlayerSpec, type ViewState } from './sim/types';
+import { loadPrefs, saveMapRecord, savePrefs, type UserPrefs } from './storage';
+import { renderGameOver } from './ui/gameOver';
+import { HudView } from './ui/hud';
+import { renderJoinPrompt, renderLobby, type LocalRosterEntry } from './ui/lobby';
+import { renderMainMenu } from './ui/mainMenu';
+import { renderPause } from './ui/pause';
+import { renderSettings } from './ui/settings';
+
+type Screen =
+  | 'menu'
+  | 'lobby-single'
+  | 'lobby-local'
+  | 'lobby-host'
+  | 'join-prompt'
+  | 'lobby-client'
+  | 'playing'
+  | 'paused'
+  | 'gameover'
+  | 'settings';
+
+declare global {
+  interface Window {
+    __debug?: {
+      getScreen: () => Screen;
+      getState: () => {
+        tick: number;
+        mode: string;
+        wave: number;
+        zombies: number;
+        players: { id: number; name: string; x: number; y: number; hp: number; alive: boolean; weapon: string; kills: number; score: number }[];
+        placeables: number;
+        pickups: number;
+        gameOver: boolean;
+        roomCode: string;
+        fps: number;
+        drawCalls: number;
+        pingMs: number;
+      } | null;
+    };
+  }
+}
+
+function boot(): void {
+  const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
+  const worldLabels = document.getElementById('world-labels') as HTMLElement;
+  const hudRoot = document.getElementById('hud') as HTMLElement;
+  const uiRoot = document.getElementById('ui') as HTMLElement;
+  const toastRoot = document.getElementById('toast') as HTMLElement;
+  const debugRoot = document.getElementById('debug-overlay') as HTMLElement;
+
+  let prefs: UserPrefs = loadPrefs();
+  setLang(prefs.lang);
+
+  const sfx = new SoundEngine();
+  sfx.setVolume(prefs.volume);
+
+  const unlockAudio = () => sfx.unlock();
+  window.addEventListener('pointerdown', unlockAudio, { passive: true });
+  window.addEventListener('keydown', unlockAudio, { passive: true });
+
+  const renderer = new GameRenderer(canvas, prefs.quality, worldLabels);
+  renderer.loadMap(getMap(DEFAULT_SETTINGS.mapId));
+
+  const hud = new HudView(hudRoot);
+
+  const useBroadcast = new URLSearchParams(window.location.search).get('transport') === 'broadcast';
+
+  let screen: Screen = 'menu';
+  let settingsReturn: Screen = 'menu';
+  let settings: GameSettings = { ...DEFAULT_SETTINGS, aimAssist: prefs.aimAssist };
+  let localEntries: LocalRosterEntry[] = [{ localIndex: 0, device: 'kbm', name: 'P1' }];
+  let nextLocalIdx = 1;
+
+  let session: GameSession | null = null;
+  let hostSession: HostSession | null = null;
+  let clientSession: ClientSession | null = null;
+  let activeLobby: LobbySnapshot | null = null;
+  let roomCode = '';
+  let joinError = '';
+  let connecting = false;
+  let autoFocusPause = false;
+  let lastView: ViewState | null = null;
+  let showDebug = false;
+  let gameOverHandled = false;
+  let suppressMenuConfirmOnce = false;
+
+  const showToast = (msg: string, durationMs = 3200): void => {
+    const el = document.createElement('div');
+    el.className = 'toast-item';
+    el.textContent = msg;
+    toastRoot.appendChild(el);
+    window.setTimeout(() => el.remove(), durationMs);
+  };
+
+  const makeLocalOffers = (): LocalPlayerOffer[] =>
+    localEntries.map((e) => ({
+      localIndex: e.localIndex,
+      name: e.name,
+      aimAssist: deviceNeedsAimAssist(e.device),
+    }));
+
+  const syncOnlineLocalOffers = (): void => {
+    if (hostSession) {
+      hostSession.setHostLocalPlayers(makeLocalOffers());
+      activeLobby = hostSession.getLobby();
+    } else if (clientSession) {
+      clientSession.updateLocalPlayers(makeLocalOffers());
+    }
+  };
+
+  const addLocalDevice = (device: DeviceId): boolean => {
+    const totalNow = activeLobby ? activeLobby.players.length : localEntries.length;
+    if (localEntries.some((e) => e.device === device)) return false;
+
+    if (screen === 'lobby-single') {
+      // Single player: allow switching P1 to a pressed gamepad
+      if (device.startsWith('gamepad:')) {
+        localEntries = [{ localIndex: 0, device, name: 'P1' }];
+        renderCurrentScreen();
+        return true;
+      }
+      return false;
+    }
+
+    if (totalNow >= 4) return false;
+
+    // Seamless keyboard splitting: if P1 is kbm and P2 joins as kbRight, auto-switch P1 to kbLeft
+    if (device === 'kbRight') {
+      const kbm = localEntries.find((e) => e.device === 'kbm');
+      if (kbm) kbm.device = 'kbLeft';
+    } else if (device === 'kbLeft') {
+      const kbm = localEntries.find((e) => e.device === 'kbm');
+      if (kbm) {
+        kbm.device = 'kbLeft';
+        renderCurrentScreen();
+        return true;
+      }
+    } else if (device === 'kbm') {
+      if (localEntries.some((e) => e.device === 'kbLeft')) return false;
+    }
+
+    const num = (activeLobby ? activeLobby.players.length : localEntries.length) + 1;
+    localEntries.push({ localIndex: nextLocalIdx++, device, name: `P${num}` });
+    syncOnlineLocalOffers();
+    renderCurrentScreen();
+    return true;
+  };
+
+  const removeLocalEntry = (localIndex: number): void => {
+    if ((screen === 'lobby-host' || screen === 'lobby-client') && localEntries.length <= 1) return;
+    localEntries = localEntries.filter((e) => e.localIndex !== localIndex);
+    syncOnlineLocalOffers();
+    renderCurrentScreen();
+  };
+
+  const inputManager = new InputManager(canvas, {
+    onPause: () => {
+      if (screen === 'playing') openPause(false);
+      else if (screen === 'paused') resumeGame();
+    },
+    onGamepadConnect: (idx) => showToast(t('toast.gpConnected', { n: idx + 1 })),
+    onGamepadDisconnect: (idx) => showToast(t('toast.gpDisconnected', { n: idx + 1 })),
+    onLobbyJoin: (dev) => {
+      if (screen !== 'lobby-local' && screen !== 'lobby-host' && screen !== 'lobby-client' && screen !== 'lobby-single') {
+        return;
+      }
+      const added = addLocalDevice(dev);
+      if (added) {
+        sfx.playUiClick();
+        if (dev.startsWith('gamepad:')) suppressMenuConfirmOnce = true;
+      }
+    },
+  });
+
+  const menuNav = new MenuNavigator(uiRoot, inputManager.gamepads, {
+    onMove: () => sfx.playUiMove(),
+    onClick: () => sfx.playUiClick(),
+  });
+
+  const cleanupNetwork = (): void => {
+    hostSession?.dispose();
+    hostSession = null;
+    clientSession?.dispose();
+    clientSession = null;
+    activeLobby = null;
+    roomCode = '';
+    connecting = false;
+  };
+
+  const stopSession = (keepNet = false): void => {
+    if (session && session.kind === 'local') session.dispose();
+    session = null;
+    lastView = null;
+    gameOverHandled = false;
+    hud.setVisible(false);
+    renderer.clearDynamicEntities();
+    if (!keepNet) cleanupNetwork();
+  };
+
+  const applyLocalBindings = (assignedIds: readonly number[]): void => {
+    const map = new Map<number, DeviceId>();
+    for (let i = 0; i < assignedIds.length && i < localEntries.length; i++) {
+      map.set(assignedIds[i], localEntries[i].device);
+    }
+    inputManager.setBindings(map);
+  };
+
+  const updateSettings = (patch: Partial<GameSettings>): void => {
+    settings = { ...settings, ...patch };
+    const validMaps = mapsForMode(settings.mode);
+    if (!validMaps.some((m) => m.id === settings.mapId)) {
+      settings.mapId = validMaps[0].id;
+    }
+    renderer.loadMap(getMap(settings.mapId));
+    if (hostSession) {
+      hostSession.setSettings(settings);
+      activeLobby = hostSession.getLobby();
+    }
+    renderCurrentScreen();
+  };
+
+  const startLocalGame = (): void => {
+    if (localEntries.length === 0) return;
+    const specs: PlayerSpec[] = localEntries.map((e, idx) => ({
+      id: idx + 1,
+      slot: idx,
+      name: e.name,
+      group: 0,
+      aimAssist: deviceNeedsAimAssist(e.device),
+    }));
+    const gameSettings: GameSettings = { ...settings, aimAssist: prefs.aimAssist };
+    renderer.loadMap(getMap(gameSettings.mapId));
+    const local = new LocalSession(gameSettings, specs);
+    session = local;
+    applyLocalBindings(local.localPlayerIds);
+    enterPlaying();
+  };
+
+  const startHostGame = (): void => {
+    if (!hostSession) return;
+    hostSession.setSettings({ ...settings, aimAssist: prefs.aimAssist });
+    renderer.loadMap(getMap(settings.mapId));
+    hostSession.startGame();
+    session = hostSession;
+    applyLocalBindings(hostSession.localPlayerIds);
+    enterPlaying();
+  };
+
+  const enterPlaying = (): void => {
+    sfx.unlock();
+    screen = 'playing';
+    gameOverHandled = false;
+    autoFocusPause = false;
+    lastView = session?.getViewState(0) ?? null;
+    uiRoot.innerHTML = '';
+    hud.setVisible(true);
+    menuNav.setActive(false);
+    inputManager.setLobbyJoinListening(false);
+    loop.setPaused(false);
+    canvas.focus?.();
+  };
+
+  const openPause = (fromBlur: boolean): void => {
+    if (screen !== 'playing' || !session) return;
+    screen = 'paused';
+    autoFocusPause = fromBlur;
+    if (session.kind === 'local') loop.setPaused(true);
+    renderCurrentScreen();
+  };
+
+  const resumeGame = (): void => {
+    if (screen !== 'paused' || !session) return;
+    screen = 'playing';
+    autoFocusPause = false;
+    uiRoot.innerHTML = '';
+    menuNav.setActive(false);
+    loop.setPaused(false);
+  };
+
+  const openMenu = (): void => {
+    stopSession(false);
+    screen = 'menu';
+    loop.setPaused(false);
+    if (window.location.hash.startsWith('#join=')) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+    renderCurrentScreen();
+  };
+
+  const openHostLobby = async (): Promise<void> => {
+    cleanupNetwork();
+    localEntries = [{ localIndex: 0, device: 'kbm', name: 'P1' }];
+    nextLocalIdx = 1;
+    roomCode = generateRoomCode();
+    connecting = true;
+    screen = 'lobby-host';
+    renderCurrentScreen();
+
+    try {
+      let tr: Transport;
+      if (useBroadcast) {
+        tr = await new Promise<Transport>((resolve) => {
+          const b = new BroadcastTransport(roomCode, true, () => resolve(b));
+        });
+      } else {
+        tr = await PeerTransport.createHost(roomCode, prefs, (msg) => showToast(t('toast.connectError', { msg })));
+      }
+      if (screen !== 'lobby-host') {
+        tr.close();
+        return;
+      }
+      connecting = false;
+      hostSession = new HostSession(tr, roomCode, settings, {
+        onLobbyChange: (lobby) => {
+          activeLobby = lobby;
+          if (screen === 'lobby-host') renderCurrentScreen();
+        },
+        onPeerJoined: () => showToast(t('toast.peerJoined')),
+        onPeerLeft: (names) => showToast(t('toast.peerDisconnected', { name: names.join(', ') })),
+      });
+      hostSession.setHostLocalPlayers(makeLocalOffers());
+      activeLobby = hostSession.getLobby();
+      renderCurrentScreen();
+    } catch (err) {
+      connecting = false;
+      const msg = err instanceof Error ? err.message : String(err);
+      showToast(t('toast.connectError', { msg }));
+      openMenu();
+    }
+  };
+
+  const joinOnlineRoom = async (rawCode: string): Promise<void> => {
+    const clean = normalizeRoomCode(rawCode);
+    if (clean.length < 4) return;
+    cleanupNetwork();
+    localEntries = [{ localIndex: 0, device: 'kbm', name: 'Guest' }];
+    nextLocalIdx = 1;
+    roomCode = clean;
+    joinError = '';
+    connecting = true;
+    screen = 'join-prompt';
+    renderCurrentScreen();
+
+    try {
+      let tr: Transport;
+      if (useBroadcast) {
+        tr = await new Promise<Transport>((resolve, reject) => {
+          let done = false;
+          const timer = window.setTimeout(() => {
+            if (!done) {
+              done = true;
+              b.close();
+              reject(new Error('Room not found'));
+            }
+          }, 8000);
+          const b = new BroadcastTransport(clean, false, () => {
+            if (!done) {
+              done = true;
+              window.clearTimeout(timer);
+              resolve(b);
+            }
+          });
+        });
+      } else {
+        tr = await PeerTransport.joinRoom(clean, prefs, (msg) => showToast(t('toast.connectError', { msg })));
+      }
+
+      if (screen !== 'join-prompt') {
+        tr.close();
+        return;
+      }
+
+      clientSession = new ClientSession(tr, makeLocalOffers(), {
+        onWelcome: (msg) => {
+          connecting = false;
+          if (!msg.ok) {
+            if (msg.reason === 'version') {
+              joinError = t('toast.protoMismatch', { local: PROTOCOL_VERSION, remote: msg.v });
+            } else if (msg.reason === 'full') {
+              joinError = t('toast.roomFull');
+            } else {
+              joinError = t('toast.connectError', { msg: msg.reason ?? 'rejected' });
+            }
+            cleanupNetwork();
+            screen = 'join-prompt';
+            renderCurrentScreen();
+            return;
+          }
+          if (msg.lobby) {
+            activeLobby = msg.lobby;
+            settings = { ...msg.lobby.settings };
+            renderer.loadMap(getMap(settings.mapId));
+          }
+          screen = 'lobby-client';
+          renderCurrentScreen();
+        },
+        onLobbyChange: (lobby) => {
+          activeLobby = lobby;
+          if (lobby.settings.mapId !== settings.mapId) {
+            renderer.loadMap(getMap(lobby.settings.mapId));
+          }
+          settings = { ...lobby.settings };
+          if (screen === 'lobby-client') renderCurrentScreen();
+        },
+        onGameStart: (msg) => {
+          if (!clientSession) return;
+          settings = { ...msg.settings };
+          renderer.loadMap(getMap(msg.settings.mapId));
+          session = clientSession;
+          applyLocalBindings(clientSession.localPlayerIds);
+          enterPlaying();
+        },
+        onReturnLobby: () => {
+          stopSession(true);
+          screen = 'lobby-client';
+          renderCurrentScreen();
+        },
+        onHostDisconnect: () => {
+          showToast(t('toast.hostDisconnected'), 4500);
+          openMenu();
+        },
+      });
+    } catch (err) {
+      connecting = false;
+      const msg = err instanceof Error ? err.message : String(err);
+      joinError = t('toast.connectError', { msg });
+      cleanupNetwork();
+      screen = 'join-prompt';
+      renderCurrentScreen();
+    }
+  };
+
+  const renderCurrentScreen = (): void => {
+    const inLobby = screen === 'lobby-single' || screen === 'lobby-local' || screen === 'lobby-host' || screen === 'lobby-client';
+    inputManager.setLobbyJoinListening(inLobby);
+
+    if (screen === 'playing') {
+      uiRoot.innerHTML = '';
+      menuNav.setActive(false);
+      return;
+    }
+
+    if (screen === 'menu') {
+      renderMainMenu(uiRoot, {
+        onSinglePlayer: () => {
+          settings = { ...settings, mode: 'survival', mapId: mapsForMode('survival').some((m) => m.id === settings.mapId) ? settings.mapId : 'warehouse' };
+          localEntries = [{ localIndex: 0, device: 'kbm', name: 'P1' }];
+          nextLocalIdx = 1;
+          screen = 'lobby-single';
+          renderCurrentScreen();
+        },
+        onLocalCoop: () => {
+          localEntries = [{ localIndex: 0, device: 'kbm', name: 'P1' }];
+          nextLocalIdx = 1;
+          screen = 'lobby-local';
+          renderCurrentScreen();
+        },
+        onHostRoom: () => {
+          void openHostLobby();
+        },
+        onJoinRoom: () => {
+          joinError = '';
+          roomCode = '';
+          screen = 'join-prompt';
+          renderCurrentScreen();
+        },
+        onSettings: () => {
+          settingsReturn = 'menu';
+          screen = 'settings';
+          renderCurrentScreen();
+        },
+        onToggleLang: () => {
+          const next = getLang() === 'zh' ? 'en' : 'zh';
+          prefs = { ...prefs, lang: next };
+          savePrefs(prefs);
+          setLang(next);
+        },
+      });
+    } else if (screen === 'lobby-single' || screen === 'lobby-local' || screen === 'lobby-host' || screen === 'lobby-client') {
+      const variant =
+        screen === 'lobby-single'
+          ? 'single'
+          : screen === 'lobby-local'
+            ? 'local'
+            : screen === 'lobby-host'
+              ? 'host'
+              : 'client';
+      renderLobby(uiRoot, {
+        variant,
+        roomCode,
+        settings,
+        localEntries,
+        onlinePlayers: variant === 'host' || variant === 'client' ? (activeLobby?.players ?? []) : undefined,
+        connecting,
+        onUpdateSettings: updateSettings,
+        onAddDevice: (d) => {
+          addLocalDevice(d);
+        },
+        onRemoveLocal: removeLocalEntry,
+        onStart: () => {
+          if (variant === 'host') startHostGame();
+          else startLocalGame();
+        },
+        onCopyInvite: () => {
+          const url = `${window.location.origin}${window.location.pathname}${window.location.search}#join=${roomCode}`;
+          void navigator.clipboard?.writeText(url).catch(() => undefined);
+        },
+        onBack: () => {
+          openMenu();
+        },
+      });
+    } else if (screen === 'join-prompt') {
+      renderJoinPrompt(uiRoot, {
+        initialCode: roomCode,
+        error: joinError,
+        connecting,
+        onJoin: (code) => {
+          void joinOnlineRoom(code);
+        },
+        onBack: () => openMenu(),
+      });
+    } else if (screen === 'paused') {
+      renderPause(uiRoot, {
+        autoFocus: autoFocusPause,
+        canRestart: session?.kind === 'local' || session?.kind === 'host',
+        onResume: resumeGame,
+        onRestart: () => {
+          if (session?.kind === 'host') startHostGame();
+          else startLocalGame();
+        },
+        onSettings: () => {
+          settingsReturn = 'paused';
+          screen = 'settings';
+          renderCurrentScreen();
+        },
+        onQuit: () => openMenu(),
+      });
+    } else if (screen === 'gameover' && lastView) {
+      let newRec = false;
+      if (lastView.mode.kind === 'survival') {
+        const bestScore = Math.max(0, ...lastView.players.map((p) => p.score));
+        const bestCombo = Math.max(0, ...lastView.players.map((p) => p.bestCombo));
+        newRec = saveMapRecord(settings.mapId, {
+          wave: lastView.mode.wave,
+          score: bestScore,
+          kills: lastView.mode.totalKills,
+          bestCombo,
+        });
+      }
+      renderGameOver(uiRoot, {
+        state: lastView,
+        newRecord: newRec,
+        canRestart: session?.kind === 'local' || session?.kind === 'host',
+        onRestart: () => {
+          if (session?.kind === 'host') startHostGame();
+          else startLocalGame();
+        },
+        onQuit: () => openMenu(),
+      });
+    } else if (screen === 'settings') {
+      renderSettings(uiRoot, {
+        prefs,
+        onChange: (patch) => {
+          prefs = { ...prefs, ...patch };
+          savePrefs(prefs);
+          if (patch.lang) setLang(patch.lang);
+          if (patch.quality) renderer.setQuality(patch.quality);
+          if (patch.volume !== undefined) sfx.setVolume(patch.volume);
+          if (patch.aimAssist !== undefined) settings.aimAssist = patch.aimAssist;
+        },
+        onBack: () => {
+          screen = settingsReturn;
+          renderCurrentScreen();
+        },
+      });
+    }
+
+    menuNav.setActive(true);
+  };
+
+  onLangChange(() => {
+    if (screen !== 'playing') renderCurrentScreen();
+  });
+
+  // Auto-pause single / local multiplayer when window loses focus
+  const handleFocusLoss = (): void => {
+    if (screen === 'playing' && session?.kind === 'local') {
+      openPause(true);
+    }
+  };
+  window.addEventListener('blur', handleFocusLoss);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) handleFocusLoss();
+  });
+
+  // Resize & F3 debug overlay
+  window.addEventListener('resize', () => renderer.resize());
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'F3') {
+      e.preventDefault();
+      showDebug = !showDebug;
+      debugRoot.classList.toggle('show', showDebug);
+    }
+  });
+
+  const resolveWorld = (cx: number, cy: number) => renderer.camera.screenToWorld(cx, cy, canvas.getBoundingClientRect());
+
+  const loop = new FixedLoop(
+    () => {
+      if (!session || (screen !== 'playing' && screen !== 'paused' && screen !== 'gameover')) return;
+      if (screen === 'paused' && session.kind === 'local') return;
+
+      const curPlayers = lastView?.players ?? [];
+      const inputs = screen === 'playing' ? inputManager.sampleAll(curPlayers, resolveWorld) : new Map();
+      const events = session.stepTick(inputs);
+      if (events.length > 0) {
+        sfx.consume(events);
+        renderer.consumeEvents(events);
+        hud.consumeEvents(events);
+        inputManager.rumbleForEvents(events);
+      }
+    },
+    (alpha, dt) => {
+      const now = performance.now();
+
+      // Poll network pings & lobby gamepad joins
+      hostSession?.pollPing(dt);
+      clientSession?.pollPing(dt);
+
+      if (screen !== 'playing') {
+        inputManager.pollLobbyJoin();
+        if (suppressMenuConfirmOnce) {
+          // Sync gamepad button state so holding the join press doesn't immediately click Start
+          suppressMenuConfirmOnce = false;
+          menuNav.syncGamepadButtons();
+        } else {
+          menuNav.poll(now);
+        }
+      }
+
+      if (session && (screen === 'playing' || screen === 'paused' || screen === 'gameover')) {
+        const view = session.getViewState(dt);
+        if (view) {
+          lastView = view;
+          renderer.render(view, session.getAlpha(alpha), session.localPlayerIds, dt);
+          hud.update(view, dt);
+          if (view.gameOver && !gameOverHandled && screen !== 'gameover') {
+            gameOverHandled = true;
+            screen = 'gameover';
+            renderCurrentScreen();
+          }
+        } else {
+          renderer.renderMenuBackground(dt);
+        }
+      } else {
+        renderer.renderMenuBackground(dt);
+      }
+
+      if (showDebug) {
+        const v = lastView;
+        const wave = v && v.mode.kind === 'survival' ? v.mode.wave : 0;
+        const zCount = v ? v.zombies.length : 0;
+        const pCount = v ? v.players.length : 0;
+        const ping = session ? session.getPingMs() : 0;
+        debugRoot.innerHTML = `<div class="debug-box">FPS: ${loop.stats.fps} (${loop.stats.frameMs.toFixed(1)}ms) | Draws: ${renderer.getDrawCalls()}<br>Screen: ${screen} | Tick: ${v?.tick ?? 0} | Wave: ${wave}<br>Players: ${pCount} | Zombies: ${zCount} | Ping: ${ping}ms</div>`;
+      }
+    },
+  );
+
+  // Read-only debug interface for Playwright E2E smoke tests & perf inspection
+  window.__debug = {
+    getScreen: () => screen,
+    getState: () => {
+      const v = lastView ?? session?.getViewState(0) ?? null;
+      if (!v) return null;
+      return {
+        tick: v.tick,
+        mode: v.mode.kind,
+        wave: v.mode.kind === 'survival' ? v.mode.wave : 0,
+        zombies: v.zombies.length,
+        players: v.players.map((p) => ({
+          id: p.id,
+          name: p.name,
+          x: p.x,
+          y: p.y,
+          hp: p.hp,
+          alive: p.alive,
+          weapon: p.weapon,
+          kills: p.kills,
+          score: p.score,
+        })),
+        placeables: v.placeables.length,
+        pickups: v.pickups.length,
+        gameOver: v.gameOver,
+        roomCode,
+        fps: loop.stats.fps,
+        drawCalls: renderer.getDrawCalls(),
+        pingMs: session ? session.getPingMs() : 0,
+      };
+    },
+  };
+
+  renderCurrentScreen();
+  loop.start();
+
+  // Check invite hash `#join=ABC234`
+  const checkJoinHash = () => {
+    const m = window.location.hash.match(/^#join=([A-Za-z0-9]{4,8})$/);
+    if (m && m[1]) {
+      void joinOnlineRoom(m[1]);
+    }
+  };
+  window.addEventListener('hashchange', checkJoinHash);
+  checkJoinHash();
+}
+
+boot();

@@ -1,0 +1,413 @@
+import { SURVIVAL } from '../../config/balance';
+import { BOSS_ABILITIES, ZOMBIES } from '../../config/zombies';
+import { DIR_X, DIR_Y } from '../flowfield';
+import { OCC_BARREL, OCC_BARRICADE } from '../grid';
+import type { Placeable, Zombie } from '../types';
+import type { World } from '../World';
+import { circleOverlapsCell, moveCircle, resolveWalls } from './collision';
+import { damagePlaceable } from './explosions';
+
+export const ZOMBIE_ATTACK_ANIM = 0.36;
+export const ZOMBIE_SPIT_ANIM = 0.34;
+
+function findPropAt(world: World, cx: number, cy: number): Placeable | null {
+  if (!world.grid.inBounds(cx, cy)) return null;
+  const i = cy * world.grid.w + cx;
+  const k = world.grid.occKind[i];
+  if (k !== OCC_BARRICADE && k !== OCC_BARREL) return null;
+  const id = world.grid.occId[i];
+  return world.placeables.find((p) => p.id === id && p.hp > 0) ?? null;
+}
+
+function blockingProp(world: World, z: Zombie, sx: number, sy: number): Placeable | null {
+  const reach = z.radius + 0.3;
+  const x0 = Math.floor(z.x - reach);
+  const x1 = Math.floor(z.x + reach);
+  const y0 = Math.floor(z.y - reach);
+  const y1 = Math.floor(z.y + reach);
+  let best: Placeable | null = null;
+  let bestScore = -0.35;
+  for (let cy = y0; cy <= y1; cy++) {
+    for (let cx = x0; cx <= x1; cx++) {
+      const p = findPropAt(world, cx, cy);
+      if (!p || !circleOverlapsCell(z.x, z.y, z.radius + 0.24, cx, cy)) continue;
+      const dx = p.x - z.x;
+      const dy = p.y - z.y;
+      const d = Math.max(1e-4, Math.hypot(dx, dy));
+      const align = (dx * sx + dy * sy) / d;
+      if (align > bestScore) {
+        bestScore = align;
+        best = p;
+      }
+    }
+  }
+  return best;
+}
+
+function steerDir(world: World, z: Zombie, tx: number, ty: number, dist: number): [number, number] {
+  if (dist < 2.2 && world.grid.los(z.x, z.y, tx, ty)) {
+    const d = Math.max(1e-5, dist);
+    return [(tx - z.x) / d, (ty - z.y) / d];
+  }
+  const cx = Math.floor(z.x);
+  const cy = Math.floor(z.y);
+  if (world.grid.inBounds(cx, cy)) {
+    const dIdx = world.flow.dir[cy * world.grid.w + cx];
+    if (dIdx >= 0) {
+      const dx = DIR_X[dIdx];
+      const dy = DIR_Y[dIdx];
+      const l = Math.hypot(dx, dy);
+      return [dx / l, dy / l];
+    }
+  }
+  const d = Math.max(1e-5, dist);
+  return [(tx - z.x) / d, (ty - z.y) / d];
+}
+
+function fireZombieProjectile(world: World, z: Zombie, tx: number, ty: number): void {
+  const ranged = ZOMBIES[z.kind].ranged;
+  if (!ranged) return;
+  const dx = tx - z.x;
+  const dy = ty - z.y;
+  const dist = Math.max(1e-5, Math.hypot(dx, dy));
+  const nx = dx / dist;
+  const ny = dy / dist;
+  const isAcid = ranged.kind === 'acid';
+  const flightTime = Math.min(1.4, dist / ranged.speed);
+  world.projectiles.push({
+    id: world.newId(),
+    kind: ranged.kind,
+    x: z.x + nx * (z.radius + 0.25),
+    y: z.y + ny * (z.radius + 0.25),
+    prevX: z.x,
+    prevY: z.y,
+    z: 0.75,
+    vx: nx * ranged.speed,
+    vy: ny * ranged.speed,
+    vz: isAcid ? 0.5 * 9 * flightTime - 0.65 / Math.max(0.25, flightTime) : 0,
+    life: isAcid ? flightTime + 0.6 : ranged.range / ranged.speed + 0.3,
+    owner: -z.id,
+    damage: ranged.damage,
+    radius: isAcid ? 0 : 1.65,
+  });
+  world.emit({ t: 'spit', kind: ranged.kind, x: z.x, y: z.y });
+}
+
+function updateBoss(world: World, z: Zombie, dt: number): boolean {
+  const target = world.nearestTarget(z.x, z.y);
+  if (!target) return false;
+  const dx = target.x - z.x;
+  const dy = target.y - z.y;
+  const dist = Math.hypot(dx, dy);
+
+  if (z.state === 'windup') {
+    z.angle = Math.atan2(dy, dx);
+    z.stateTimer -= dt;
+    if (z.stateTimer <= 0) {
+      z.state = 'charge';
+      z.stateTimer = BOSS_ABILITIES.chargeTime;
+      world.emit({ t: 'bossRoar', x: z.x, y: z.y });
+    }
+    return true;
+  }
+
+  if (z.state === 'charge') {
+    z.stateTimer -= dt;
+    const vx = Math.cos(z.angle) * BOSS_ABILITIES.chargeSpeed;
+    const vy = Math.sin(z.angle) * BOSS_ABILITIES.chargeSpeed;
+    // Smash barricades/barrels in path
+    const prop = blockingProp(world, z, Math.cos(z.angle), Math.sin(z.angle));
+    if (prop) damagePlaceable(world, prop, 400, -1);
+    const hitWall = moveCircle(world.grid, z, z.radius, vx * dt, vy * dt);
+    z.walkPhase += dt * 16;
+    for (const p of world.players) {
+      if (!world.isTargetable(p)) continue;
+      if (Math.hypot(p.x - z.x, p.y - z.y) <= z.radius + p.radius + 0.25 && z.attackCd <= 0) {
+        world.damagePlayer(p, BOSS_ABILITIES.chargeDamage, -1, false);
+        z.attackCd = 0.5;
+      }
+    }
+    if (hitWall || z.stateTimer <= 0) {
+      z.state = 'chase';
+      z.specialCd = BOSS_ABILITIES.interval;
+    }
+    return true;
+  }
+
+  if (z.state === 'slam') {
+    z.stateTimer -= dt;
+    if (z.stateTimer <= 0) {
+      world.emit({ t: 'bossSlam', x: z.x, y: z.y, r: BOSS_ABILITIES.slamRadius });
+      for (const p of world.players) {
+        if (!world.isTargetable(p)) continue;
+        const d = Math.hypot(p.x - z.x, p.y - z.y);
+        if (d <= BOSS_ABILITIES.slamRadius + p.radius) {
+          world.damagePlayer(p, BOSS_ABILITIES.slamDamage * Math.max(0.4, 1 - d / BOSS_ABILITIES.slamRadius), -1, true);
+        }
+      }
+      for (const pl of world.placeables) {
+        if (pl.hp > 0 && Math.hypot(pl.x - z.x, pl.y - z.y) <= BOSS_ABILITIES.slamRadius) {
+          damagePlaceable(world, pl, 220, -1);
+        }
+      }
+      z.state = 'chase';
+      z.specialCd = BOSS_ABILITIES.interval;
+    }
+    return true;
+  }
+
+  z.specialCd -= dt;
+  if (z.specialCd <= 0) {
+    if (dist <= 3.6) {
+      z.state = 'slam';
+      z.stateTimer = BOSS_ABILITIES.slamWindup;
+      world.emit({ t: 'bossRoar', x: z.x, y: z.y });
+      return true;
+    }
+    const roll = world.rng.next();
+    if (roll < 0.55 && dist <= 12 && world.grid.los(z.x, z.y, target.x, target.y)) {
+      z.state = 'windup';
+      z.stateTimer = 0.55;
+      z.angle = Math.atan2(dy, dx);
+      return true;
+    }
+    // Summon minions
+    const cap = SURVIVAL.maxAlive + 20;
+    for (let i = 0; i < BOSS_ABILITIES.summonCount && world.zombies.length < cap; i++) {
+      const a = (i / BOSS_ABILITIES.summonCount) * Math.PI * 2 + world.rng.range(-0.3, 0.3);
+      const sx = z.x + Math.cos(a) * 1.6;
+      const sy = z.y + Math.sin(a) * 1.6;
+      if (!world.grid.solid(Math.floor(sx), Math.floor(sy))) {
+        world.spawnZombie(i % 2 === 0 ? 'runner' : 'walker', sx, sy, 1, 1);
+      }
+    }
+    world.emit({ t: 'bossRoar', x: z.x, y: z.y });
+    z.specialCd = BOSS_ABILITIES.interval;
+  }
+  return false;
+}
+
+export function updateZombies(world: World, dt: number): void {
+  const damp = Math.exp(-8.5 * dt);
+  for (const z of world.zombies) {
+    if (z.hp <= 0) continue;
+    z.attackCd = Math.max(0, z.attackCd - dt);
+    z.rangedCd = Math.max(0, z.rangedCd - dt);
+    z.hurtFlash = Math.max(0, z.hurtFlash - dt);
+    if (z.state === 'attack' || z.state === 'spit') {
+      z.stateTimer = Math.max(0, z.stateTimer - dt);
+      if (z.stateTimer <= 0) z.state = 'chase';
+    }
+
+    // Apply knockback
+    if (Math.abs(z.vx) > 0.02 || Math.abs(z.vy) > 0.02) {
+      moveCircle(world.grid, z, z.radius, z.vx * dt, z.vy * dt);
+      z.vx *= damp;
+      z.vy *= damp;
+    } else {
+      z.vx = z.vy = 0;
+    }
+
+    const def = ZOMBIES[z.kind];
+
+    // Bloater fuse
+    if (z.state === 'fuse') {
+      z.stateTimer -= dt;
+      if (z.stateTimer <= 0) {
+        world.killZombie(z, z.lastHitBy);
+      }
+      continue;
+    }
+
+    // Boss special abilities
+    if (z.kind === 'boss' && updateBoss(world, z, dt)) continue;
+
+    const target = world.nearestTarget(z.x, z.y);
+    if (!target) {
+      // Gentle idle wander when no target is alive
+      const d = Math.hypot(z.wanderX - z.x, z.wanderY - z.y);
+      if (d < 0.5) {
+        z.wanderX = z.x + world.rng.range(-3, 3);
+        z.wanderY = z.y + world.rng.range(-3, 3);
+      } else {
+        const nx = (z.wanderX - z.x) / d;
+        const ny = (z.wanderY - z.y) / d;
+        moveCircle(world.grid, z, z.radius, nx * z.speed * 0.35 * dt, ny * z.speed * 0.35 * dt);
+        z.angle = Math.atan2(ny, nx);
+        z.walkPhase += dt * 4;
+      }
+      continue;
+    }
+
+    const dx = target.x - z.x;
+    const dy = target.y - z.y;
+    const dist = Math.hypot(dx, dy);
+
+    // Bloater proximity fuse
+    if (def.explode && dist <= def.explode.trigger + target.radius) {
+      z.state = 'fuse';
+      z.stateTimer = def.explode.fuse;
+      z.angle = Math.atan2(dy, dx);
+      continue;
+    }
+
+    // Ranged attack (Spitter / Devil)
+    let moveScale = 1;
+    if (def.ranged && dist <= def.ranged.range && world.grid.los(z.x, z.y, target.x, target.y)) {
+      if (z.rangedCd <= 0) {
+        z.angle = Math.atan2(dy, dx);
+        fireZombieProjectile(world, z, target.x, target.y);
+        z.rangedCd = def.ranged.interval * world.rng.range(0.85, 1.15);
+        z.state = 'spit';
+        z.stateTimer = ZOMBIE_SPIT_ANIM;
+      }
+      if (dist <= def.ranged.keepDistance) {
+        moveScale = 0.25;
+      }
+    }
+
+    const kSpd = Math.hypot(z.vx, z.vy);
+    if (z.hurtFlash > 0 || kSpd > 0.6) {
+      moveScale *= z.kind === 'boss' ? 0.85 : z.kind === 'brute' ? 0.35 : 0.08;
+    }
+
+    const [sx, sy] = steerDir(world, z, target.x, target.y, dist);
+    if (moveScale > 0) {
+      moveCircle(world.grid, z, z.radius, sx * z.speed * moveScale * dt, sy * z.speed * moveScale * dt);
+      z.walkPhase += dt * (4 + z.speed * 3) * moveScale;
+    }
+    z.angle = Math.atan2(dist < 3.5 ? dy : sy, dist < 3.5 ? dx : sx);
+
+    // Melee vs target player
+    if (def.damage > 0 && dist <= z.radius + target.radius + 0.28 && z.attackCd <= 0) {
+      z.angle = Math.atan2(dy, dx);
+      world.damagePlayer(target, def.damage, -1, false);
+      z.attackCd = def.attackInterval;
+      z.state = 'attack';
+      z.stateTimer = ZOMBIE_ATTACK_ANIM;
+      world.emit({ t: 'zattack', x: z.x, y: z.y });
+      continue;
+    }
+
+    // Melee vs blocking barricade / barrel
+    if (z.attackCd <= 0) {
+      const prop = blockingProp(world, z, sx, sy);
+      if (prop) {
+        const ha = Math.atan2(prop.y - z.y, prop.x - z.x);
+        z.angle = ha;
+        damagePlaceable(world, prop, def.propDamage, -1);
+        z.attackCd = def.attackInterval;
+        z.state = 'attack';
+        z.stateTimer = ZOMBIE_ATTACK_ANIM;
+        world.emit({ t: 'hit', x: z.x + Math.cos(ha) * z.radius, y: z.y + Math.sin(ha) * z.radius, target: 'prop', a: ha });
+        world.emit({ t: 'zattack', x: z.x, y: z.y });
+      }
+    }
+  }
+}
+
+/** Crowd separation: zombies push each other apart (mass-weighted) and lightly push against players. */
+export function separateBodies(world: World): void {
+  const zombies = world.zombies;
+  const hash = world.hash;
+  hash.clear();
+  for (let i = 0; i < zombies.length; i++) {
+    const z = zombies[i];
+    if (z.hp > 0) hash.insert(i, z.x, z.y);
+  }
+
+  for (let i = 0; i < zombies.length; i++) {
+    const a = zombies[i];
+    if (a.hp <= 0) continue;
+    const ma = ZOMBIES[a.kind].mass;
+    hash.query(a.x, a.y, a.radius + 1.0, (j) => {
+      if (j <= i) return;
+      const b = zombies[j];
+      if (b.hp <= 0) return;
+      const minD = a.radius + b.radius;
+      let dx = b.x - a.x;
+      let dy = b.y - a.y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 >= minD * minD) return;
+      const d = Math.sqrt(d2);
+      if (d < 1e-5) {
+        dx = 1;
+        dy = 0;
+      } else {
+        dx /= d;
+        dy /= d;
+      }
+      const overlap = (minD - d) * 0.6;
+      const mb = ZOMBIES[b.kind].mass;
+      const total = ma + mb;
+      const ra = mb / total;
+      const rb = ma / total;
+      a.x -= dx * overlap * ra;
+      a.y -= dy * overlap * ra;
+      b.x += dx * overlap * rb;
+      b.y += dy * overlap * rb;
+    });
+  }
+
+  // Zombie vs Player separation
+  for (const p of world.players) {
+    if (!world.isTargetable(p)) continue;
+    hash.query(p.x, p.y, p.radius + 1.1, (j) => {
+      const z = zombies[j];
+      if (z.hp <= 0) return;
+      const minD = p.radius + z.radius;
+      let dx = z.x - p.x;
+      let dy = z.y - p.y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 >= minD * minD) return;
+      const d = Math.sqrt(d2);
+      if (d < 1e-5) {
+        dx = 1;
+        dy = 0;
+      } else {
+        dx /= d;
+        dy /= d;
+      }
+      const overlap = (minD - d) * 0.7;
+      const mz = ZOMBIES[z.kind].mass;
+      const mp = 1.6;
+      const tot = mp + mz;
+      p.x -= dx * overlap * (mz / tot);
+      p.y -= dy * overlap * (mz / tot);
+      z.x += dx * overlap * (mp / tot);
+      z.y += dy * overlap * (mp / tot);
+    });
+  }
+
+  // Player vs Player separation
+  for (let i = 0; i < world.players.length; i++) {
+    const a = world.players[i];
+    if (!world.isTargetable(a)) continue;
+    for (let j = i + 1; j < world.players.length; j++) {
+      const b = world.players[j];
+      if (!world.isTargetable(b)) continue;
+      const minD = a.radius + b.radius;
+      let dx = b.x - a.x;
+      let dy = b.y - a.y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 >= minD * minD) continue;
+      const d = Math.sqrt(d2);
+      if (d < 1e-5) {
+        dx = 1;
+        dy = 0;
+      } else {
+        dx /= d;
+        dy /= d;
+      }
+      const push = (minD - d) * 0.5;
+      a.x -= dx * push;
+      a.y -= dy * push;
+      b.x += dx * push;
+      b.y += dy * push;
+    }
+  }
+
+  // Re-clamp everything out of walls after crowd pushing
+  for (const z of zombies) if (z.hp > 0) resolveWalls(world.grid, z, z.radius);
+  for (const p of world.players) if (p.alive) resolveWalls(world.grid, p, p.radius);
+}

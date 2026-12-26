@@ -1,0 +1,167 @@
+import { describe, expect, it } from 'vitest';
+import { DT } from '../src/config/balance';
+import { ClientSession } from '../src/game/ClientSession';
+import { HostSession } from '../src/game/HostSession';
+import { LoopbackHub } from '../src/net/LoopbackTransport';
+import { MSG_HELLO, PROTOCOL_VERSION, encodeJson, type WelcomeMsg } from '../src/net/protocol';
+import { DEFAULT_SETTINGS, emptyInput, type PlayerInput } from '../src/sim/types';
+
+describe('network HostSession + ClientSession over LoopbackTransport', () => {
+  it('syncs 1 host + 2 clients over 600 ticks under latency and packet loss with bounded prediction error', () => {
+    const hub = new LoopbackHub({ latencyMs: 35, jitterMs: 8, dropRate: 0.1, seed: 777 });
+    const hostTr = hub.createEndpoint('host');
+    const c1Tr = hub.createEndpoint('c1');
+    const c2Tr = hub.createEndpoint('c2');
+
+    const host = new HostSession(hostTr, 'ABC234', { ...DEFAULT_SETTINGS, mode: 'survival', mapId: 'warehouse' });
+    host.setHostLocalPlayers([{ localIndex: 0, name: 'HostP1', aimAssist: false }]);
+
+    let c1Welcome: WelcomeMsg | undefined;
+    let c2Welcome: WelcomeMsg | undefined;
+    let c1Started = false;
+    let c2Started = false;
+
+    const c1 = new ClientSession(c1Tr, [{ localIndex: 0, name: 'Client1', aimAssist: false }], {
+      onWelcome: (m) => {
+        c1Welcome = m;
+      },
+      onGameStart: () => {
+        c1Started = true;
+      },
+    });
+    const c2 = new ClientSession(c2Tr, [{ localIndex: 0, name: 'Client2', aimAssist: false }], {
+      onWelcome: (m) => {
+        c2Welcome = m;
+      },
+      onGameStart: () => {
+        c2Started = true;
+      },
+    });
+
+    hub.connect('host', 'c1');
+    hub.connect('host', 'c2');
+    hub.flush();
+
+    expect((c1Welcome as WelcomeMsg | undefined)?.ok).toBe(true);
+    expect((c2Welcome as WelcomeMsg | undefined)?.ok).toBe(true);
+    expect(host.getLobby().players.length).toBe(3);
+
+    host.startGame(98765);
+    hub.flush();
+
+    expect(c1Started).toBe(true);
+    expect(c2Started).toBe(true);
+
+    const hostPid = host.localPlayerIds[0];
+    const c1Pid = c1.localPlayerIds[0];
+    const c2Pid = c2.localPlayerIds[0];
+
+    let maxPredErrC1 = 0;
+    let maxPredErrC2 = 0;
+
+    for (let t = 0; t < 600; t++) {
+      // Smooth curved movement in open middle area of warehouse
+      const hInp: PlayerInput = {
+        ...emptyInput(),
+        moveX: Math.cos(t * 0.03) * 0.6,
+        moveY: Math.sin(t * 0.03) * 0.4,
+        aimX: 1,
+        aimY: 0,
+        fire: t % 20 === 0,
+      };
+      const c1Inp: PlayerInput = {
+        ...emptyInput(),
+        moveX: Math.sin(t * 0.025) * 0.5,
+        moveY: 0,
+        aimX: -1,
+        aimY: 0,
+        fire: t % 25 === 0,
+      };
+      const c2Inp: PlayerInput = {
+        ...emptyInput(),
+        moveX: 0,
+        moveY: Math.sin(t * 0.02) * 0.4,
+        aimX: 0,
+        aimY: -1,
+      };
+
+      c1.stepTick(new Map([[c1Pid, c1Inp]]));
+      c2.stepTick(new Map([[c2Pid, c2Inp]]));
+      host.stepTick(new Map([[hostPid, hInp]]));
+
+      hub.step(DT * 1000);
+      c1.getViewState(DT);
+      c2.getViewState(DT);
+
+      if (t > 60) {
+        const e1 = c1.getPredictor(c1Pid)?.lastCorrectionDist ?? 0;
+        const e2 = c2.getPredictor(c2Pid)?.lastCorrectionDist ?? 0;
+        if (e1 > maxPredErrC1) maxPredErrC1 = e1;
+        if (e2 > maxPredErrC2) maxPredErrC2 = e2;
+      }
+    }
+
+    // Drain final snapshots + let clients settle
+    for (let i = 0; i < 30; i++) {
+      host.stepTick(new Map([[hostPid, emptyInput()]]));
+      c1.stepTick(new Map([[c1Pid, emptyInput()]]));
+      c2.stepTick(new Map([[c2Pid, emptyInput()]]));
+      hub.step(DT * 1000);
+      c1.getViewState(DT);
+      c2.getViewState(DT);
+    }
+    hub.flush();
+    const v1 = c1.getViewState(0.15)!;
+    const v2 = c2.getViewState(0.15)!;
+    const hw = host.world!;
+
+    expect(v1).toBeTruthy();
+    expect(v2).toBeTruthy();
+    expect(v1.players.length).toBe(3);
+    expect(v2.players.length).toBe(3);
+    expect(v1.mode.kind === 'survival' && hw.mode.kind === 'survival' && v1.mode.wave === hw.mode.wave).toBe(true);
+    expect(v1.zombies.length).toBeGreaterThan(0);
+    expect(Math.abs(v1.zombies.length - hw.zombies.length)).toBeLessThanOrEqual(2);
+    expect(Math.abs(v2.zombies.length - hw.zombies.length)).toBeLessThanOrEqual(2);
+
+    // Check predicted client player positions match host closely after settling
+    const hp1 = hw.getPlayer(c1Pid)!;
+    const cp1 = v1.players.find((p) => p.id === c1Pid)!;
+    expect(Math.hypot(hp1.x - cp1.x, hp1.y - cp1.y)).toBeLessThan(0.35);
+
+    const hp2 = hw.getPlayer(c2Pid)!;
+    const cp2 = v2.players.find((p) => p.id === c2Pid)!;
+    expect(Math.hypot(hp2.x - cp2.x, hp2.y - cp2.y)).toBeLessThan(0.35);
+
+    // Prediction reconciliation correction stays bounded even with 35ms latency + 10% packet loss
+    expect(maxPredErrC1).toBeLessThan(1.5);
+    expect(maxPredErrC2).toBeLessThan(1.5);
+
+    c1.dispose();
+    c2.dispose();
+    host.dispose();
+  });
+
+  it('rejects a client with mismatched protocol version', () => {
+    const hub = new LoopbackHub();
+    const hostTr = hub.createEndpoint('host');
+    const badTr = hub.createEndpoint('bad');
+
+    const host = new HostSession(hostTr, 'XYZ789', { ...DEFAULT_SETTINGS });
+    let welcome: WelcomeMsg | null = null;
+    badTr.onMessage((_from, data) => {
+      welcome = JSON.parse(new TextDecoder().decode(data.subarray(1))) as WelcomeMsg;
+    });
+
+    hub.connect('host', 'bad');
+    badTr.send('host', encodeJson(MSG_HELLO, { v: PROTOCOL_VERSION + 99, players: [] }), 'reliable');
+    hub.flush();
+
+    expect(welcome).not.toBeNull();
+    expect(welcome!.ok).toBe(false);
+    expect(welcome!.reason).toBe('version');
+
+    host.dispose();
+    badTr.close();
+  });
+});

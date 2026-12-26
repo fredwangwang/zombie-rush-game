@@ -389,6 +389,7 @@ function boot(): void {
   const enterPlaying = (): void => {
     disposeCharacterEditorPreview();
     sfx.unlock();
+    virtualGamepad.setAutoAim(false);
     screen = 'playing';
     gameOverHandled = false;
     gameOverDelay = 0;
@@ -895,7 +896,8 @@ function boot(): void {
       if ((screen === 'paused' || screen === 'test-panel') && session.kind === 'local') return;
 
       const curPlayers = lastView?.players ?? [];
-      const inputs = screen === 'playing' ? inputManager.sampleAll(curPlayers, resolveWorld) : new Map();
+      const curZombies = lastView?.zombies ?? [];
+      const inputs = screen === 'playing' ? inputManager.sampleAll(curPlayers, resolveWorld, curZombies) : new Map();
       const events = session.stepTick(inputs);
       if (events.length > 0) {
         sfx.consume(events);

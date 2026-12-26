@@ -208,9 +208,11 @@ export const en: Record<TranslationKey, string> = {
   'controls.splitL': 'Split Left: WASD Move · Shift Lock Aim · Space Fire · E Place · Q/R Weapon',
   'controls.splitR': 'Split Right: Arrows Move · RCtrl Lock Aim · Enter/Num0 Fire · Num1 Place · Num2/3 Weapon',
   'controls.gamepad': 'Gamepad: LS Move · RS Aim · RT Fire · LT/A Place · LB/RB Weapon · Start Pause',
-  'controls.touch': 'Touch: Left stick move · Right stick aim & fire · Buttons place/switch',
+  'controls.touch': 'Touch: Left stick move · Right stick aim & fire · AUTO toggles nearest-zombie auto-aim & fire · Buttons place/switch',
   'touch.place': 'PLACE',
   'touch.pause': 'Pause',
+  'touch.autoAim': 'AUTO',
+  'touch.autoAimLabel': 'Auto-aim and fire (tracks the nearest zombie by default)',
 
   'char.customize': 'Look',
   'char.title': 'Customize ({name})',

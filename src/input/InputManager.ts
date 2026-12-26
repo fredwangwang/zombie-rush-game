@@ -4,7 +4,12 @@ import { GamepadPoller } from './gamepad';
 import { KeyboardMouseState } from './keyboardMouse';
 import { KeyboardSplitState } from './keyboardSplit';
 import { gamepadIndexOf, isGamepadDevice, type DeviceId } from './types';
-import { mergeTouchInput, type VirtualGamepad } from './virtualGamepad';
+import {
+  applyAutoAimToInput,
+  mergeTouchInput,
+  type AutoAimZombieLike,
+  type VirtualGamepad,
+} from './virtualGamepad';
 
 export interface InputManagerHooks {
   onPause?: () => boolean | void;
@@ -73,6 +78,7 @@ export class InputManager {
   sampleAll(
     players: readonly Player[],
     resolveWorld: (playerId: number, clientX: number, clientY: number) => { x: number; y: number } | null,
+    zombies: readonly AutoAimZombieLike[] = [],
   ): Map<number, PlayerInput> {
     const out = new Map<number, PlayerInput>();
     let pauseTriggered = false;
@@ -88,6 +94,9 @@ export class InputManager {
         let inp = this.kbm.sample(px, py, (cx, cy) => resolveWorld(pid, cx, cy));
         if (touchSample && !touchApplied) {
           inp = mergeTouchInput(inp, touchSample);
+          if (touchSample.autoAim && p) {
+            inp = applyAutoAimToInput(inp, p, zombies);
+          }
           touchApplied = true;
         }
         out.set(pid, inp);

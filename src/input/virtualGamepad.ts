@@ -1,5 +1,5 @@
 import { t } from '../i18n';
-import { WEAPON_ORDER, type Player, type PlayerInput, type WeaponId } from '../sim/types';
+import { WEAPON_ORDER, type Player, type PlayerInput, type WeaponId, type Zombie } from '../sim/types';
 import type { TouchControlsMode } from '../storage';
 
 export const STICK_DEADZONE = 0.14;
@@ -30,11 +30,16 @@ export interface TouchInputSample {
   aimX: number;
   aimY: number;
   fire: boolean;
+  /** True while the mobile auto-aim & fire toggle is on. */
+  autoAim: boolean;
   place: boolean;
   weaponNext: boolean;
   weaponPrev: boolean;
   weaponSlot: number;
 }
+
+export type AutoAimPlayerLike = Pick<Player, 'x' | 'y' | 'alive'>;
+export type AutoAimZombieLike = Pick<Zombie, 'id' | 'x' | 'y' | 'hp'>;
 
 export interface TouchEnvLike {
   matchMedia?: (query: string) => { matches: boolean };
@@ -124,6 +129,48 @@ export function mergeTouchInput(base: PlayerInput, touch: TouchInputSample): Pla
   };
 }
 
+/** Pick the closest living zombie in a straight line; ties are resolved by lower id. */
+export function findNearestZombie(
+  player: Pick<AutoAimPlayerLike, 'x' | 'y'>,
+  zombies: readonly AutoAimZombieLike[],
+): AutoAimZombieLike | null {
+  let nearest: AutoAimZombieLike | null = null;
+  let nearestDistSq = Infinity;
+  for (const z of zombies) {
+    if (z.hp <= 0) continue;
+    const dx = z.x - player.x;
+    const dy = z.y - player.y;
+    const distSq = dx * dx + dy * dy;
+    if (distSq < nearestDistSq || (distSq === nearestDistSq && nearest !== null && z.id < nearest.id)) {
+      nearest = z;
+      nearestDistSq = distSq;
+    }
+  }
+  return nearest;
+}
+
+/**
+ * Mobile auto-aim: override aim/fire with the nearest living zombie while preserving movement
+ * and one-shot buttons. With no target (or while the player is dead) the manual input is untouched.
+ */
+export function applyAutoAimToInput(
+  input: PlayerInput,
+  player: AutoAimPlayerLike,
+  zombies: readonly AutoAimZombieLike[],
+): PlayerInput {
+  if (!player.alive) return input;
+  const target = findNearestZombie(player, zombies);
+  if (!target) return input;
+
+  const dx = target.x - player.x;
+  const dy = target.y - player.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 1e-6) {
+    return { ...input, aimX: 1, aimY: 0, fire: true };
+  }
+  return { ...input, aimX: dx / dist, aimY: dy / dist, fire: true };
+}
+
 interface StickState {
   pointerId: number | null;
   originX: number;
@@ -155,7 +202,7 @@ const PLACEABLE_ORDER: readonly WeaponId[] = ['barricade', 'barrel', 'mine'];
  * Multi-touch twin-stick virtual gamepad for mobile/tablet browsers:
  * - Left floating stick: movement
  * - Right floating stick: aim + auto-fire when dragged past AIM_FIRE_THRESHOLD
- * - Right-side buttons: Place (with live remaining ammo badge) and Prev/Next weapon
+ * - Right-side buttons: Auto-aim/fire toggle, Place (with remaining ammo badge), Prev/Next weapon
  * - Bottom tappable weapon strip (diff-updated, never rebuilt per frame)
  * - Top-right Pause button (triggers on pointerup to avoid ghost clicks onto pause menu)
  */
@@ -167,6 +214,8 @@ export class VirtualGamepad {
   private readonly placeBtn: HTMLButtonElement;
   private readonly placeLabel: HTMLSpanElement;
   private readonly placeCount: HTMLSpanElement;
+  private readonly autoBtn: HTMLButtonElement;
+  private readonly autoLabel: HTMLSpanElement;
   private readonly prevBtn: HTMLButtonElement;
   private readonly nextBtn: HTMLButtonElement;
   private readonly pauseBtn: HTMLButtonElement;
@@ -178,6 +227,7 @@ export class VirtualGamepad {
   private pendingNext = false;
   private pendingSlot = -1;
   private pausePointerId: number | null = null;
+  private autoAim = false;
   private lastHudSig = '';
   private disposed = false;
 
@@ -198,6 +248,10 @@ export class VirtualGamepad {
         </div>
       </div>
       <div class="vg-actions">
+        <button type="button" class="vg-btn vg-btn-auto" data-vg="auto" aria-pressed="false">
+          <span class="vg-auto-icon" aria-hidden="true"></span>
+          <span class="vg-auto-label"></span>
+        </button>
         <button type="button" class="vg-btn vg-btn-small" data-vg="prev" aria-label="Previous weapon">◀</button>
         <button type="button" class="vg-btn vg-btn-place" data-vg="place">
           <span class="vg-place-label"></span>
@@ -239,6 +293,8 @@ export class VirtualGamepad {
     };
 
     this.pauseBtn = this.root.querySelector('[data-vg="pause"]') as HTMLButtonElement;
+    this.autoBtn = this.root.querySelector('[data-vg="auto"]') as HTMLButtonElement;
+    this.autoLabel = this.autoBtn.querySelector('.vg-auto-label') as HTMLSpanElement;
     this.placeBtn = this.root.querySelector('[data-vg="place"]') as HTMLButtonElement;
     this.placeLabel = this.placeBtn.querySelector('.vg-place-label') as HTMLSpanElement;
     this.placeCount = this.placeBtn.querySelector('.vg-place-count') as HTMLSpanElement;
@@ -275,6 +331,10 @@ export class VirtualGamepad {
   refreshLabels(): void {
     this.placeLabel.textContent = t('touch.place');
     this.pauseBtn.setAttribute('aria-label', t('touch.pause'));
+    this.autoLabel.textContent = t('touch.autoAim');
+    const autoLabel = t('touch.autoAimLabel');
+    this.autoBtn.setAttribute('aria-label', autoLabel);
+    this.autoBtn.title = autoLabel;
   }
 
   isVisible(): boolean {
@@ -289,6 +349,18 @@ export class VirtualGamepad {
     else this.lastHudSig = '';
   }
 
+  isAutoAimEnabled(): boolean {
+    return this.autoAim;
+  }
+
+  setAutoAim(enabled: boolean): void {
+    if (this.autoAim === enabled) return;
+    this.autoAim = enabled;
+    this.autoBtn.classList.toggle('active', enabled);
+    this.autoBtn.setAttribute('aria-pressed', String(enabled));
+    this.root.classList.toggle('auto-aim-on', enabled);
+  }
+
   /** Consume current analog axes and one-shot edge buttons for one simulation tick. */
   sample(): TouchInputSample {
     const out: TouchInputSample = {
@@ -297,6 +369,7 @@ export class VirtualGamepad {
       aimX: this.aimStick.vec.aimX,
       aimY: this.aimStick.vec.aimY,
       fire: this.aimStick.vec.firing,
+      autoAim: this.autoAim,
       place: this.pendingPlace,
       weaponNext: this.pendingNext,
       weaponPrev: this.pendingPrev,
@@ -365,6 +438,7 @@ export class VirtualGamepad {
     if (this.disposed) return;
     this.disposed = true;
     this.reset();
+    this.setAutoAim(false);
     window.removeEventListener('blur', this.handleReset);
     document.removeEventListener('visibilitychange', this.handleVisibility);
     this.root.innerHTML = '';
@@ -461,6 +535,24 @@ export class VirtualGamepad {
   }
 
   private bindActionButtons(): void {
+    // Auto-aim is a one-tap toggle (not hold-to-activate), with haptic confirmation.
+    this.autoBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!this.visible) return;
+      this.setAutoAim(!this.autoAim);
+      this.autoBtn.classList.add('pressed');
+      haptic(this.autoAim ? 14 : 8);
+    });
+    const clearAuto = () => this.autoBtn.classList.remove('pressed');
+    this.autoBtn.addEventListener('pointerup', clearAuto);
+    this.autoBtn.addEventListener('pointercancel', clearAuto);
+    this.autoBtn.addEventListener('pointerleave', clearAuto);
+    this.autoBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+
     this.placeBtn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       e.stopPropagation();

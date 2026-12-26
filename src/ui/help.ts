@@ -209,6 +209,7 @@ function renderControlsTab(): string {
       <div class="help-card"><div class="help-card-body">${t('controls.splitL')}</div></div>
       <div class="help-card"><div class="help-card-body">${t('controls.splitR')}</div></div>
       <div class="help-card"><div class="help-card-body">${t('controls.gamepad')}</div></div>
+      <div class="help-card"><div class="help-card-body">${t('controls.touch')}</div></div>
     </div>
   `;
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LobbySnapshot } from '../src/net/protocol';
 import { DEFAULT_SETTINGS } from '../src/sim/types';
-import { sameLobbyView } from '../src/ui/lobby';
+import { extractRoomCode, sameLobbyView } from '../src/ui/lobby';
 
 function makeLobby(): LobbySnapshot {
   return {
@@ -30,6 +30,20 @@ function makeLobby(): LobbySnapshot {
     started: false,
   };
 }
+
+describe('extractRoomCode', () => {
+  it('extracts room codes from invite links and plain codes', () => {
+    expect(extractRoomCode('https://example.com/game/#join=ABC234')).toBe('ABC234');
+    expect(extractRoomCode('https://example.com/game/?join=xyz789')).toBe('XYZ789');
+    expect(extractRoomCode('#join=ab12')).toBe('AB12');
+    expect(extractRoomCode('  AbC234  ')).toBe('ABC234');
+  });
+
+  it('rejects unrelated text', () => {
+    expect(extractRoomCode('join my room')).toBe('');
+    expect(extractRoomCode('https://example.com/game/')).toBe('');
+  });
+});
 
 describe('sameLobbyView', () => {
   it('ignores measured ping changes so ping-only snapshots never rebuild the lobby DOM', () => {

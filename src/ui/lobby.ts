@@ -429,7 +429,7 @@ export function renderJoinPrompt(
       <div class="stack">
         <div class="field">
           <label>${t('lobby.enterCode')}</label>
-          <input type="text" maxlength="6" data-input="code" value="${opts.initialCode ?? ''}" placeholder="ABC234" style="text-transform:uppercase;font-size:22px;letter-spacing:0.18em;text-align:center;font-weight:800" data-autofocus="true" />
+          <input type="text" maxlength="2048" data-input="code" value="${opts.initialCode ?? ''}" placeholder="ABC234" style="text-transform:uppercase;font-size:22px;letter-spacing:0.18em;text-align:center;font-weight:800" data-autofocus="true" />
         </div>
         ${opts.error ? `<div class="muted" style="color:#fca5a5">${opts.error}</div>` : ''}
         <button class="primary" data-btn="join" ${opts.connecting ? 'disabled' : ''}>${opts.connecting ? t('lobby.connecting') : t('lobby.join')}</button>
@@ -442,9 +442,38 @@ export function renderJoinPrompt(
     const val = (input?.value ?? '').trim().toUpperCase();
     if (val.length >= 4) opts.onJoin(val);
   };
+  const applyInvitePaste = (raw: string): boolean => {
+    const code = extractRoomCode(raw);
+    if (!code || raw.trim().toUpperCase() === code) return false;
+    if (input) input.value = code;
+    submit();
+    return true;
+  };
+  input?.addEventListener('paste', (e) => {
+    const raw = e.clipboardData?.getData('text') ?? '';
+    if (applyInvitePaste(raw)) e.preventDefault();
+  });
+  input?.addEventListener('input', () => {
+    const raw = input.value.trim();
+    if (raw.includes('://') || raw.includes('#join=') || raw.includes('?join=') || raw.includes('?room=')) applyInvitePaste(raw);
+  });
   root.querySelector('[data-btn="join"]')?.addEventListener('click', submit);
   root.querySelector('[data-btn="back"]')?.addEventListener('click', opts.onBack);
   input?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') submit();
   });
+}
+
+export function extractRoomCode(raw: string): string {
+  const text = raw.trim();
+  if (!text) return '';
+
+  const inviteMatch = text.match(/(?:[#&?]join=|[#&?]room=)([A-Za-z0-9]{4,8})/i);
+  if (inviteMatch) return inviteMatch[1].toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+
+  if (/^[A-Za-z0-9]{4,8}$/.test(text)) {
+    return text.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  }
+
+  return '';
 }

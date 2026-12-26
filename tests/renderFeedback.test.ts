@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { warehouse } from '../src/config/maps/warehouse';
 import { ZOMBIES } from '../src/config/zombies';
 import { decodeSnapshot, encodeSnapshot } from '../src/net/codec';
@@ -280,8 +280,15 @@ describe('zombie feedback, attack animations, and first-shot stability', () => {
       return { initAvg, endAvg, alive: endXs.length };
     };
 
-    const lv1 = sampleFlame(3.8, 30, 0.23);
-    const lv4 = sampleFlame(6.8, 46, 0.35);
+    const randSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    let lv1: ReturnType<typeof sampleFlame>;
+    let lv4: ReturnType<typeof sampleFlame>;
+    try {
+      lv1 = sampleFlame(3.8, 30, 0.23);
+      lv4 = sampleFlame(6.8, 46, 0.35);
+    } finally {
+      randSpy.mockRestore();
+    }
 
     // Flamer nozzle tip when flamerBlend=1: px=10, armX=0.005, muzzleX=0.85 => 10.855
     expect(lv1.initAvg).toBeCloseTo(10.855, 2);

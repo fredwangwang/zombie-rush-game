@@ -28,6 +28,7 @@ import { DEFAULT_SETTINGS, type GameSettings, type PlayerSpec, type TestModeConf
 import { loadPrefs, saveMapRecord, savePrefs, type UserPrefs } from './storage';
 import { disposeCharacterEditorPreview, renderCharacterEditor } from './ui/characterEditor';
 import { renderGameOver } from './ui/gameOver';
+import { renderHelp } from './ui/help';
 import { HudView } from './ui/hud';
 import { renderJoinPrompt, renderLobby, type LocalRosterEntry } from './ui/lobby';
 import { renderMainMenu } from './ui/mainMenu';
@@ -48,7 +49,8 @@ type Screen =
   | 'paused'
   | 'test-panel'
   | 'gameover'
-  | 'settings';
+  | 'settings'
+  | 'help';
 
 declare global {
   interface Window {
@@ -99,6 +101,7 @@ function boot(): void {
 
   let screen: Screen = 'menu';
   let settingsReturn: Screen = 'menu';
+  let helpReturn: Screen = 'menu';
   let charEditorReturn: Screen = 'lobby-single';
   let charEditorLocalIdx = 0;
   let settings: GameSettings = { ...DEFAULT_SETTINGS, aimAssist: prefs.aimAssist };
@@ -572,6 +575,11 @@ function boot(): void {
           screen = 'settings';
           renderCurrentScreen();
         },
+        onHelp: () => {
+          helpReturn = 'menu';
+          screen = 'help';
+          renderCurrentScreen();
+        },
         onToggleLang: () => {
           const next = getLang() === 'zh' ? 'en' : 'zh';
           prefs = { ...prefs, lang: next };
@@ -721,6 +729,11 @@ function boot(): void {
           screen = 'settings';
           renderCurrentScreen();
         },
+        onHelp: () => {
+          helpReturn = 'paused';
+          screen = 'help';
+          renderCurrentScreen();
+        },
         onQuit: () => openMenu(),
       });
     } else if (screen === 'gameover' && lastView) {
@@ -758,6 +771,13 @@ function boot(): void {
         },
         onBack: () => {
           screen = settingsReturn;
+          renderCurrentScreen();
+        },
+      });
+    } else if (screen === 'help') {
+      renderHelp(uiRoot, {
+        onBack: () => {
+          screen = helpReturn;
           renderCurrentScreen();
         },
       });

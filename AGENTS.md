@@ -29,7 +29,7 @@ Environment note: Windows PowerShell 5.1 (do not use `&&` / `||` chaining; use `
 ## Directory & File Map
 
 ### Entry & Global
-- `src/main.ts` — App bootstrap, screen state machine (`menu`, lobbies, `lobby-test`, `char-editor`, `playing`, `paused`, `test-panel`, `gameover`, `settings`), input/audio/renderer/session wiring, `F2` live test panel, `F3` debug overlay, `window.__debug`, `?transport=broadcast`, and `#join=CODE` invite hash.
+- `src/main.ts` — App bootstrap, screen state machine (`menu`, lobbies, `lobby-test`, `char-editor`, `playing`, `paused`, `test-panel`, `gameover`, `settings`, `help`), input/audio/renderer/session wiring, `F2` live test panel, `F3` debug overlay, `window.__debug`, `?transport=broadcast`, and `#join=CODE` invite hash.
 - `src/storage.ts` — `localStorage` prefs (`lang`, `quality`, `volume`, `aimAssist`, per-slot `appearances`, optional custom PeerJS/TURN) and per-map Survival high scores.
 
 ### Config (`src/config/` — pure data, no DOM/three)
@@ -78,7 +78,7 @@ Environment note: Windows PowerShell 5.1 (do not use `&&` / `||` chaining; use `
 - `src/render/models/props.ts` — Placeables (multi-stage destructible `barricade` with hit flash/jiggle, ribbed `barrel`, `mine` with fast fuse blink), pickups (`ammo`, `health`, `weapon`, `armor`, `thorns`, `revive`), projectiles (including Devil crescent `fireball` wave & rocket exhaust), and acid hazards.
 - `src/audio/sfx.ts` — `SoundEngine`: throttled procedural WebAudio SFX consuming `SimEvent[]`, warm lowpass-smoothed continuous looping flamethrower (`playFlame`, `update`, `stopLoops`, crossfaded noise buffer + subtle LFO), and low-thump downward-whoosh RPG launch SFX.
 - `src/input/` — `InputManager.ts`, `keyboardMouse.ts`, `keyboardSplit.ts`, `gamepad.ts`, `menuNav.ts`, `types.ts`.
-- `src/ui/` — `hud.ts`, `mainMenu.ts`, `lobby.ts` (includes local player Customize buttons & appearance color dots), `characterEditor.ts` (live 3D preview, P1–P4 & extra presets, part selectors, randomize all), `testSetup.ts`, `pause.ts`, `gameOver.ts`, `settings.ts`, `styles.css`.
+- `src/ui/` — `hud.ts`, `mainMenu.ts` (includes `?` help button), `lobby.ts` (includes local player Customize buttons & appearance color dots), `characterEditor.ts` (live 3D preview, P1–P4 & extra presets, part selectors, randomize all), `help.ts` (tabbed bilingual Rules/Weapons/Zombies/Controls modal reading live `config/` values), `testSetup.ts`, `pause.ts`, `gameOver.ts`, `settings.ts`, `styles.css`.
 - `src/i18n/` — `index.ts`, `zh.ts` (source of truth for `TranslationKey`), `en.ts`.
 
 ### Tests

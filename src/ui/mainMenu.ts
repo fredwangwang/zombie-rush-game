@@ -7,6 +7,7 @@ export interface MainMenuActions {
   onJoinRoom: () => void;
   onTestMode: () => void;
   onSettings: () => void;
+  onHelp: () => void;
   onToggleLang: () => void;
 }
 
@@ -19,7 +20,10 @@ export function renderMainMenu(root: HTMLElement, actions: MainMenuActions): voi
           <h1 class="game-title">${t('game.title')}</h1>
           <div class="game-subtitle">${t('game.subtitle')}</div>
         </div>
-        <button class="small" data-btn="lang">${langLabel}</button>
+        <div class="title-actions">
+          <button class="small help-icon-btn" data-btn="help" title="${t('menu.help')}" aria-label="${t('menu.help')}">?</button>
+          <button class="small" data-btn="lang">${langLabel}</button>
+        </div>
       </div>
       <div class="stack">
         <button class="primary" data-btn="single" data-autofocus="true">${t('menu.singlePlayer')}</button>
@@ -44,5 +48,6 @@ export function renderMainMenu(root: HTMLElement, actions: MainMenuActions): voi
   root.querySelector('[data-btn="join"]')?.addEventListener('click', actions.onJoinRoom);
   root.querySelector('[data-btn="test"]')?.addEventListener('click', actions.onTestMode);
   root.querySelector('[data-btn="settings"]')?.addEventListener('click', actions.onSettings);
+  root.querySelector('[data-btn="help"]')?.addEventListener('click', actions.onHelp);
   root.querySelector('[data-btn="lang"]')?.addEventListener('click', actions.onToggleLang);
 }

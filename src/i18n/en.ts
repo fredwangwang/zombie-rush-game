@@ -75,7 +75,7 @@ export const en: Record<TranslationKey, string> = {
   'hud.bossWave': 'WAVE {n} · BOSS',
   'hud.rest': 'NEXT WAVE IN {s}s',
   'hud.remaining': 'Zombies left: {n}',
-  'hud.combo': '{n}x COMBO',
+  'hud.combo': '{n}x',
   'hud.score': 'Score {n}',
   'hud.kills': 'Kills {n}',
   'hud.downed': 'DOWNED {s}s — Teammate approach to revive!',

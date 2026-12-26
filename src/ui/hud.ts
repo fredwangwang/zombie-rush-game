@@ -87,10 +87,22 @@ export function comboRarityFor(combo: number): ComboRarityStyle {
 
 interface ComboBadgeView {
   root: HTMLDivElement;
-  auraEl: HTMLSpanElement;
-  hollowEl: HTMLSpanElement;
-  fillEl: HTMLSpanElement;
+  hollowNum: Text;
+  fillNum: Text;
+  lastCombo: number;
   baseClass: string;
+}
+
+function createComboLayer(className: string, ariaHidden: boolean): { el: HTMLSpanElement; numNode: Text } {
+  const el = document.createElement('span');
+  el.className = `combo-layer ${className}`;
+  if (ariaHidden) el.setAttribute('aria-hidden', 'true');
+  const numNode = document.createTextNode('');
+  const xEl = document.createElement('span');
+  xEl.className = 'combo-x';
+  xEl.textContent = 'x';
+  el.append(numNode, xEl);
+  return { el, numNode };
 }
 
 function createComboBadge(baseClass: string): ComboBadgeView {
@@ -101,28 +113,20 @@ function createComboBadge(baseClass: string): ComboBadgeView {
   const flames = document.createElement('span');
   flames.className = 'combo-flames';
   flames.setAttribute('aria-hidden', 'true');
-  for (let i = 1; i <= 8; i++) {
+  for (let i = 1; i <= 5; i++) {
     const f = document.createElement('span');
     f.className = `flame f${i}`;
     flames.appendChild(f);
   }
 
-  const auraEl = document.createElement('span');
-  auraEl.className = 'combo-layer combo-aura';
-  auraEl.setAttribute('aria-hidden', 'true');
+  const hollow = createComboLayer('combo-hollow', true);
+  const fill = createComboLayer('combo-fill-text', false);
 
-  const hollowEl = document.createElement('span');
-  hollowEl.className = 'combo-layer combo-hollow';
-  hollowEl.setAttribute('aria-hidden', 'true');
-
-  const fillEl = document.createElement('span');
-  fillEl.className = 'combo-layer combo-fill-text';
-
-  root.append(flames, auraEl, hollowEl, fillEl);
-  return { root, auraEl, hollowEl, fillEl, baseClass };
+  root.append(flames, hollow.el, fill.el);
+  return { root, hollowNum: hollow.numNode, fillNum: fill.numNode, lastCombo: -1, baseClass };
 }
 
-function updateComboBadge(badge: ComboBadgeView, combo: number, timer: number, label: string, visible: boolean): void {
+function updateComboBadge(badge: ComboBadgeView, combo: number, timer: number, visible: boolean): void {
   if (!visible || combo < 2) {
     if (badge.root.style.display !== 'none') badge.root.style.display = 'none';
     return;
@@ -140,10 +144,11 @@ function updateComboBadge(badge: ComboBadgeView, combo: number, timer: number, l
   badge.root.style.setProperty('--c-glow', style.glow);
   badge.root.style.setProperty('--pct', `${pct.toFixed(2)}%`);
 
-  if (badge.fillEl.textContent !== label) {
-    badge.auraEl.textContent = label;
-    badge.hollowEl.textContent = label;
-    badge.fillEl.textContent = label;
+  if (badge.lastCombo !== combo) {
+    const text = String(combo);
+    badge.hollowNum.nodeValue = text;
+    badge.fillNum.nodeValue = text;
+    badge.lastCombo = combo;
   }
 }
 
@@ -407,10 +412,9 @@ export class HudView {
           bestTimer = p.comboTimer;
         }
       }
-      const label = bestCombo >= 2 ? t('hud.combo', { n: bestCombo }) : '';
-      updateComboBadge(this.centerCombo, bestCombo, bestTimer, label, true);
+      updateComboBadge(this.centerCombo, bestCombo, bestTimer, true);
     } else {
-      updateComboBadge(this.centerCombo, 0, 0, '', false);
+      updateComboBadge(this.centerCombo, 0, 0, false);
     }
 
     // Per-player corners: in split-screen, align each local player's HUD card to their viewport corner
@@ -450,7 +454,7 @@ export class HudView {
     const rightStat = isDm ? t('hud.kills', { n: p.kills }) : t('hud.score', { n: p.score });
     if (c.statEl.textContent !== rightStat) c.statEl.textContent = rightStat;
 
-    updateComboBadge(c.comboBadge, p.combo, p.comboTimer, `${p.combo}x`, showPersonalCombo);
+    updateComboBadge(c.comboBadge, p.combo, p.comboTimer, showPersonalCombo);
 
     const hpPct = Math.max(0, Math.min(100, (p.hp / Math.max(1, p.maxHp)) * 100));
     const hpClass = p.downed ? 'hp-fill down' : hpPct <= 30 ? 'hp-fill low' : 'hp-fill';

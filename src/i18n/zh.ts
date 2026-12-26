@@ -73,7 +73,7 @@ export const zh = {
   'hud.bossWave': '第 {n} 波 · BOSS',
   'hud.rest': '下一波倒计时 {s}s',
   'hud.remaining': '剩余僵尸 {n}',
-  'hud.combo': '{n}x 连击',
+  'hud.combo': '{n}x',
   'hud.score': '得分 {n}',
   'hud.kills': '击杀 {n}',
   'hud.downed': '倒地 {s}s — 队友靠近救援！',

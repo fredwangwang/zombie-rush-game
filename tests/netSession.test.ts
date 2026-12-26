@@ -165,6 +165,79 @@ describe('network HostSession + ClientSession over LoopbackTransport', () => {
     badTr.close();
   });
 
+  it('replicates beingRevived and directly revives a downed client on wave clear', () => {
+    const hub = new LoopbackHub();
+    const hostTr = hub.createEndpoint('host');
+    const c1Tr = hub.createEndpoint('c1');
+    const host = new HostSession(hostTr, 'ABC234', { ...DEFAULT_SETTINGS, mode: 'survival', mapId: 'warehouse' });
+    host.setHostLocalPlayers([{ localIndex: 0, name: 'HostP1', aimAssist: false }]);
+    const c1 = new ClientSession(c1Tr, [{ localIndex: 0, name: 'Client1', aimAssist: false }]);
+    hub.connect('host', 'c1');
+    hub.flush();
+    host.startGame(123);
+    hub.flush();
+
+    const hostPid = host.localPlayerIds[0];
+    const c1Pid = c1.localPlayerIds[0];
+    const w = host.world!;
+    if (w.mode.kind === 'survival') {
+      w.mode.wave = 1;
+      w.mode.phase = 'active';
+      w.mode.toSpawn = 0;
+      w.mode.waveTotal = 0;
+      w.mode.bossSpawned = true;
+    }
+    // Keep one distant zombie alive so the wave does not clear yet.
+    w.spawnZombie('walker', 2.5, 2.5);
+    const hp = w.getPlayer(hostPid)!;
+    const cp = w.getPlayer(c1Pid)!;
+    hp.x = hp.prevX = 14.5;
+    hp.y = hp.prevY = 14.5;
+    hp.invuln = 0;
+    cp.x = cp.prevX = 15.0;
+    cp.y = cp.prevY = 14.5;
+    cp.invuln = 0;
+    cp.downed = true;
+    cp.downTimer = 10;
+    cp.reviveProgress = 0.25;
+    cp.hp = 1;
+
+    // Host ticks with the standing teammate in range: downed client becomes beingRevived.
+    host.stepTick(new Map([[hostPid, emptyInput()]]));
+    expect(cp.beingRevived).toBe(true);
+    for (let i = 0; i < 3; i++) {
+      host.stepTick(new Map([[hostPid, emptyInput()]]));
+      c1.stepTick(new Map([[c1Pid, emptyInput()]]));
+      hub.step(DT * 1000);
+    }
+    hub.flush();
+    const v1 = c1.getViewState(0.05)!;
+    const viewed1 = v1.players.find((p) => p.id === c1Pid)!;
+    expect(viewed1.downed).toBe(true);
+    expect(viewed1.beingRevived).toBe(true);
+
+    // Wave clears while the client is still downed and counting down -> direct revive.
+    w.zombies = [];
+    const evs = host.stepTick(new Map([[hostPid, emptyInput()]]));
+    expect(evs.some((e) => e.t === 'revive' && e.pid === c1Pid)).toBe(true);
+    expect(cp.downed).toBe(false);
+    expect(cp.hp).toBe(cp.maxHp * 0.5);
+    for (let i = 0; i < 3; i++) {
+      host.stepTick(new Map([[hostPid, emptyInput()]]));
+      hub.step(DT * 1000);
+    }
+    const clientEvents = c1.stepTick(new Map([[c1Pid, emptyInput()]]));
+    hub.flush();
+    expect(clientEvents.some((e) => e.t === 'revive' && e.pid === c1Pid)).toBe(true);
+    const v2 = c1.getViewState(0.05)!;
+    const viewed2 = v2.players.find((p) => p.id === c1Pid)!;
+    expect(viewed2.downed).toBe(false);
+    expect(viewed2.beingRevived).toBe(false);
+
+    c1.dispose();
+    host.dispose();
+  });
+
   it('treats only the first accepted WELCOME as the join handshake, not local-offer update acks', () => {
     const hub = new LoopbackHub();
     const hostTr = hub.createEndpoint('host');

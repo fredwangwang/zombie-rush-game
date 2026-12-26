@@ -61,7 +61,7 @@ export function createPlayer(spec: PlayerSpec, x: number, y: number): Player {
     appearance: sanitizeAppearance(spec.appearance, spec.slot),
     x, y, prevX: x, prevY: y, vx: 0, vy: 0, angle: -Math.PI / 2, radius: PLAYER.radius,
     hp: PLAYER.maxHp, maxHp: PLAYER.maxHp, armor: 0, maxArmor: PLAYER.maxArmor, armorKind: 'none',
-    alive: true, downed: false, downTimer: 0, reviveProgress: 0,
+    alive: true, downed: false, downTimer: 0, reviveProgress: 0, beingRevived: false,
     respawnTimer: 0, invuln: 1, weapon: 'pistol', placeItem: null, ammo, unlocked: 1,
     levels: WEAPON_ORDER.map(() => 1), cooldown: 0, charge: 0, combo: 0, comboTimer: 0, bestCombo: 0,
     kills: 0, deaths: 0, score: 0, hurtFlash: 0, moving: false, walkPhase: 0, firing: 10, lastSeq: 0, burn: 0,

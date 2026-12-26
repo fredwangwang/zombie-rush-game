@@ -140,6 +140,7 @@ export class SnapshotInterpolator {
         downed: fresh.downed,
         downTimer: fresh.downTimer,
         reviveProgress: fresh.reviveProgress,
+        beingRevived: fresh.beingRevived,
         respawnTimer: fresh.respawnTimer,
         invuln: fresh.invuln,
         weapon: fresh.weapon,

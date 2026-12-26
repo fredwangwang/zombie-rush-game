@@ -70,6 +70,205 @@ describe('survival & deathmatch modes', () => {
     expect(p1.hp).toBeGreaterThan(0);
   });
 
+  it('lets a downed player crawl and fire a slow pistol, but locks movement while a teammate revives them', () => {
+    const w = new World({
+      map: warehouse,
+      settings: { ...DEFAULT_SETTINGS, mode: 'survival' },
+      players: [
+        { id: 1, slot: 0, name: 'P1', group: 0, aimAssist: false },
+        { id: 2, slot: 1, name: 'P2', group: 0, aimAssist: false },
+      ],
+      seed: 21,
+    });
+    const [p1, p2] = w.players;
+    p1.x = p1.prevX = 14.5;
+    p1.y = p1.prevY = 14.5;
+    p2.x = p2.prevX = 21.5;
+    p2.y = p2.prevY = 14.5;
+    p1.weapon = 'shotgun';
+    p1.invuln = 0;
+    w.damagePlayer(p1, 200, -1, false);
+    expect(p1.downed).toBe(true);
+    expect(p1.weapon).toBe('pistol');
+
+    const startX = p1.x;
+    let muzzleShots = 0;
+    // 1.5s of held fire + crawl, in open floor before wave 1 spawns (3s initial rest).
+    for (let i = 0; i < Math.ceil(1.5 / DT); i++) {
+      const evs = w.step(new Map([[1, { ...emptyInput(), moveX: 1, aimX: 1, aimY: 0, fire: true }]]));
+      for (const e of evs) if (e.t === 'muzzle' && e.pid === 1) {
+        expect(e.w).toBe('pistol');
+        muzzleShots++;
+      }
+    }
+    const crawled = p1.x - startX;
+    const expectedCrawl = PLAYER.speed * PLAYER.downSpeedMult * 1.5;
+    expect(crawled).toBeGreaterThan(expectedCrawl * 0.85);
+    expect(crawled).toBeLessThan(expectedCrawl * 1.15);
+    expect(crawled).toBeLessThan(PLAYER.speed * 1.5);
+    // Slow pistol: 0.32s * 2.5 = 0.8s between shots -> 2 shots in 1.5s (normal pistol would fire 5).
+    expect(muzzleShots).toBe(2);
+    expect(p1.angle).toBeCloseTo(0, 5);
+
+    // Teammate steps into revive range: downed player is locked in place while being revived.
+    p2.x = p2.prevX = p1.x + 0.5;
+    p2.y = p2.prevY = p1.y;
+    w.step(new Map());
+    expect(p1.beingRevived).toBe(true);
+    const lockedX = p1.x;
+    const lockedY = p1.y;
+    for (let i = 0; i < Math.ceil(0.5 / DT); i++) {
+      w.step(new Map([[1, { ...emptyInput(), moveX: -1, moveY: 0.5, aimX: 0, aimY: 1 }]]));
+    }
+    expect(p1.beingRevived).toBe(true);
+    expect(p1.x).toBe(lockedX);
+    expect(p1.y).toBe(lockedY);
+    expect(p1.moving).toBe(false);
+    expect(p1.reviveProgress).toBeGreaterThan(0.1);
+  });
+
+  it('slowly drains partial revive progress after the reviver leaves range, and resumes on return', () => {
+    const w = new World({
+      map: warehouse,
+      settings: { ...DEFAULT_SETTINGS, mode: 'survival' },
+      players: [
+        { id: 1, slot: 0, name: 'P1', group: 0, aimAssist: false },
+        { id: 2, slot: 1, name: 'P2', group: 0, aimAssist: false },
+      ],
+      seed: 22,
+    });
+    const [p1, p2] = w.players;
+    p1.x = p1.prevX = 14.5;
+    p1.y = p1.prevY = 14.5;
+    p2.x = p2.prevX = 15.0;
+    p2.y = p2.prevY = 14.5;
+    p1.invuln = 0;
+    w.damagePlayer(p1, 200, -1, false);
+    expect(p1.downed).toBe(true);
+
+    // 1.5s of reviving fills ~50% of the bar.
+    for (let i = 0; i < Math.ceil(1.5 / DT); i++) w.step(new Map());
+    expect(p1.beingRevived).toBe(true);
+    const before = p1.reviveProgress;
+    expect(before).toBeGreaterThan(0.45);
+    expect(before).toBeLessThan(0.55);
+
+    // Reviver leaves range: progress drains slowly instead of resetting immediately.
+    p2.x = p2.prevX = 22.5;
+    w.step(new Map());
+    expect(p1.beingRevived).toBe(false);
+    expect(p1.reviveProgress).toBeLessThan(before);
+    expect(p1.reviveProgress).toBeGreaterThan(before - 0.01);
+
+    // 3s out of range drains 3/8 of the bar (old 0.5/s drain would have wiped it in 2s), keeping some progress.
+    const afterLeave = p1.reviveProgress;
+    for (let i = 0; i < Math.ceil(3 / DT); i++) w.step(new Map());
+    const decayed = afterLeave - p1.reviveProgress;
+    expect(decayed).toBeGreaterThan(0.3);
+    expect(decayed).toBeLessThan(0.45);
+    expect(p1.reviveProgress).toBeGreaterThan(0.05);
+    expect(p1.downed).toBe(true);
+    expect(p1.alive).toBe(true);
+
+    // Returning to range resumes from the remaining progress and finishes the revive.
+    p2.x = p2.prevX = p1.x + 0.5;
+    p2.y = p2.prevY = p1.y;
+    let revived = false;
+    for (let i = 0; i < Math.ceil((PLAYER.reviveTime + 0.2) / DT); i++) {
+      const evs = w.step(new Map());
+      if (evs.some((e) => e.t === 'revive' && e.pid === 1 && e.by === 2)) revived = true;
+      if (revived) break;
+    }
+    expect(revived).toBe(true);
+    expect(p1.downed).toBe(false);
+    expect(p1.beingRevived).toBe(false);
+  });
+
+  it('revives downed players immediately when a wave is cleared', () => {
+    const w = new World({
+      map: warehouse,
+      settings: { ...DEFAULT_SETTINGS, mode: 'survival' },
+      players: [
+        { id: 1, slot: 0, name: 'P1', group: 0, aimAssist: false },
+        { id: 2, slot: 1, name: 'P2', group: 0, aimAssist: false },
+      ],
+      seed: 23,
+    });
+    const [p1, p2] = w.players;
+    for (let i = 0; i < 400; i++) {
+      w.step(new Map());
+      if (w.mode.kind === 'survival' && w.mode.wave === 1 && w.mode.phase === 'active') break;
+    }
+    expect(w.mode.kind === 'survival' && w.mode.phase).toBe('active');
+
+    // Wave is over with no zombies left; P2 is mid-countdown and out of revive range.
+    if (w.mode.kind === 'survival') {
+      w.mode.toSpawn = 0;
+      w.mode.bossSpawned = true;
+    }
+    w.zombies = [];
+    p1.x = p1.prevX = 14.5;
+    p1.y = p1.prevY = 14.5;
+    p1.hp = 50;
+    p2.x = p2.prevX = 22.5;
+    p2.y = p2.prevY = 14.5;
+    p2.downed = true;
+    p2.downTimer = 8;
+    p2.reviveProgress = 0.4;
+    p2.hp = 0;
+    p2.weapon = 'pistol';
+
+    const evs = w.step(new Map());
+    expect(evs.some((e) => e.t === 'waveClear' && e.n === 1)).toBe(true);
+    expect(evs.some((e) => e.t === 'revive' && e.pid === 2)).toBe(true);
+    expect(p2.downed).toBe(false);
+    expect(p2.alive).toBe(true);
+    expect(p2.hp).toBe(p2.maxHp * 0.5);
+    expect(p2.reviveProgress).toBe(0);
+    expect(p2.downTimer).toBe(0);
+    expect(p2.beingRevived).toBe(false);
+    expect(p1.hp).toBe(65);
+    expect(w.mode.kind === 'survival' && w.mode.phase).toBe('rest');
+  });
+
+  it('revives a fully downed squad when it clears the last zombie instead of team-wiping', () => {
+    const w = new World({
+      map: warehouse,
+      settings: { ...DEFAULT_SETTINGS, mode: 'survival' },
+      players: [
+        { id: 1, slot: 0, name: 'P1', group: 0, aimAssist: false },
+        { id: 2, slot: 1, name: 'P2', group: 0, aimAssist: false },
+      ],
+      seed: 24,
+    });
+    const [p1, p2] = w.players;
+    for (let i = 0; i < 400; i++) {
+      w.step(new Map());
+      if (w.mode.kind === 'survival' && w.mode.wave === 1 && w.mode.phase === 'active') break;
+    }
+    if (w.mode.kind === 'survival') {
+      w.mode.toSpawn = 0;
+      w.mode.bossSpawned = true;
+    }
+    w.zombies = [];
+    for (const p of [p1, p2]) {
+      p.downed = true;
+      p.downTimer = 10;
+      p.reviveProgress = 0;
+      p.hp = 0;
+    }
+
+    const evs = w.step(new Map());
+    expect(w.gameOver).toBe(false);
+    expect(evs.some((e) => e.t === 'waveClear')).toBe(true);
+    expect(p1.downed).toBe(false);
+    expect(p2.downed).toBe(false);
+    expect(p1.alive && p2.alive).toBe(true);
+    expect(p1.hp).toBe(p1.maxHp * 0.5);
+    expect(p2.hp).toBe(p2.maxHp * 0.5);
+    expect(w.mode.kind === 'survival' && w.mode.phase).toBe('rest');
+  });
+
   it('deathmatch awards winner at kill limit and spawns weapon crates', () => {
     const w = new World({
       map: arena,

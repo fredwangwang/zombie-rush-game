@@ -1,4 +1,5 @@
 import { getMap } from '../config/maps';
+import { PLAYER } from '../config/balance';
 import { WEAPONS, fireIntervalFor, rangeFor, spreadDegFor } from '../config/weapons';
 import { decodeSnapshot, type DecodedSnapshot } from '../net/codec';
 import { SnapshotInterpolator } from '../net/interpolation';
@@ -255,10 +256,15 @@ export class ClientSession implements GameSession {
       // Immediate client-side firing feedback (muzzle flash & sound) for snappy feel; damage remains host-authoritative
       if (inp.fire && latestSnap) {
         const sp = latestSnap.players.find((p) => p.id === pid);
-        if (sp && sp.alive && !sp.downed) {
-          const def = WEAPONS[sp.weapon];
-          const idx = WEAPON_ORDER.indexOf(sp.weapon);
-          const intervalMs = fireIntervalFor(def, sp.levels[idx] ?? 1) * 1000;
+        if (sp && sp.alive) {
+          // Downed locals keep a slow pistol; mirror the host's slow fire cadence.
+          const w = sp.downed ? 'pistol' : sp.weapon;
+          const def = WEAPONS[w];
+          const idx = WEAPON_ORDER.indexOf(w);
+          const intervalMs =
+            fireIntervalFor(def, sp.downed ? 1 : (sp.levels[idx] ?? 1)) *
+            (sp.downed ? PLAYER.downPistolIntervalMult : 1) *
+            1000;
           const prev = this.lastLocalFireAt.get(pid) ?? 0;
           if (def.kind !== 'place' && def.kind !== 'rail' && sp.ammo[idx] !== 0 && now - prev >= intervalMs * 0.95) {
             this.lastLocalFireAt.set(pid, now);
@@ -277,7 +283,7 @@ export class ClientSession implements GameSession {
                 spreadDeg: spreadDegFor(def, lvl),
               });
             } else {
-              out.push({ t: 'muzzle', pid, w: sp.weapon, x: mx, y: my, a: pos.angle });
+              out.push({ t: 'muzzle', pid, w, x: mx, y: my, a: pos.angle });
             }
           }
         }

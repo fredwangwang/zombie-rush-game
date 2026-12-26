@@ -34,6 +34,10 @@ describe('snapshot binary codec', () => {
     w.players[0].armor = 60;
     w.players[0].armorKind = 'kevlar';
     w.players[0].lastSeq = 1234;
+    w.players[0].downed = true;
+    w.players[0].beingRevived = true;
+    w.players[0].downTimer = 12.5;
+    w.players[0].reviveProgress = 0.42;
     w.players[0].appearance = { color: 5, hat: 6, hatColor: 2, face: 4, skin: 3, gear: 2 };
     w.players[1].armor = 85;
     w.players[1].armorKind = 'thorns';
@@ -71,6 +75,12 @@ describe('snapshot binary codec', () => {
     expect(snap.players[0].armor).toBe(60);
     expect(snap.players[0].armorKind).toBe('kevlar');
     expect(snap.players[0].lastSeq).toBe(1234);
+    expect(snap.players[0].downed).toBe(true);
+    expect(snap.players[0].beingRevived).toBe(true);
+    expect(Math.abs(snap.players[0].downTimer - 12.5)).toBeLessThanOrEqual(0.25);
+    expect(Math.abs(snap.players[0].reviveProgress - 0.42)).toBeLessThanOrEqual(0.01);
+    expect(snap.players[1].downed).toBe(false);
+    expect(snap.players[1].beingRevived).toBe(false);
     expect(snap.players[0].appearance).toEqual({ color: 5, hat: 6, hatColor: 2, face: 4, skin: 3, gear: 2 });
     expect(snap.players[1].armor).toBe(85);
     expect(snap.players[1].armorKind).toBe('thorns');

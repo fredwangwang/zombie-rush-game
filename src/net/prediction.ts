@@ -47,6 +47,7 @@ export class PlayerPredictor {
     this.state.vy = auth.vy;
     this.state.alive = auth.alive;
     this.state.downed = auth.downed;
+    this.state.beingRevived = auth.beingRevived;
     if (!this.initialized) {
       this.state.angle = auth.angle;
       this.initialized = true;

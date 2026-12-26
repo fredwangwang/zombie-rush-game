@@ -123,6 +123,8 @@ function checkTeamWipe(world: World): boolean {
     if (p.downed) {
       p.downed = false;
       p.alive = false;
+      p.beingRevived = false;
+      p.reviveProgress = 0;
       world.emit({ t: 'pdeath', pid: p.id, x: p.x, y: p.y, killer: -1 });
     }
   }
@@ -134,7 +136,10 @@ function checkTeamWipe(world: World): boolean {
 export function updateSurvival(world: World, m: SurvivalState, dt: number): void {
   // Co-op bleed-out and revive
   for (const p of world.players) {
-    if (!p.alive || !p.downed) continue;
+    if (!p.alive || !p.downed) {
+      p.beingRevived = false;
+      continue;
+    }
     let reviver: Player | null = null;
     for (const o of world.players) {
       if (o.id === p.id || !world.isTargetable(o)) continue;
@@ -144,28 +149,34 @@ export function updateSurvival(world: World, m: SurvivalState, dt: number): void
       }
     }
     if (reviver) {
+      p.beingRevived = true;
       p.reviveProgress += dt / PLAYER.reviveTime;
       if (p.reviveProgress >= 1) {
         p.downed = false;
+        p.beingRevived = false;
+        p.downTimer = 0;
         p.hp = p.maxHp * 0.5;
         p.invuln = 2;
         p.reviveProgress = 0;
         world.emit({ t: 'revive', pid: p.id, by: reviver.id });
       }
     } else {
-      p.reviveProgress = Math.max(0, p.reviveProgress - dt * 0.5);
+      p.beingRevived = false;
+      // Dropping out of range slowly drains progress so a teammate can kite zombies away and return.
+      p.reviveProgress = Math.max(0, p.reviveProgress - dt / PLAYER.reviveDecayTime);
       p.downTimer -= dt;
       if (p.downTimer <= 0) {
+        p.downTimer = 0;
         p.downed = false;
         p.alive = false;
+        p.reviveProgress = 0;
         world.emit({ t: 'pdeath', pid: p.id, x: p.x, y: p.y, killer: -1 });
       }
     }
   }
 
-  if (checkTeamWipe(world)) return;
-
   if (m.phase === 'rest') {
+    if (checkTeamWipe(world)) return;
     m.restTimer -= dt;
     if (m.restTimer <= 0) {
       m.wave++;
@@ -183,6 +194,9 @@ export function updateSurvival(world: World, m: SurvivalState, dt: number): void
           const s = world.grid.playerSpawns[p.slot % world.grid.playerSpawns.length];
           p.alive = true;
           p.downed = false;
+          p.beingRevived = false;
+          p.reviveProgress = 0;
+          p.downTimer = 0;
           p.hp = p.maxHp * 0.5;
           p.invuln = 2;
           p.vx = 0;
@@ -202,6 +216,37 @@ export function updateSurvival(world: World, m: SurvivalState, dt: number): void
   }
 
   const isBossWave = m.wave % SURVIVAL.bossEvery === 0;
+
+  // Wave cleared: downed teammates are revived right away instead of bleeding out through the rest
+  // period (checked before team wipe so a downed squad that finishes the last zombie still gets up).
+  if (m.toSpawn === 0 && (!isBossWave || m.bossSpawned) && world.zombies.length === 0) {
+    m.phase = 'rest';
+    m.restTimer = SURVIVAL.restTime;
+    for (const p of world.players) {
+      if (!p.alive) continue;
+      if (p.downed) {
+        p.downed = false;
+        p.beingRevived = false;
+        p.reviveProgress = 0;
+        p.downTimer = 0;
+        p.hp = p.maxHp * 0.5;
+        p.invuln = 2;
+        p.vx = 0;
+        p.vy = 0;
+        p.charge = 0;
+        world.emit({ t: 'revive', pid: p.id, by: -1 });
+      } else {
+        p.hp = Math.min(p.maxHp, p.hp + 15);
+      }
+    }
+    if (checkTeamWipe(world)) return;
+    world.survivalCheckpoint = captureSurvivalCheckpoint(world, m.wave + 1);
+    world.emit({ t: 'waveClear', n: m.wave });
+    return;
+  }
+
+  if (checkTeamWipe(world)) return;
+
   if (isBossWave && !m.bossSpawned && m.toSpawn <= Math.ceil(m.waveTotal * 0.75)) {
     const sp = pickZombieSpawn(world);
     world.spawnZombie('boss', sp.x, sp.y, hpScale(m.wave), speedScale(m.wave));
@@ -220,16 +265,6 @@ export function updateSurvival(world: World, m: SurvivalState, dt: number): void
       m.toSpawn--;
       m.spawnTimer = spawnInterval(m.wave, Math.max(1, world.players.length));
     }
-  }
-
-  if (m.toSpawn === 0 && (!isBossWave || m.bossSpawned) && world.zombies.length === 0) {
-    m.phase = 'rest';
-    m.restTimer = SURVIVAL.restTime;
-    for (const p of world.players) {
-      if (p.alive && !p.downed) p.hp = Math.min(p.maxHp, p.hp + 15);
-    }
-    world.survivalCheckpoint = captureSurvivalCheckpoint(world, m.wave + 1);
-    world.emit({ t: 'waveClear', n: m.wave });
   }
 }
 
@@ -251,10 +286,16 @@ export function onPlayerKilledSurvival(world: World, p: Player, by: number): voi
     p.downed = true;
     p.downTimer = PLAYER.downTime;
     p.reviveProgress = 0;
+    p.beingRevived = false;
+    // Downed players keep only a slow sidearm until revived.
+    p.weapon = 'pistol';
+    p.charge = 0;
     world.emit({ t: 'pdown', pid: p.id });
   } else {
     p.alive = false;
     p.downed = false;
+    p.beingRevived = false;
+    p.reviveProgress = 0;
     world.emit({ t: 'pdeath', pid: p.id, x: p.x, y: p.y, killer: by });
     checkTeamWipe(world);
   }

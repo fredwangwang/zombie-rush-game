@@ -299,7 +299,7 @@ export const en: Record<TranslationKey, string> = {
   'help.rule.place.title': 'Placeables & Blasts',
   'help.rule.place.body': 'Barricades block zombies and bullets until destroyed. Barrels chain-detonate from explosions. Mines arm and detonate on a short fuse when stepped on (never chain-detonate). All blasts damage players inside the radius ({selfPct}% self / co-op FF off, {fullPct}% DM / FF on).',
   'help.rule.coop.title': 'Downed & Revive',
-  'help.rule.coop.body': 'In Co-op Survival, reaching 0 HP puts you in a {down}s downed state; a teammate can stand nearby for {revive}s to revive you, or pick up a rare Revive Kit to revive a random teammate immediately. Dead players respawn next wave.',
+  'help.rule.coop.body': 'In Co-op Survival, reaching 0 HP puts you in a {down}s downed state: you can crawl slowly and fire a pistol slowly, but cannot move while a teammate is reviving you. A teammate standing nearby for {revive}s revives you; leaving the range drains revive progress slowly so they can kite zombies away and return. Downed teammates get up immediately when a wave is cleared, and dead players respawn next wave. A rare Revive Kit can also revive a random teammate immediately.',
 
   'help.weapons.note': 'Stats scale from Lv.1 to Lv.4 (every +{step} combo above unlock). "Crate" shows the fixed ammo added per ammo crate.',
   'help.weapons.grenade': 'Hold Fire with a Grenade to charge: the longer you hold, the farther it flies, auto-releasing at full charge (hard-capped). Release early to throw at the current charge. Grenades bounce off walls, crates, barricades, barrels, zombies, and other players.',

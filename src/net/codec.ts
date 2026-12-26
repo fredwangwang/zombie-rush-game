@@ -57,6 +57,7 @@ export interface SnapPlayer {
   downed: boolean;
   downTimer: number;
   reviveProgress: number;
+  beingRevived: boolean;
   respawnTimer: number;
   invuln: number;
   weapon: WeaponId;
@@ -298,6 +299,7 @@ export function encodeSnapshot(state: ViewState, baseline: Map<number, ZombieBas
     if (p.burn > 0) pflags |= 16;
     if (p.invuln > 0) pflags |= 32;
     if (p.armor > 0 && p.armorKind === 'thorns') pflags |= 64;
+    if (p.beingRevived) pflags |= 128;
     w.u8(pflags);
     w.u8(Math.min(255, Math.round(p.downTimer * 4)));
     w.u8(Math.min(255, Math.round(p.reviveProgress * 255)));
@@ -525,6 +527,7 @@ export function decodeSnapshot(data: Uint8Array): DecodedSnapshot {
       downed: (pf & 2) !== 0,
       downTimer,
       reviveProgress,
+      beingRevived: (pf & 128) !== 0,
       respawnTimer,
       invuln: (pf & 32) !== 0 ? 1 : 0,
       weapon,

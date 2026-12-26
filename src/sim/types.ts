@@ -97,6 +97,7 @@ export interface Player {
   downed: boolean; // co-op: down but revivable
   downTimer: number; // seconds until bleed-out
   reviveProgress: number; // 0..1
+  beingRevived: boolean; // a teammate is currently in revive range (movement locked)
   respawnTimer: number;
   invuln: number; // seconds of invulnerability left
   weapon: WeaponId;

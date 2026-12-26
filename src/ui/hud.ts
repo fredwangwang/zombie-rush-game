@@ -482,7 +482,7 @@ export class HudView {
 
     if (p.downed) {
       c.statusEl.style.display = 'block';
-      if (p.reviveProgress > 0.01) {
+      if (p.beingRevived) {
         c.statusEl.style.color = '#4ade80';
         c.statusEl.textContent = t('hud.reviving', { pct: Math.round(p.reviveProgress * 100) });
       } else {

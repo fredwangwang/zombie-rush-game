@@ -12,13 +12,16 @@ import { fireFlame, fireHitscan, fireRail, launchProjectile } from './projectile
  * prediction, so both produce identical results for identical inputs.
  */
 export function movePlayer(grid: Grid, p: Player, input: PlayerInput, dt: number): void {
-  if (!p.alive || p.downed) {
+  if (!p.alive) {
     p.moving = false;
     p.vx = 0;
     p.vy = 0;
     return;
   }
-  if (Math.abs(p.vx) > 0.02 || Math.abs(p.vy) > 0.02) {
+  if (p.downed) {
+    p.vx = 0;
+    p.vy = 0;
+  } else if (Math.abs(p.vx) > 0.02 || Math.abs(p.vy) > 0.02) {
     moveCircle(grid, p, p.radius, p.vx * dt, p.vy * dt);
     const damp = Math.exp(-PLAYER.knockbackDamp * dt);
     p.vx *= damp;
@@ -34,8 +37,13 @@ export function movePlayer(grid: Grid, p: Player, input: PlayerInput, dt: number
     mx /= len;
     my /= len;
   }
-  const moving = len > 0.08;
-  if (moving) moveCircle(grid, p, p.radius, mx * PLAYER.speed * dt, my * PLAYER.speed * dt);
+  // A downed player crawls slowly; while a teammate is actively reviving them they cannot move.
+  const locked = p.downed && p.beingRevived;
+  const moving = len > 0.08 && !locked;
+  if (moving) {
+    const speed = p.downed ? PLAYER.speed * PLAYER.downSpeedMult : PLAYER.speed;
+    moveCircle(grid, p, p.radius, mx * speed * dt, my * speed * dt);
+  }
   p.moving = moving;
   if (moving) p.walkPhase += dt * 11 * Math.min(1, len);
   if (input.aimX !== 0 || input.aimY !== 0) p.angle = Math.atan2(input.aimY, input.aimX);
@@ -123,7 +131,7 @@ export function updatePlayers(world: World, getInput: (id: number) => PlayerInpu
     p.hurtFlash = Math.max(0, p.hurtFlash - dt);
     p.firing += dt;
     if (p.cooldown > 0) p.cooldown -= dt;
-    if (!p.alive || p.downed) {
+    if (!p.alive) {
       if (p.cooldown < 0) p.cooldown = 0;
       p.charge = 0;
       p.moving = false;
@@ -131,6 +139,20 @@ export function updatePlayers(world: World, getInput: (id: number) => PlayerInpu
     }
     const input = getInput(p.id);
     movePlayer(world.grid, p, input, dt);
+
+    // Downed: only a slow pistol is available (no switching, placing, or heavy weapons).
+    if (p.downed) {
+      p.charge = 0;
+      const def = WEAPONS.pistol;
+      if (input.fire && p.cooldown <= 0) {
+        fireHitscan(world, p, def, 1);
+        p.cooldown = fireIntervalFor(def, 1) * PLAYER.downPistolIntervalMult;
+        p.firing = 0;
+      } else if (p.cooldown < 0) {
+        p.cooldown = 0;
+      }
+      continue;
+    }
 
     // weapon selection
     if (input.weaponSlot >= 0 && input.weaponSlot < WEAPON_ORDER.length) {

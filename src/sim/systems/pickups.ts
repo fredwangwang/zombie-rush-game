@@ -79,6 +79,7 @@ export function updatePickups(world: World, dt: number): void {
         target.downed = false;
         target.downTimer = 0;
         target.reviveProgress = 0;
+        target.beingRevived = false;
         target.hp = target.maxHp * 0.5;
         target.invuln = 2;
         target.burn = 0;

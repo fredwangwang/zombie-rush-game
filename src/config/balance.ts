@@ -21,6 +21,12 @@ export const PLAYER = {
   downTime: 30, // seconds before a downed player bleeds out
   reviveTime: 3,
   reviveRange: 1.3,
+  /** Seconds for a full revive bar to drain once no teammate is in range (slow so a reviver can kite and return). */
+  reviveDecayTime: 8,
+  /** Downed crawl movement speed as a fraction of normal speed. */
+  downSpeedMult: 0.35,
+  /** Downed pistol fire-interval multiplier vs. a Lv.1 pistol (slow sidearm). */
+  downPistolIntervalMult: 2.5,
   respawnTime: 3, // deathmatch
   spawnInvuln: 2,
   /** Exponential decay rate for player knockback velocity. */

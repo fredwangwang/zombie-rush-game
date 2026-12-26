@@ -1,4 +1,4 @@
-import { comboDuration } from '../../config/balance';
+import { comboDuration, sharedComboDecayRate } from '../../config/balance';
 import { MAX_WEAPON_LEVEL, UPGRADE_STEP, WEAPONS, ammoPerCrateFor, maxAmmoFor } from '../../config/weapons';
 import { WEAPON_ORDER, type Player } from '../types';
 import type { World } from '../World';
@@ -117,7 +117,7 @@ export function updateSharedCombo(world: World, dt: number): void {
     }
   }
   if (combo > 0) {
-    timer -= dt;
+    timer -= dt * sharedComboDecayRate(world.players.length);
     while (timer <= 0 && combo > 0) {
       combo--;
       if (combo > 0) {

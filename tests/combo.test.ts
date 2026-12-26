@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { COMBO, comboDuration } from '../src/config/balance';
+import { COMBO, comboDuration, sharedComboDecayRate } from '../src/config/balance';
 import { warehouse } from '../src/config/maps/warehouse';
 import { WEAPONS } from '../src/config/weapons';
 import { World } from '../src/sim/World';
-import { registerKill, updateCombo } from '../src/sim/systems/combo';
+import { registerKill, updateCombo, updateSharedCombo } from '../src/sim/systems/combo';
 import { hasWeapon } from '../src/sim/systems/playerSystem';
 import { DEFAULT_SETTINGS, WEAPON_ORDER } from '../src/sim/types';
 import { comboRarityFor } from '../src/ui/hud';
@@ -200,5 +200,44 @@ describe('combo system', () => {
     expect(p2.levels[uziIdx]).toBe(2);
     const upgradeEvents = w.events.filter((e) => e.t === 'upgrade' && e.w === 'uzi' && e.lvl === 2);
     expect(upgradeEvents.length).toBe(1);
+  });
+
+  it('scales shared combo decay rate smoothly with squad size (matching spawn rate scaling)', () => {
+    expect(sharedComboDecayRate(1)).toBeCloseTo(1.0, 5);
+    expect(sharedComboDecayRate(2)).toBeCloseTo(1.35, 5);
+    expect(sharedComboDecayRate(3)).toBeCloseTo(1.7, 5);
+    expect(sharedComboDecayRate(4)).toBeCloseTo(2.05, 5);
+
+    const makeWorld = (count: number) =>
+      new World({
+        map: warehouse,
+        settings: { ...DEFAULT_SETTINGS, mode: 'survival', shareCombo: true, shareUnlock: false },
+        players: Array.from({ length: count }, (_, i) => ({
+          id: i + 1,
+          slot: i,
+          name: `P${i + 1}`,
+          group: 0,
+          aimAssist: false,
+        })),
+        seed: 5,
+      });
+
+    const w1 = makeWorld(1);
+    const w2 = makeWorld(2);
+    const w4 = makeWorld(4);
+    for (const w of [w1, w2, w4]) {
+      for (let i = 0; i < 10; i++) registerKill(w, w.players[0], 10);
+    }
+    const startDur = comboDuration(10);
+
+    updateSharedCombo(w1, 1);
+    updateSharedCombo(w2, 1);
+    updateSharedCombo(w4, 1);
+
+    expect(w1.players[0].comboTimer).toBeCloseTo(startDur - 1.0, 5);
+    expect(w2.players[0].comboTimer).toBeCloseTo(startDur - 1.35, 5);
+    expect(w4.players[0].comboTimer).toBeCloseTo(startDur - 2.05, 5);
+    expect(w4.players[0].comboTimer).toBeLessThan(w2.players[0].comboTimer);
+    expect(w2.players[0].comboTimer).toBeLessThan(w1.players[0].comboTimer);
   });
 });

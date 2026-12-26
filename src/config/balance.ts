@@ -39,6 +39,8 @@ export const COMBO = {
   exponent: 1.85,
   /** Combo threshold where radiant white flame tier activates. */
   blazeThreshold: 50,
+  /** Extra decay speed per additional player when co-op shared combo is on (matches spawn rate scaling). */
+  sharedDecayPerExtraPlayer: 0.35,
 };
 
 /**
@@ -49,6 +51,15 @@ export function comboDuration(n: number): number {
   if (n <= 0) return 0;
   const x = Math.max(0, n - 1) / COMBO.halfPoint;
   return COMBO.minDuration + (COMBO.maxDuration - COMBO.minDuration) / (1 + x ** COMBO.exponent);
+}
+
+/**
+ * Decay speed multiplier for shared co-op combo based on squad size.
+ * Matches spawn rate scaling (`1 + 0.35 * (players - 1)`):
+ * 1P: 1.00x, 2P: 1.35x, 3P: 1.70x, 4P: 2.05x.
+ */
+export function sharedComboDecayRate(players: number): number {
+  return 1 + COMBO.sharedDecayPerExtraPlayer * Math.max(0, players - 1);
 }
 
 export const DROPS = {

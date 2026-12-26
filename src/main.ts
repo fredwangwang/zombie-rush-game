@@ -16,7 +16,14 @@ import { PeerTransport } from './net/PeerTransport';
 import { PROTOCOL_VERSION, type LobbySnapshot, type LocalPlayerOffer } from './net/protocol';
 import { generateRoomCode, normalizeRoomCode, type Transport } from './net/Transport';
 import { GameRenderer } from './render/Renderer';
-import { DEFAULT_SETTINGS, type GameSettings, type PlayerSpec, type ViewState } from './sim/types';
+import {
+  applyTestConfigLive,
+  clearTestZombies,
+  cloneTestConfig,
+  defaultTestConfig,
+  spawnTestZombies,
+} from './sim/modes/testMode';
+import { DEFAULT_SETTINGS, type GameSettings, type PlayerSpec, type TestModeConfig, type ViewState } from './sim/types';
 import { loadPrefs, saveMapRecord, savePrefs, type UserPrefs } from './storage';
 import { renderGameOver } from './ui/gameOver';
 import { HudView } from './ui/hud';
@@ -24,16 +31,19 @@ import { renderJoinPrompt, renderLobby, type LocalRosterEntry } from './ui/lobby
 import { renderMainMenu } from './ui/mainMenu';
 import { renderPause } from './ui/pause';
 import { renderSettings } from './ui/settings';
+import { renderTestSetup } from './ui/testSetup';
 
 type Screen =
   | 'menu'
   | 'lobby-single'
   | 'lobby-local'
   | 'lobby-host'
+  | 'lobby-test'
   | 'join-prompt'
   | 'lobby-client'
   | 'playing'
   | 'paused'
+  | 'test-panel'
   | 'gameover'
   | 'settings';
 
@@ -80,13 +90,15 @@ function boot(): void {
   const renderer = new GameRenderer(canvas, prefs.quality, worldLabels);
   renderer.loadMap(getMap(DEFAULT_SETTINGS.mapId));
 
-  const hud = new HudView(hudRoot);
+  const hud = new HudView(hudRoot, () => openTestPanel());
 
   const useBroadcast = new URLSearchParams(window.location.search).get('transport') === 'broadcast';
 
   let screen: Screen = 'menu';
   let settingsReturn: Screen = 'menu';
   let settings: GameSettings = { ...DEFAULT_SETTINGS, aimAssist: prefs.aimAssist };
+  let testConfig: TestModeConfig = defaultTestConfig();
+  let testMapId: string = DEFAULT_SETTINGS.mapId;
   let localEntries: LocalRosterEntry[] = [{ localIndex: 0, device: 'kbm', name: 'P1' }];
   let nextLocalIdx = 1;
 
@@ -179,7 +191,7 @@ function boot(): void {
         openPause(false);
         return true;
       }
-      if (screen === 'paused') {
+      if (screen === 'paused' || screen === 'test-panel') {
         resumeGame();
         return true;
       }
@@ -264,6 +276,39 @@ function boot(): void {
     enterPlaying();
   };
 
+  const startTestGame = (): void => {
+    localEntries = [{ localIndex: 0, device: 'kbm', name: 'P1' }];
+    nextLocalIdx = 1;
+    const specs: PlayerSpec[] = [
+      { id: 1, slot: 0, name: 'P1', group: 0, aimAssist: false },
+    ];
+    const gameSettings: GameSettings = {
+      ...DEFAULT_SETTINGS,
+      mode: 'test',
+      mapId: testMapId,
+      aimAssist: prefs.aimAssist,
+      test: cloneTestConfig(testConfig),
+    };
+    renderer.loadMap(getMap(gameSettings.mapId));
+    const local = new LocalSession(gameSettings, specs);
+    session = local;
+    applyLocalBindings(local.localPlayerIds);
+    enterPlaying();
+  };
+
+  const getActiveTestSession = (): LocalSession | null => {
+    if (session instanceof LocalSession && session.world.mode.kind === 'test') return session;
+    return null;
+  };
+
+  const openTestPanel = (): void => {
+    if (!getActiveTestSession()) return;
+    if (screen !== 'playing' && screen !== 'paused') return;
+    screen = 'test-panel';
+    loop.setPaused(true);
+    renderCurrentScreen();
+  };
+
   const startHostGame = (): void => {
     if (!hostSession) return;
     hostSession.setSettings({ ...settings, aimAssist: prefs.aimAssist });
@@ -298,12 +343,13 @@ function boot(): void {
   };
 
   const resumeGame = (): void => {
-    if (screen !== 'paused' || !session) return;
+    if ((screen !== 'paused' && screen !== 'test-panel') || !session) return;
     screen = 'playing';
     autoFocusPause = false;
     uiRoot.innerHTML = '';
     menuNav.setActive(false);
     loop.setPaused(false);
+    canvas.focus?.();
   };
 
   const openMenu = (): void => {
@@ -493,6 +539,11 @@ function boot(): void {
           screen = 'join-prompt';
           renderCurrentScreen();
         },
+        onTestMode: () => {
+          renderer.loadMap(getMap(testMapId));
+          screen = 'lobby-test';
+          renderCurrentScreen();
+        },
         onSettings: () => {
           settingsReturn = 'menu';
           screen = 'settings';
@@ -548,13 +599,66 @@ function boot(): void {
         },
         onBack: () => openMenu(),
       });
+    } else if (screen === 'lobby-test') {
+      renderTestSetup(uiRoot, {
+        inGame: false,
+        mapId: testMapId,
+        config: testConfig,
+        onChangeMap: (id) => {
+          testMapId = id;
+          renderer.loadMap(getMap(testMapId));
+        },
+        onChangeConfig: (cfg) => {
+          testConfig = cfg;
+        },
+        onStart: () => startTestGame(),
+        onBack: () => openMenu(),
+      });
+    } else if (screen === 'test-panel') {
+      const testSess = getActiveTestSession();
+      if (!testSess) {
+        resumeGame();
+        return;
+      }
+      renderTestSetup(uiRoot, {
+        inGame: true,
+        mapId: testMapId,
+        config: testConfig,
+        aliveZombies: testSess.world.zombies.length,
+        onChangeConfig: (cfg) => {
+          testConfig = cfg;
+          applyTestConfigLive(testSess.world, testConfig, false);
+        },
+        onSpawnNow: (cfg) => {
+          testConfig = cfg;
+          const n = spawnTestZombies(testSess.world, testConfig);
+          showToast(t('toast.testSpawned', { n }));
+          const badge = uiRoot.querySelector<HTMLElement>('[data-alive-badge]');
+          if (badge) badge.textContent = t('test.aliveBadge', { n: testSess.world.zombies.length });
+        },
+        onClearZombies: () => {
+          clearTestZombies(testSess.world);
+          showToast(t('toast.testCleared'));
+          const badge = uiRoot.querySelector<HTMLElement>('[data-alive-badge]');
+          if (badge) badge.textContent = t('test.aliveBadge', { n: testSess.world.zombies.length });
+        },
+        onRefill: () => {
+          applyTestConfigLive(testSess.world, testConfig, true);
+          showToast(t('toast.testRefilled'));
+        },
+        onBack: () => resumeGame(),
+      });
     } else if (screen === 'paused') {
+      const isTest = getActiveTestSession() !== null;
       renderPause(uiRoot, {
         autoFocus: autoFocusPause,
         canRestart: session?.kind === 'local' || session?.kind === 'host',
+        isTestMode: isTest,
+        onOpenTestPanel: openTestPanel,
         onResume: resumeGame,
         onRestart: () => {
           if (session?.kind === 'host') startHostGame();
+          else if (isTest) startTestGame();
           else startLocalGame();
         },
         onSettings: () => {
@@ -622,13 +726,21 @@ function boot(): void {
     if (document.hidden) handleFocusLoss();
   });
 
-  // Resize & F3 debug overlay
+  // Resize, F2 test panel & F3 debug overlay
   window.addEventListener('resize', () => renderer.resize());
   window.addEventListener('keydown', (e) => {
     if (e.code === 'F3') {
       e.preventDefault();
       showDebug = !showDebug;
       debugRoot.classList.toggle('show', showDebug);
+    } else if (e.code === 'F2' && !e.repeat) {
+      if (screen === 'playing' && getActiveTestSession()) {
+        e.preventDefault();
+        openTestPanel();
+      } else if (screen === 'test-panel') {
+        e.preventDefault();
+        resumeGame();
+      }
     }
   });
 
@@ -636,8 +748,8 @@ function boot(): void {
 
   const loop = new FixedLoop(
     () => {
-      if (!session || (screen !== 'playing' && screen !== 'paused' && screen !== 'gameover')) return;
-      if (screen === 'paused' && session.kind === 'local') return;
+      if (!session || (screen !== 'playing' && screen !== 'paused' && screen !== 'test-panel' && screen !== 'gameover')) return;
+      if ((screen === 'paused' || screen === 'test-panel') && session.kind === 'local') return;
 
       const curPlayers = lastView?.players ?? [];
       const inputs = screen === 'playing' ? inputManager.sampleAll(curPlayers, resolveWorld) : new Map();
@@ -667,7 +779,7 @@ function boot(): void {
         }
       }
 
-      if (session && (screen === 'playing' || screen === 'paused' || screen === 'gameover')) {
+      if (session && (screen === 'playing' || screen === 'paused' || screen === 'test-panel' || screen === 'gameover')) {
         const view = session.getViewState(dt);
         if (view) {
           lastView = view;

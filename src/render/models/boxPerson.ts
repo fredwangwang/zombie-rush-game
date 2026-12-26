@@ -727,7 +727,7 @@ export class ZombieBatchRenderer {
   constructor(shadows: boolean) {
     for (const kind of ZOMBIE_KINDS) {
       const def = ZOMBIES[kind];
-      const cap = kind === 'boss' ? 8 : 256;
+      const cap = kind === 'boss' ? 128 : 256;
       const makeInst = (geo: THREE.BufferGeometry, mat: THREE.Material, castShadow: boolean) => {
         const mesh = new THREE.InstancedMesh(geo, mat, cap);
         mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);

@@ -28,7 +28,26 @@ export const WEAPON_ORDER: readonly WeaponId[] = [
 export type ZombieKind = 'walker' | 'runner' | 'brute' | 'bloater' | 'spitter' | 'devil' | 'boss';
 export const ZOMBIE_KINDS: readonly ZombieKind[] = ['walker', 'runner', 'brute', 'bloater', 'spitter', 'devil', 'boss'];
 
-export type GameMode = 'survival' | 'deathmatch';
+export type GameMode = 'survival' | 'deathmatch' | 'test';
+
+export type TestSpawnMode = 'ratio' | 'random' | 'single';
+
+export interface TestWeaponConfig {
+  enabled: boolean;
+  level: number; // 1..4
+}
+
+export interface TestModeConfig {
+  weapons: Record<WeaponId, TestWeaponConfig>;
+  armor: ArmorKind;
+  invincible: boolean;
+  infiniteAmmo: boolean;
+  spawnCount: number;
+  spawnMode: TestSpawnMode;
+  singleKind: ZombieKind;
+  ratios: Record<ZombieKind, number>;
+  randomPool: Record<ZombieKind, boolean>;
+}
 
 /** Device-independent input. Every keyboard / gamepad / network client is reduced to this. */
 export interface PlayerInput {
@@ -208,7 +227,15 @@ export interface DeathmatchState {
   crateTimers: number[]; // per weapon spawn point
 }
 
-export type ModeState = SurvivalState | DeathmatchState;
+export interface TestModeState {
+  kind: 'test';
+  totalSpawned: number;
+  totalKills: number;
+  invincible: boolean;
+  infiniteAmmo: boolean;
+}
+
+export type ModeState = SurvivalState | DeathmatchState | TestModeState;
 
 export interface GameSettings {
   mode: GameMode;
@@ -218,6 +245,7 @@ export interface GameSettings {
   killLimit: number;
   timeLimit: number; // seconds
   aimAssist: boolean;
+  test?: TestModeConfig;
 }
 
 export const DEFAULT_SETTINGS: GameSettings = {

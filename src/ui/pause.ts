@@ -3,6 +3,8 @@ import { t } from '../i18n';
 export interface PauseActions {
   autoFocus?: boolean;
   canRestart: boolean;
+  isTestMode?: boolean;
+  onOpenTestPanel?: () => void;
   onResume: () => void;
   onRestart: () => void;
   onSettings: () => void;
@@ -16,6 +18,7 @@ export function renderPause(root: HTMLElement, actions: PauseActions): void {
       ${actions.autoFocus ? `<div class="muted" style="text-align:center;margin-bottom:14px">${t('pause.autoFocus')}</div>` : ''}
       <div class="stack">
         <button class="primary" data-btn="resume" data-autofocus="true" data-back="true">${t('menu.resume')}</button>
+        ${actions.isTestMode ? `<button class="test-accent" data-btn="test-panel">${t('test.openPanel')}</button>` : ''}
         ${actions.canRestart ? `<button data-btn="restart">${t('menu.restart')}</button>` : ''}
         <button data-btn="settings">${t('menu.settings')}</button>
         <button data-btn="quit">${t('menu.quitToMenu')}</button>
@@ -24,6 +27,7 @@ export function renderPause(root: HTMLElement, actions: PauseActions): void {
   `;
 
   root.querySelector('[data-btn="resume"]')?.addEventListener('click', actions.onResume);
+  root.querySelector('[data-btn="test-panel"]')?.addEventListener('click', () => actions.onOpenTestPanel?.());
   root.querySelector('[data-btn="restart"]')?.addEventListener('click', actions.onRestart);
   root.querySelector('[data-btn="settings"]')?.addEventListener('click', actions.onSettings);
   root.querySelector('[data-btn="quit"]')?.addEventListener('click', actions.onQuit);

@@ -66,12 +66,13 @@ export class MenuNavigator {
   private handleKeyDown = (e: KeyboardEvent): void => {
     if (!this.active) return;
     const active = document.activeElement as HTMLElement | null;
-    const isTextInput = active?.tagName === 'INPUT' && (active as HTMLInputElement).type === 'text';
+    const inputType = active?.tagName === 'INPUT' ? (active as HTMLInputElement).type : '';
+    const isTextInput = inputType === 'text' || inputType === 'password' || inputType === 'number';
 
-    if (e.key === 'ArrowDown') {
+    if (e.key === 'ArrowDown' && inputType !== 'number') {
       e.preventDefault();
       this.move('down');
-    } else if (e.key === 'ArrowUp') {
+    } else if (e.key === 'ArrowUp' && inputType !== 'number') {
       e.preventDefault();
       this.move('up');
     } else if (e.key === 'ArrowLeft' && !isTextInput) {

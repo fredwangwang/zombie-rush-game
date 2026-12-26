@@ -6,6 +6,7 @@ import { buildFlowField, createFlowField, type FlowField } from './flowfield';
 import { Grid } from './grid';
 import { initDeathmatch, onPlayerKilledDM, updateDeathmatch } from './modes/deathmatch';
 import { initSurvival, onPlayerKilledSurvival, onZombieKilledSurvival, updateSurvival } from './modes/survival';
+import { initTestMode, onPlayerKilledTest, onZombieKilledTest, spawnInitialTestZombies, updateTestMode } from './modes/testMode';
 import { Rng } from './rng';
 import { SpatialHash } from './spatialHash';
 import { registerKill, updateCombo } from './systems/combo';
@@ -92,7 +93,15 @@ export class World implements ViewState {
     this.flow = createFlowField(this.grid.w, this.grid.h);
     this.hash = new SpatialHash(this.grid.w, this.grid.h, 1.5);
     for (const spec of opts.players) this.addPlayer(spec);
-    this.mode = this.settings.mode === 'deathmatch' ? initDeathmatch(this) : initSurvival(this);
+    this.mode =
+      this.settings.mode === 'deathmatch'
+        ? initDeathmatch(this)
+        : this.settings.mode === 'test'
+          ? initTestMode(this)
+          : initSurvival(this);
+    if (this.mode.kind === 'test') {
+      spawnInitialTestZombies(this);
+    }
     if (this.mode.kind === 'deathmatch') {
       // spread players over the spawn points
       for (const p of this.players) {
@@ -206,7 +215,8 @@ export class World implements ViewState {
     updatePickups(this, DT);
     for (const p of this.players) updateCombo(this, p, DT);
     if (this.mode.kind === 'survival') updateSurvival(this, this.mode, DT);
-    else updateDeathmatch(this, this.mode, DT);
+    else if (this.mode.kind === 'deathmatch') updateDeathmatch(this, this.mode, DT);
+    else updateTestMode(this, this.mode, DT);
     processExplosions(this);
     this.cleanup();
     return this.events;
@@ -313,6 +323,7 @@ export class World implements ViewState {
   }
 
   damagePlayer(p: Player, dmg: number, by: number, explosive: boolean, attackerZombie?: Zombie, reflectable = true): void {
+    if (this.mode.kind === 'test' && this.mode.invincible) return;
     if (!p.alive || p.downed || p.invuln > 0 || this.gameOver || dmg <= 0) return;
     const s = this.playerDamageScale(by, p, explosive);
     if (s <= 0) return;
@@ -365,7 +376,8 @@ export class World implements ViewState {
       p.armor = 0;
       p.armorKind = 'none';
       if (this.mode.kind === 'survival') onPlayerKilledSurvival(this, p, by);
-      else onPlayerKilledDM(this, this.mode, p, by);
+      else if (this.mode.kind === 'deathmatch') onPlayerKilledDM(this, this.mode, p, by);
+      else onPlayerKilledTest(this, p, by);
     }
   }
 
@@ -397,6 +409,7 @@ export class World implements ViewState {
     const killer = by >= 0 ? this.getPlayer(by) : undefined;
     if (killer) registerKill(this, killer, def.score);
     if (this.mode.kind === 'survival') onZombieKilledSurvival(this, this.mode, z);
+    else if (this.mode.kind === 'test') onZombieKilledTest(this, this.mode, z);
     maybeDrop(this, z);
   }
 

@@ -29,7 +29,7 @@ Environment note: Windows PowerShell 5.1 (do not use `&&` / `||` chaining; use `
 ## Directory & File Map
 
 ### Entry & Global
-- `src/main.ts` — App bootstrap, screen state machine (`menu`, lobbies, `playing`, `paused`, `gameover`, `settings`), input/audio/renderer/session wiring, `F3` debug overlay, `window.__debug`, `?transport=broadcast`, and `#join=CODE` invite hash.
+- `src/main.ts` — App bootstrap, screen state machine (`menu`, lobbies, `lobby-test`, `playing`, `paused`, `test-panel`, `gameover`, `settings`), input/audio/renderer/session wiring, `F2` live test panel, `F3` debug overlay, `window.__debug`, `?transport=broadcast`, and `#join=CODE` invite hash.
 - `src/storage.ts` — `localStorage` prefs (`lang`, `quality`, `volume`, `aimAssist`, optional custom PeerJS/TURN) and per-map Survival high scores.
 
 ### Config (`src/config/` — pure data, no DOM/three)
@@ -45,7 +45,7 @@ Environment note: Windows PowerShell 5.1 (do not use `&&` / `||` chaining; use `
 - `flowfield.ts` — Multi-source Dijkstra flow field toward targetable players (`PROP_COST = 120` so zombies route around barricades/barrels when possible and chew through when walled off).
 - `rng.ts` — Seeded deterministic PRNG (`world.rng`).
 - `spatialHash.ts` — Broadphase grid for crowd separation.
-- `modes/survival.ts` & `modes/deathmatch.ts` — Wave lifecycle, boss spawns, co-op down/revive vs deathmatch respawn, weapon crates, win/loss conditions.
+- `modes/survival.ts`, `modes/deathmatch.ts`, & `modes/testMode.ts` — Wave lifecycle, boss spawns, co-op down/revive vs deathmatch respawn, weapon crates, win/loss conditions, and sandbox test mode (per-weapon enable/levels, armor, god mode, infinite ammo, ratio/random/single zombie spawner, live controls).
 - `systems/collision.ts` — `resolveWalls`, sub-stepped `moveCircle`, `rayCircle`, `rayAABB`, `circleOverlapsCell`.
 - `systems/combo.ts` — Combo multiplier, decay, weapon unlock & 4-level upgrade thresholds.
 - `systems/playerSystem.ts` — `movePlayer` (shared verbatim with client prediction!), weapon switching, `placeItem`, `updatePlayers` (no leash in split-screen).
@@ -76,11 +76,11 @@ Environment note: Windows PowerShell 5.1 (do not use `&&` / `||` chaining; use `
 - `src/render/models/props.ts` — Placeables (multi-stage destructible `barricade` with hit flash/jiggle, ribbed `barrel`, `mine` with fast fuse blink), pickups (`ammo`, `health`, `weapon`, `armor`, `thorns`), projectiles (including Devil crescent `fireball` wave & rocket exhaust), and acid hazards.
 - `src/audio/sfx.ts` — `SoundEngine`: throttled procedural WebAudio SFX consuming `SimEvent[]`.
 - `src/input/` — `InputManager.ts`, `keyboardMouse.ts`, `keyboardSplit.ts`, `gamepad.ts`, `menuNav.ts`, `types.ts`.
-- `src/ui/` — `hud.ts`, `mainMenu.ts`, `lobby.ts`, `pause.ts`, `gameOver.ts`, `settings.ts`, `styles.css`.
+- `src/ui/` — `hud.ts`, `mainMenu.ts`, `lobby.ts`, `testSetup.ts`, `pause.ts`, `gameOver.ts`, `settings.ts`, `styles.css`.
 - `src/i18n/` — `index.ts`, `zh.ts` (source of truth for `TranslationKey`), `en.ts`.
 
 ### Tests
-- `tests/` — `collision.test.ts`, `flowfield.test.ts`, `combo.test.ts`, `weapons.test.ts` (hitscan, shotgun, railgun pierce, explosions, barrel chain, mine delayed trigger & non-chain, player self-blast damage, knockback/stagger, zombie hit-frame melee, cooldown anti-double-shot, staged weapon upgrades, Kevlar & Thorns armor, destructible barricades, indiscriminate devil fireball), `renderFeedback.test.ts` (no zombie hurt highlight, attack limb animation, client attack timer interpolation, persistent `PointLight`s, split-screen `computeViewports`, player death animation & `pdeath` effects), `survival.test.ts`, `codec.test.ts`, `determinism.test.ts` (3000-tick hash check), `netSession.test.ts` (1 host + 2 clients under latency/loss).
+- `tests/` — `collision.test.ts`, `flowfield.test.ts`, `combo.test.ts`, `weapons.test.ts` (hitscan, shotgun, railgun pierce, explosions, barrel chain, mine delayed trigger & non-chain, player self-blast damage, knockback/stagger, zombie hit-frame melee, cooldown anti-double-shot, staged weapon upgrades, Kevlar & Thorns armor, destructible barricades, indiscriminate devil fireball), `testMode.test.ts` (sandbox weapon levels/loadout, infinite ammo, ratio/random/single zombie spawning, invincibility, codec roundtrip), `renderFeedback.test.ts` (no zombie hurt highlight, attack limb animation, client attack timer interpolation, persistent `PointLight`s, split-screen `computeViewports`, player death animation & `pdeath` effects), `survival.test.ts`, `codec.test.ts`, `determinism.test.ts` (3000-tick hash check), `netSession.test.ts` (1 host + 2 clients under latency/loss).
 - `e2e/smoke.spec.ts` — Chromium Playwright tests: singleplayer, fake gamepad co-op, and 2-page `?transport=broadcast` networking.
 
 ## Coordinate System

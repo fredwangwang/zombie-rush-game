@@ -76,7 +76,7 @@ function cycle(world: World, p: Player, dir: 1 | -1): void {
 export function placeItem(world: World, p: Player, w: WeaponId): boolean {
   const def = WEAPONS[w];
   const idx = WEAPON_ORDER.indexOf(w);
-  if (!def.placeKind || !hasWeapon(p, idx) || p.ammo[idx] <= 0) return false;
+  if (!def.placeKind || !hasWeapon(p, idx) || p.ammo[idx] === 0) return false;
   const g = world.grid;
   const ca = Math.cos(p.angle);
   const sa = Math.sin(p.angle);
@@ -100,7 +100,7 @@ export function placeItem(world: World, p: Player, w: WeaponId): boolean {
     owner: p.id, armTimer: def.placeKind === 'mine' ? mineArmTimeFor(level) : 0, fuse: 0, fuseOwner: p.id,
   });
   g.occupy(cx, cy, id, def.placeKind);
-  p.ammo[idx]--;
+  if (p.ammo[idx] > 0) p.ammo[idx]--;
   world.emit({ t: 'place', kind: def.placeKind, x: cx + 0.5, y: cy + 0.5 });
   if (p.ammo[idx] === 0 && p.weapon === w) autoSwitch(world, p);
   return true;
@@ -131,7 +131,7 @@ export function updatePlayers(world: World, getInput: (id: number) => PlayerInpu
     // dedicated place button: last selected placeable, else any placeable with ammo
     if (input.place) {
       let item: WeaponId | null = p.placeItem;
-      if (!item || p.ammo[WEAPON_ORDER.indexOf(item)] <= 0) {
+      if (!item || p.ammo[WEAPON_ORDER.indexOf(item)] === 0) {
         item = null;
         for (const w of ['barricade', 'barrel', 'mine'] as const) {
           if (usable(p, WEAPON_ORDER.indexOf(w))) {

@@ -243,7 +243,11 @@ export function encodeSnapshot(state: ViewState, baseline: Map<number, ZombieBas
 
   w.u8(MSG_SNAPSHOT);
   w.u32(state.tick);
-  w.u8((isKeyframe ? 1 : 0) | (state.gameOver ? 2 : 0) | (state.mode.kind === 'deathmatch' ? 4 : 0));
+  w.u8(
+    (isKeyframe ? 1 : 0) |
+      (state.gameOver ? 2 : 0) |
+      (state.mode.kind === 'deathmatch' ? 4 : state.mode.kind === 'test' ? 8 : 0),
+  );
 
   // Mode header
   if (state.mode.kind === 'survival') {
@@ -253,10 +257,14 @@ export function encodeSnapshot(state: ViewState, baseline: Map<number, ZombieBas
     w.u16(state.mode.toSpawn);
     w.u16(state.mode.waveTotal);
     w.u16(state.mode.totalKills);
-  } else {
+  } else if (state.mode.kind === 'deathmatch') {
     w.u16(Math.round(Math.max(0, state.mode.timeLeft) * 10));
     w.u16(state.mode.killLimit);
     w.i16(state.mode.winner);
+  } else {
+    w.u16(Math.min(65535, state.mode.totalSpawned));
+    w.u16(Math.min(65535, state.mode.totalKills));
+    w.u8((state.mode.invincible ? 1 : 0) | (state.mode.infiniteAmmo ? 2 : 0));
   }
 
   // Players (always full — max 4)
@@ -409,9 +417,21 @@ export function decodeSnapshot(data: Uint8Array): DecodedSnapshot {
   const keyframe = (flags & 1) !== 0;
   const gameOver = (flags & 2) !== 0;
   const isDm = (flags & 4) !== 0;
+  const isTest = (flags & 8) !== 0;
 
   let mode: ModeState;
-  if (!isDm) {
+  if (isTest) {
+    const totalSpawned = r.u16();
+    const totalKills = r.u16();
+    const tflags = r.u8();
+    mode = {
+      kind: 'test',
+      totalSpawned,
+      totalKills,
+      invincible: (tflags & 1) !== 0,
+      infiniteAmmo: (tflags & 2) !== 0,
+    };
+  } else if (!isDm) {
     const wave = r.u16();
     const phase = r.u8() === 1 ? 'active' : 'rest';
     const restTimer = r.u16() / 10;

@@ -14,5 +14,6 @@ export function getMap(id: string): MapDef {
 }
 
 export function mapsForMode(mode: GameMode): MapDef[] {
+  if (mode === 'test') return [...MAPS];
   return MAPS.filter((m) => m.modes.includes(mode));
 }

@@ -45,7 +45,7 @@ export const ZOMBIES: Record<ZombieKind, ZombieDef> = {
   },
   devil: {
     kind: 'devil', hp: 160, speed: 2.5, radius: 0.34, scale: 1.08, damage: 14, attackInterval: 0.8, propDamage: 26, mass: 1.5, score: 60,
-    ranged: { kind: 'fireball', range: 9, interval: 1.6, damage: 18, speed: 9.5, keepDistance: 5 },
+    ranged: { kind: 'fireball', range: 9, interval: 1.6, damage: 18, speed: 7.5, keepDistance: 5 },
     bodyColor: 0xa3201c, headColor: 0xd8483a, legColor: 0x3a1010,
   },
   boss: {

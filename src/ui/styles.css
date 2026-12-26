@@ -143,6 +143,10 @@ body,
   width: min(740px, 95vw);
 }
 
+.panel.xwide {
+  width: min(880px, 96vw);
+}
+
 .title-row {
   display: flex;
   align-items: flex-start;
@@ -211,7 +215,8 @@ body,
 button,
 select,
 input[type='text'],
-input[type='password'] {
+input[type='password'],
+input[type='number'] {
   font-family: inherit;
   font-size: 15px;
   color: var(--text);
@@ -258,6 +263,17 @@ button.secondary {
   background: rgba(56, 189, 248, 0.16);
   border-color: rgba(56, 189, 248, 0.5);
   color: #e0f2fe;
+}
+
+button.test-accent {
+  background: rgba(250, 204, 21, 0.14);
+  border-color: rgba(250, 204, 21, 0.48);
+  color: #fef08a;
+}
+
+button.test-accent:hover:not(:disabled) {
+  background: rgba(250, 204, 21, 0.24);
+  border-color: rgba(250, 204, 21, 0.75);
 }
 
 button.small {
@@ -424,6 +440,25 @@ input[type='range'] {
 
 .hud-wave-title.boss {
   color: #f87171;
+}
+
+.hud-wave-title.test {
+  color: #fde047;
+}
+
+.hud-test-btn {
+  pointer-events: auto;
+  padding: 2px 9px;
+  font-size: 11px;
+  font-weight: 800;
+  border-radius: 999px;
+  background: rgba(250, 204, 21, 0.18);
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  color: #fef08a;
+}
+
+.hud-test-btn:hover {
+  background: rgba(250, 204, 21, 0.32);
 }
 
 .hud-wave-sub {
@@ -713,4 +748,120 @@ input[type='range'] {
   font-size: 12px;
   line-height: 1.5;
   color: #86efac;
+}
+
+/* Test Mode UI */
+.test-top-grid {
+  display: grid;
+  gap: 10px;
+}
+
+.test-top-grid.cols-4 {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.test-top-grid.cols-3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+@media (max-width: 720px) {
+  .test-top-grid.cols-4,
+  .test-top-grid.cols-3 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.test-weapons-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 7px 10px;
+}
+
+@media (max-width: 600px) {
+  .test-weapons-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.test-weapon-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.test-weapon-row.disabled {
+  opacity: 0.55;
+}
+
+.test-check-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 14px;
+  flex: 1;
+}
+
+.test-check-label input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent-2);
+  cursor: pointer;
+}
+
+.test-lvl-select {
+  padding: 4px 8px;
+  font-size: 13px;
+  font-weight: 700;
+  min-width: 74px;
+}
+
+.test-count-input {
+  width: 82px;
+  padding: 6px 10px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.test-tab.active,
+.test-chip.active {
+  background: rgba(250, 204, 21, 0.22);
+  border-color: var(--accent-2);
+  color: #fef08a;
+}
+
+.test-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.test-ratio-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 8px;
+}
+
+.test-ratio-item {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 13px;
+}
+
+.test-ratio-item input[type='number'] {
+  width: 100%;
+  padding: 5px 8px;
+  font-size: 13px;
+  font-weight: 700;
 }

@@ -8,13 +8,14 @@ export class HudView {
   private topTitle: HTMLSpanElement;
   private topSub: HTMLSpanElement;
   private ffBadge: HTMLSpanElement;
+  private testPanelBtn: HTMLButtonElement;
   private comboEl: HTMLDivElement;
   private bannerEl: HTMLDivElement;
   private splitDividersEl: HTMLDivElement;
   private corners: HTMLDivElement[] = [];
   private bannerTimer = 0;
 
-  constructor(root: HTMLElement) {
+  constructor(root: HTMLElement, onOpenTestPanel?: () => void) {
     this.root = root;
     this.root.innerHTML = '';
 
@@ -34,7 +35,11 @@ export class HudView {
     this.ffBadge = document.createElement('span');
     this.ffBadge.className = 'badge red';
     this.ffBadge.style.display = 'none';
-    bar.append(this.topTitle, this.topSub, this.ffBadge);
+    this.testPanelBtn = document.createElement('button');
+    this.testPanelBtn.className = 'hud-test-btn';
+    this.testPanelBtn.style.display = 'none';
+    this.testPanelBtn.addEventListener('click', () => onOpenTestPanel?.());
+    bar.append(this.topTitle, this.topSub, this.ffBadge, this.testPanelBtn);
 
     this.comboEl = document.createElement('div');
     this.comboEl.className = 'hud-combo';
@@ -107,9 +112,11 @@ export class HudView {
       } else {
         this.topSub.textContent = t('hud.remaining', { n: m.toSpawn + state.zombies.length });
       }
+      this.ffBadge.className = 'badge red';
       this.ffBadge.style.display = state.settings.friendlyFire ? 'inline-block' : 'none';
       this.ffBadge.textContent = t('hud.friendlyFireOn');
-    } else {
+      this.testPanelBtn.style.display = 'none';
+    } else if (state.mode.kind === 'deathmatch') {
       const m = state.mode;
       const mins = Math.floor(m.timeLeft / 60);
       const secs = Math.floor(m.timeLeft % 60);
@@ -117,6 +124,17 @@ export class HudView {
       this.topTitle.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
       this.topSub.textContent = t('hud.dmGoal', { n: m.killLimit });
       this.ffBadge.style.display = 'none';
+      this.testPanelBtn.style.display = 'none';
+    } else {
+      const m = state.mode;
+      this.topTitle.className = 'hud-wave-title test';
+      this.topTitle.textContent = t('mode.test');
+      this.topSub.textContent = t('hud.testStats', { alive: state.zombies.length, kills: m.totalKills });
+      this.ffBadge.className = 'badge gold';
+      this.ffBadge.style.display = m.invincible ? 'inline-block' : 'none';
+      this.ffBadge.textContent = t('hud.invincible');
+      this.testPanelBtn.style.display = 'inline-block';
+      this.testPanelBtn.textContent = t('test.openPanel');
     }
 
     // Max active combo
@@ -146,7 +164,7 @@ export class HudView {
         continue;
       }
       el.style.display = 'block';
-      this.renderPlayerCorner(el, p, state.mode.kind === 'deathmatch');
+      this.renderPlayerCorner(el, p, state.mode.kind === 'deathmatch' || state.mode.kind === 'test');
     }
   }
 

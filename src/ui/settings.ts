@@ -1,5 +1,5 @@
 import { t } from '../i18n';
-import type { Lang, QualityLevel, TouchControlsMode, UserPrefs } from '../storage';
+import type { Lang, QualityLevel, TouchControlsMode, UiTheme, UserPrefs } from '../storage';
 
 export interface SettingsActions {
   prefs: UserPrefs;
@@ -23,6 +23,13 @@ export function renderSettings(root: HTMLElement, actions: SettingsActions): voi
               <option value="zh" ${p.lang === 'zh' ? 'selected' : ''}>中文</option>
               <option value="en" ${p.lang === 'en' ? 'selected' : ''}>English</option>
             </select>
+          </div>
+          <div class="row-between">
+            <label>${t('settings.theme')}</label>
+            <div class="seg-group" role="group" aria-label="${t('settings.theme')}">
+              <button type="button" class="small seg-btn${p.theme === 'arcade' ? ' active' : ''}" data-theme-opt="arcade" aria-pressed="${p.theme === 'arcade'}">${t('settings.theme.arcade')}</button>
+              <button type="button" class="small seg-btn${p.theme === 'comic' ? ' active' : ''}" data-theme-opt="comic" aria-pressed="${p.theme === 'comic'}">${t('settings.theme.comic')}</button>
+            </div>
           </div>
           <div class="row-between">
             <label>${t('settings.quality')}</label>
@@ -95,6 +102,17 @@ export function renderSettings(root: HTMLElement, actions: SettingsActions): voi
 
   root.querySelector<HTMLSelectElement>('[data-ctl="lang"]')?.addEventListener('change', (e) => {
     actions.onChange({ lang: (e.target as HTMLSelectElement).value as Lang });
+  });
+  root.querySelectorAll<HTMLButtonElement>('[data-theme-opt]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const theme = btn.dataset.themeOpt as UiTheme;
+      root.querySelectorAll<HTMLButtonElement>('[data-theme-opt]').forEach((b) => {
+        const active = b.dataset.themeOpt === theme;
+        b.classList.toggle('active', active);
+        b.setAttribute('aria-pressed', String(active));
+      });
+      actions.onChange({ theme });
+    });
   });
   root.querySelector<HTMLSelectElement>('[data-ctl="quality"]')?.addEventListener('change', (e) => {
     actions.onChange({ quality: (e.target as HTMLSelectElement).value as QualityLevel });

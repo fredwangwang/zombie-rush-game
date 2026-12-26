@@ -87,7 +87,10 @@ export function renderCharacterEditor(root: HTMLElement, props: CharacterEditorP
           <canvas class="char-preview-canvas" width="240" height="260"></canvas>
           <div class="muted" style="text-align:center;font-size:12px">${t('char.dragHint')}</div>
           <div class="row" style="justify-content:center;margin-top:8px;width:100%">
-            <button type="button" class="small secondary" style="flex:1" data-btn="random">${t('char.randomAll')}</button>
+            <button type="button" class="small secondary icon-btn" style="flex:1" data-btn="random">
+              <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" aria-hidden="true"><rect x="2" y="2" width="12" height="12"/><rect x="5" y="5" width="1.8" height="1.8" fill="currentColor" stroke="none"/><rect x="9.2" y="5" width="1.8" height="1.8" fill="currentColor" stroke="none"/><rect x="7.1" y="7.1" width="1.8" height="1.8" fill="currentColor" stroke="none"/><rect x="5" y="9.2" width="1.8" height="1.8" fill="currentColor" stroke="none"/><rect x="9.2" y="9.2" width="1.8" height="1.8" fill="currentColor" stroke="none"/></svg>
+              <span>${t('char.randomAll')}</span>
+            </button>
           </div>
           <div class="char-section-label" style="margin-top:10px">${t('char.presets')}</div>
           <div class="char-preset-grid">${presetHtml}</div>

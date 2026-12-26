@@ -35,6 +35,7 @@ import {
   type ViewState,
 } from './sim/types';
 import {
+  applyTheme,
   loadPrefs,
   recordLeaderboardRun,
   saveMapRecord,
@@ -108,7 +109,16 @@ function boot(): void {
   const debugRoot = document.getElementById('debug-overlay') as HTMLElement;
 
   let prefs: UserPrefs = loadPrefs();
+  applyTheme(prefs.theme);
   setLang(prefs.lang);
+
+  const toggleLocalTheme = (): void => {
+    const next = prefs.theme === 'arcade' ? 'comic' : 'arcade';
+    prefs = { ...prefs, theme: next };
+    applyTheme(next);
+    savePrefs(prefs);
+    renderCurrentScreen();
+  };
 
   const sfx = new SoundEngine();
   sfx.setVolume(prefs.volume);
@@ -684,6 +694,7 @@ function boot(): void {
 
     if (screen === 'menu') {
       renderMainMenu(uiRoot, {
+        theme: prefs.theme,
         onSinglePlayer: () => {
           settings = { ...settings, mode: 'survival', mapId: mapsForMode('survival').some((m) => m.id === settings.mapId) ? settings.mapId : 'warehouse' };
           localEntries = [newLocalEntry(0, 'kbm', 0)];
@@ -725,6 +736,7 @@ function boot(): void {
           screen = 'help';
           renderCurrentScreen();
         },
+        onToggleTheme: toggleLocalTheme,
         onToggleLang: () => {
           const next = getLang() === 'zh' ? 'en' : 'zh';
           prefs = { ...prefs, lang: next };
@@ -879,10 +891,12 @@ function boot(): void {
     } else if (screen === 'paused') {
       const isTest = getActiveTestSession() !== null;
       renderPause(uiRoot, {
+        theme: prefs.theme,
         autoFocus: autoFocusPause,
         canRestart: session?.kind === 'local' || session?.kind === 'host',
         isTestMode: isTest,
         onOpenTestPanel: openTestPanel,
+        onToggleTheme: toggleLocalTheme,
         onResume: resumeGame,
         onRestart: () => {
           if (session?.kind === 'host') startHostGame();
@@ -933,6 +947,7 @@ function boot(): void {
         onChange: (patch) => {
           prefs = { ...prefs, ...patch };
           savePrefs(prefs);
+          if (patch.theme) applyTheme(patch.theme);
           if (patch.lang) setLang(patch.lang);
           if (patch.quality) renderer.setQuality(patch.quality);
           if (patch.volume !== undefined) sfx.setVolume(patch.volume);

@@ -176,18 +176,14 @@ function createCornerView(idx: number): CornerView {
   root.style.display = 'none';
 
   const header = document.createElement('div');
-  header.className = 'row-between';
+  header.className = 'hud-corner-head';
   const nameEl = document.createElement('strong');
   nameEl.className = 'hud-player-name';
   const rightWrap = document.createElement('div');
-  rightWrap.className = 'row';
-  rightWrap.style.gap = '6px';
-  rightWrap.style.flexWrap = 'nowrap';
-  rightWrap.style.flexShrink = '0';
+  rightWrap.className = 'hud-corner-meta';
   const comboBadge = createComboBadge('combo-chip');
   const statEl = document.createElement('span');
-  statEl.style.fontWeight = '700';
-  statEl.style.whiteSpace = 'nowrap';
+  statEl.className = 'hud-stat';
   rightWrap.append(comboBadge.root, statEl);
   header.append(nameEl, rightWrap);
 
@@ -217,19 +213,19 @@ function createCornerView(idx: number): CornerView {
   chargeTrackEl.appendChild(chargeFillEl);
 
   const statusEl = document.createElement('div');
-  statusEl.style.fontWeight = '700';
+  statusEl.className = 'hud-status';
   statusEl.style.display = 'none';
 
   const weaponRow = document.createElement('div');
-  weaponRow.className = 'row-between';
+  weaponRow.className = 'hud-weapon-row';
   const weaponWrap = document.createElement('span');
+  weaponWrap.className = 'hud-weapon-label';
   const weaponNameEl = document.createElement('span');
   const weaponLvlEl = document.createElement('span');
-  weaponLvlEl.style.color = '#facc15';
+  weaponLvlEl.className = 'hud-weapon-lvl';
   weaponWrap.append(weaponNameEl, weaponLvlEl);
   const ammoEl = document.createElement('strong');
-  ammoEl.style.fontFamily = 'monospace';
-  ammoEl.style.fontSize = '14px';
+  ammoEl.className = 'hud-ammo';
   weaponRow.append(weaponWrap, ammoEl);
 
   const strip = document.createElement('div');

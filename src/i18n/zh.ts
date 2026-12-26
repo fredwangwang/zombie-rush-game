@@ -184,6 +184,9 @@ export const zh = {
 
   'settings.title': '设置',
   'settings.lang': '语言 / Language',
+  'settings.theme': '界面主题（仅本地）',
+  'settings.theme.arcade': '硬边街机（暗）',
+  'settings.theme.comic': '明亮漫画（亮）',
   'settings.quality': '画质',
   'settings.quality.low': '低 (无阴影)',
   'settings.quality.medium': '中',
@@ -234,7 +237,7 @@ export const zh = {
   'char.done': '完成',
   'char.dragHint': '拖动角色可旋转预览',
   'char.savedHint': '外观会自动保存，联机时队友也能看到',
-  'char.randomAll': '🎲 一键随机全部',
+  'char.randomAll': '一键随机全部',
   'char.presets': '预设造型',
   'char.preset.p1': '1P 突击',
   'char.preset.p2': '2P 先锋',

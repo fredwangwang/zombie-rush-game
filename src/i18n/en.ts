@@ -186,6 +186,9 @@ export const en: Record<TranslationKey, string> = {
 
   'settings.title': 'Settings',
   'settings.lang': 'Language / 语言',
+  'settings.theme': 'UI Theme (Local)',
+  'settings.theme.arcade': 'Arcade Dark',
+  'settings.theme.comic': 'Bright Comic',
   'settings.quality': 'Graphics Quality',
   'settings.quality.low': 'Low (No Shadows)',
   'settings.quality.medium': 'Medium',
@@ -236,7 +239,7 @@ export const en: Record<TranslationKey, string> = {
   'char.done': 'Done',
   'char.dragHint': 'Drag to rotate preview',
   'char.savedHint': 'Saved automatically and synced in multiplayer',
-  'char.randomAll': '🎲 Randomize All',
+  'char.randomAll': 'Randomize All',
   'char.presets': 'Presets',
   'char.preset.p1': 'P1 Trooper',
   'char.preset.p2': 'P2 Rebel',

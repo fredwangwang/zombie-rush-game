@@ -62,6 +62,19 @@ describe('player name preferences', () => {
   });
 });
 
+describe('ui theme preference', () => {
+  it('defaults to arcade, round-trips comic, and falls back on invalid values', () => {
+    installStorage();
+    expect(defaultPrefs().theme).toBe('arcade');
+
+    savePrefs({ ...defaultPrefs(), theme: 'comic' });
+    expect(loadPrefs().theme).toBe('comic');
+
+    storageStub.setItem('zombie-rush:prefs:v1', JSON.stringify({ theme: 'neon-slop' }));
+    expect(loadPrefs().theme).toBe('arcade');
+  });
+});
+
 function run(overrides: Partial<LeaderboardRun> = {}): LeaderboardRun {
   return {
     id: 'run-1',

@@ -8,9 +8,17 @@ import { cleanPlayerName, sanitizePlayerName } from './net/names';
 export type QualityLevel = 'low' | 'medium' | 'high';
 export type Lang = 'zh' | 'en';
 export type TouchControlsMode = 'auto' | 'on' | 'off';
+export type UiTheme = 'arcade' | 'comic';
+
+export function applyTheme(theme: UiTheme): void {
+  if (typeof document !== 'undefined') {
+    document.documentElement.dataset.theme = theme;
+  }
+}
 
 export interface UserPrefs {
   lang: Lang;
+  theme: UiTheme;
   quality: QualityLevel;
   volume: number;
   aimAssist: boolean;
@@ -87,6 +95,7 @@ function defaultAppearances(): PlayerAppearance[] {
 export function defaultPrefs(): UserPrefs {
   return {
     lang: detectLang(),
+    theme: 'arcade',
     quality: 'high',
     volume: 0.65,
     aimAssist: true,
@@ -118,6 +127,7 @@ export function loadPrefs(): UserPrefs {
       ...def,
       ...parsed,
       lang: parsed.lang === 'zh' || parsed.lang === 'en' ? parsed.lang : def.lang,
+      theme: parsed.theme === 'arcade' || parsed.theme === 'comic' ? parsed.theme : def.theme,
       quality: parsed.quality === 'low' || parsed.quality === 'medium' || parsed.quality === 'high' ? parsed.quality : def.quality,
       volume: typeof parsed.volume === 'number' ? Math.max(0, Math.min(1, parsed.volume)) : def.volume,
       aimAssist: typeof parsed.aimAssist === 'boolean' ? parsed.aimAssist : def.aimAssist,

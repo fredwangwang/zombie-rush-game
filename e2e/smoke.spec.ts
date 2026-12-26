@@ -362,4 +362,62 @@ test.describe('Local leaderboard', () => {
 
     expect(errors).toEqual([]);
   });
+
+  test('switches between arcade and bright comic themes independently per peer', async ({ browser }) => {
+    // Share a single browser context so BroadcastChannel connects host and client tabs.
+    const ctx = await browser.newContext();
+    const hostPage = await ctx.newPage();
+    const clientPage = await ctx.newPage();
+    const errors: string[] = [];
+    const watch = (p: typeof hostPage) => {
+      p.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+      p.on('console', (m) => {
+        if (m.type() === 'error') errors.push(`console.error: ${m.text()}`);
+      });
+    };
+    watch(hostPage);
+    watch(clientPage);
+
+    await hostPage.goto('/?transport=broadcast');
+    await expect(hostPage.locator('html')).toHaveAttribute('data-theme', 'arcade');
+
+    await clientPage.goto('/?transport=broadcast');
+    await clientPage.click('[data-btn="theme"]');
+    await expect(clientPage.locator('html')).toHaveAttribute('data-theme', 'comic');
+    await expect(hostPage.locator('html')).toHaveAttribute('data-theme', 'arcade');
+    await clientPage.screenshot({ path: path.join(SHOTS_DIR, '08-comic-main-menu.png') });
+
+    await hostPage.click('[data-btn="host"]');
+    await expect.poll(() => hostPage.evaluate(() => window.__debug?.getScreen())).toBe('lobby-host');
+    const code = (await hostPage.locator('[data-testid="room-code"]').textContent())?.trim() ?? '';
+    expect(code).toMatch(/^[A-Z0-9]{6}$/);
+
+    // Reset local theme storage? No — reload host in arcade via goto after checking isolation,
+    // and join client with its saved comic theme directly.
+    await clientPage.goto(`/?transport=broadcast#join=${code}`);
+    await expect.poll(() => clientPage.evaluate(() => window.__debug?.getScreen())).toBe('lobby-client');
+    await expect(clientPage.locator('html')).toHaveAttribute('data-theme', 'comic');
+    await expect(hostPage.locator('html')).toHaveAttribute('data-theme', 'arcade');
+    await clientPage.screenshot({ path: path.join(SHOTS_DIR, '09-comic-lobby.png') });
+
+    await hostPage.click('[data-btn="start"]');
+    await expect.poll(() => hostPage.evaluate(() => window.__debug?.getScreen())).toBe('playing');
+    await expect.poll(() => clientPage.evaluate(() => window.__debug?.getScreen())).toBe('playing');
+    await clientPage.waitForTimeout(300);
+    await clientPage.screenshot({ path: path.join(SHOTS_DIR, '10-comic-hud.png') });
+
+    // In-game theme toggle from pause menu affects only the local peer.
+    await clientPage.keyboard.press('Escape');
+    await expect(clientPage.locator('[data-btn="theme"]')).toBeVisible();
+    await clientPage.screenshot({ path: path.join(SHOTS_DIR, '11-comic-pause.png') });
+    await clientPage.click('[data-btn="theme"]');
+    await expect(clientPage.locator('html')).toHaveAttribute('data-theme', 'arcade');
+    await expect(hostPage.locator('html')).toHaveAttribute('data-theme', 'arcade');
+    await clientPage.click('[data-btn="theme"]');
+    await expect(clientPage.locator('html')).toHaveAttribute('data-theme', 'comic');
+    await expect(hostPage.locator('html')).toHaveAttribute('data-theme', 'arcade');
+
+    await ctx.close();
+    expect(errors).toEqual([]);
+  });
 });

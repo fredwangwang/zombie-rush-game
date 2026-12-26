@@ -127,9 +127,7 @@ export function renderLeaderboard(root: HTMLElement, actions: LeaderboardActions
     <div class="panel xwide lb-panel">
       <div class="lb-head">
         <div>
-          <div class="lb-kicker">${t('leaderboard.kicker')}</div>
           <h2>${t('leaderboard.title')}</h2>
-          <p class="lb-subtitle">${t('leaderboard.subtitle')}</p>
         </div>
         <button type="button" class="small" data-btn="back" data-back="true" data-autofocus="true">${t('menu.back')}</button>
       </div>
@@ -152,7 +150,7 @@ export function renderLeaderboard(root: HTMLElement, actions: LeaderboardActions
       </div>
       ${table}
       <div class="lb-footer">
-        <span class="lb-note"><span class="lb-note-dot" aria-hidden="true"></span>${t('leaderboard.localNote', { n: LEADERBOARD_LIMIT_PER_MODE })}</span>
+        <span class="lb-note">${t('leaderboard.localNote', { n: LEADERBOARD_LIMIT_PER_MODE })}</span>
         ${
           entries.length > 0
             ? `<button type="button" class="small lb-clear" data-btn="clear">${t('leaderboard.clear')}</button>`

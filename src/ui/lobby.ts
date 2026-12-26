@@ -229,18 +229,22 @@ export function renderLobby(root: HTMLElement, props: LobbyViewProps): void {
           localIndex !== undefined && props.onCustomizeLocal
             ? `<button class="small secondary" data-customize="${localIndex}">${t('char.customize')}</button>`
             : '';
+        const removeBtn =
+          localIndex !== undefined && props.localEntries.length > 1
+            ? `<button class="small" data-remove="${localIndex}" aria-label="${escapeHtml(t('lobby.remove'))}">×</button>`
+            : '';
         const nameHtml =
           localIndex !== undefined && props.onRenameLocal
             ? `<input class="lobby-name-input" type="text" data-name="${localIndex}" maxlength="${MAX_PLAYER_NAME_LENGTH}" value="${escapeHtml(p.name)}" placeholder="${escapeHtml(t('lobby.namePlaceholder'))}" aria-label="${escapeHtml(t('lobby.nameLabel'))}" autocomplete="off" spellcheck="false" />`
             : `<strong>${escapeHtml(p.name)}</strong>`;
         return `
           <div class="player-row">
-            <div class="row">
+            <div class="player-row-main">
               <span class="player-dot" style="background:${col}"></span>
               ${nameHtml}
               ${hostBadge}
             </div>
-            <div class="row">${customBtn}${pingBadge}</div>
+            <div class="player-row-actions">${pingBadge}${customBtn}${removeBtn}</div>
           </div>
         `;
       })
@@ -261,12 +265,12 @@ export function renderLobby(root: HTMLElement, props: LobbyViewProps): void {
           : `<strong>${escapeHtml(entry.name)}</strong>`;
         return `
           <div class="player-row">
-            <div class="row">
+            <div class="player-row-main">
               <span class="player-dot" style="background:${col}"></span>
               ${nameHtml}
               <span class="badge cyan">${deviceLabel(entry.device)}</span>
             </div>
-            <div class="lobby-char-actions">${customBtn}${removeBtn}</div>
+            <div class="player-row-actions lobby-char-actions">${customBtn}${removeBtn}</div>
           </div>
         `;
       })
@@ -277,32 +281,14 @@ export function renderLobby(root: HTMLElement, props: LobbyViewProps): void {
   const localDevHtml =
     variant !== 'single'
       ? `
-      <div class="muted" style="margin-top:6px">${t('lobby.pressToJoin')}</div>
-      <div class="row" style="margin-top:8px">
-        <button class="small" data-add="kbm" ${totalCount >= 4 ? 'disabled' : ''}>${t('lobby.addKbMouse')}</button>
-        <button class="small" data-add="kbLeft" ${totalCount >= 4 ? 'disabled' : ''}>${t('lobby.addKbLeft')}</button>
-        <button class="small" data-add="kbRight" ${totalCount >= 4 ? 'disabled' : ''}>${t('lobby.addKbRight')}</button>
+      <div class="lobby-dev-tools">
+        <div class="muted" style="margin-top:8px">${t('lobby.pressToJoin')}</div>
+        <div class="row" style="margin-top:8px">
+          <button class="small" data-add="kbm" ${totalCount >= 4 ? 'disabled' : ''}>${t('lobby.addKbMouse')}</button>
+          <button class="small" data-add="kbLeft" ${totalCount >= 4 ? 'disabled' : ''}>${t('lobby.addKbLeft')}</button>
+          <button class="small" data-add="kbRight" ${totalCount >= 4 ? 'disabled' : ''}>${t('lobby.addKbRight')}</button>
+        </div>
       </div>
-      ${
-        props.onlinePlayers && props.localEntries.length > 0
-          ? `<div class="row" style="margin-top:8px">
-              ${props.localEntries
-                .map(
-                  (e, i) =>
-                    `<span class="badge cyan" style="display:inline-flex;align-items:center;gap:5px"><span class="player-dot" style="width:9px;height:9px;background:${appearanceHexColor(e.appearance, i)}"></span>${escapeHtml(e.name)}: ${deviceLabel(e.device)} ${
-                      props.onCustomizeLocal
-                        ? `<button class="small" style="padding:1px 6px" data-customize="${e.localIndex}">${t('char.customize')}</button>`
-                        : ''
-                    }${
-                      props.localEntries.length > 1
-                        ? `<button class="small" style="padding:1px 6px" data-remove="${e.localIndex}">×</button>`
-                        : ''
-                    }</span>`,
-                )
-                .join('')}
-            </div>`
-          : ''
-      }
     `
       : '';
 

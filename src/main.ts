@@ -889,6 +889,8 @@ function boot(): void {
   });
 
   const resolveWorld = (pid: number, cx: number, cy: number) => renderer.screenToWorldForPlayer(pid, cx, cy);
+  const hasLineOfSight = (fromX: number, fromY: number, toX: number, toY: number): boolean =>
+    session?.hasBulletLineOfSight(fromX, fromY, toX, toY) ?? false;
 
   const loop = new FixedLoop(
     () => {
@@ -897,7 +899,10 @@ function boot(): void {
 
       const curPlayers = lastView?.players ?? [];
       const curZombies = lastView?.zombies ?? [];
-      const inputs = screen === 'playing' ? inputManager.sampleAll(curPlayers, resolveWorld, curZombies) : new Map();
+      const inputs =
+        screen === 'playing'
+          ? inputManager.sampleAll(curPlayers, resolveWorld, curZombies, hasLineOfSight)
+          : new Map();
       const events = session.stepTick(inputs);
       if (events.length > 0) {
         sfx.consume(events);

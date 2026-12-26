@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { normalizeTiles, type MapDef } from '../src/config/maps/types';
+import { Grid } from '../src/sim/grid';
 import {
   AIM_FIRE_THRESHOLD,
   STICK_DEADZONE,
@@ -166,6 +168,17 @@ describe('mergeTouchInput', () => {
 describe('mobile auto-aim & fire', () => {
   const zombie = (id: number, x: number, y: number, hp = 10) => ({ id, x, y, hp });
 
+  function gridFromRows(rows: string[]): Grid {
+    const map: MapDef = {
+      id: 'autoaim-los-test',
+      size: [rows[0].length, rows.length],
+      modes: ['survival'],
+      tiles: normalizeTiles(rows, rows[0].length, rows.length),
+      theme: { floor: 0, floorAlt: 0, grime: 0, wall: 0, wallTop: 0, crate: 0, ambient: 0, sun: 0, fog: 0 },
+    };
+    return new Grid(map);
+  }
+
   it('tracks the nearest living zombie and ignores dead ones', () => {
     const zombies = [
       zombie(9, 0.5, 0, 0), // nearest by distance, but dead
@@ -226,5 +239,65 @@ describe('mobile auto-aim & fire', () => {
     expect(applyAutoAimToInput(base, player, [])).toBe(base);
     expect(applyAutoAimToInput(base, player, [zombie(1, 1, 1, 0)])).toBe(base);
     expect(applyAutoAimToInput(base, { ...player, alive: false }, [zombie(1, 1, 1)])).toBe(base);
+  });
+
+  it('skips a closer zombie hidden behind a solid wall and targets the nearest visible one', () => {
+    const grid = gridFromRows([
+      '###########',
+      '#....#....#',
+      '#....#....#',
+      '#....#....#',
+      '#....#....#',
+      '###########',
+    ]);
+    const player = { x: 4.5, y: 2.5, alive: true };
+    const hidden = zombie(1, 6.5, 2.5); // straight-line distance 2, wall at x=5..6
+    const visible = zombie(2, 1.5, 2.5); // straight-line distance 3, same room
+    const hasLineOfSight = (x0: number, y0: number, x1: number, y1: number) => grid.los(x0, y0, x1, y1);
+
+    expect(hasLineOfSight(player.x, player.y, hidden.x, hidden.y)).toBe(false);
+    expect(hasLineOfSight(player.x, player.y, visible.x, visible.y)).toBe(true);
+    expect(findNearestZombie(player, [hidden, visible], hasLineOfSight)?.id).toBe(visible.id);
+
+    const aimed = applyAutoAimToInput({ ...emptyInput(), fire: false }, player, [hidden, visible], hasLineOfSight);
+    expect(aimed.aimX).toBeCloseTo(-1, 5);
+    expect(aimed.aimY).toBeCloseTo(0, 5);
+    expect(aimed.fire).toBe(true);
+  });
+
+  it('does not auto-fire when every zombie is wall-blocked, leaving manual input untouched', () => {
+    const grid = gridFromRows([
+      '###########',
+      '#....#....#',
+      '#....#....#',
+      '#....#....#',
+      '#....#....#',
+      '###########',
+    ]);
+    const player = { x: 4.5, y: 2.5, alive: true };
+    const hidden = [zombie(1, 6.5, 2.5)];
+    const hasLineOfSight = (x0: number, y0: number, x1: number, y1: number) => grid.los(x0, y0, x1, y1);
+    const manual = { ...emptyInput(), aimX: 0, aimY: -1, fire: true };
+
+    expect(findNearestZombie(player, hidden, hasLineOfSight)).toBeNull();
+    expect(applyAutoAimToInput(manual, player, hidden, hasLineOfSight)).toBe(manual);
+  });
+
+  it('keeps targets behind crates eligible because bullets fly over crates', () => {
+    const grid = gridFromRows([
+      '###########',
+      '#....c....#',
+      '#.........#',
+      '#.........#',
+      '#.........#',
+      '###########',
+    ]);
+    const player = { x: 4.5, y: 1.5, alive: true };
+    const behindCrate = zombie(3, 6.5, 1.5);
+    const hasLineOfSight = (x0: number, y0: number, x1: number, y1: number) => grid.los(x0, y0, x1, y1);
+
+    expect(grid.blocksBullets(5, 1)).toBe(false);
+    expect(hasLineOfSight(player.x, player.y, behindCrate.x, behindCrate.y)).toBe(true);
+    expect(findNearestZombie(player, [behindCrate], hasLineOfSight)?.id).toBe(behindCrate.id);
   });
 });

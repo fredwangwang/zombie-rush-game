@@ -206,11 +206,11 @@ export const zh = {
   'controls.splitL': '左键盘：WASD 移动 · Shift 锁定朝向 · Space 开火 · E 放置 · Q/R 换枪',
   'controls.splitR': '右键盘：方向键移动 · 右Ctrl 锁定朝向 · Enter/小键盘0 开火 · 小键盘1 放置 · 小键盘2/3 换枪',
   'controls.gamepad': '手柄：左摇杆移动 · 右摇杆瞄准 · RT 开火 · LT/A 放置 · LB/RB 换枪 · Start 暂停',
-  'controls.touch': '触控：左摇杆移动 · 右摇杆瞄准并开火 · AUTO 一键切换自动瞄准最近僵尸并开火 · 右侧按钮放置/切枪',
+  'controls.touch': '触控：左摇杆移动 · 右摇杆瞄准并开火 · AUTO 一键切换自动瞄准最近的可见僵尸并开火 · 右侧按钮放置/切枪',
   'touch.place': '放置',
   'touch.pause': '暂停',
   'touch.autoAim': '自动',
-  'touch.autoAimLabel': '自动瞄准并开火（默认跟踪最近的僵尸）',
+  'touch.autoAimLabel': '自动瞄准并开火（自动选择未被墙挡住的最近僵尸）',
 
   'char.customize': '装扮',
   'char.title': '角色装扮 ({name})',

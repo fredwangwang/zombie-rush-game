@@ -8,6 +8,7 @@ import {
   applyAutoAimToInput,
   mergeTouchInput,
   type AutoAimZombieLike,
+  type LineOfSightCheck,
   type VirtualGamepad,
 } from './virtualGamepad';
 
@@ -79,6 +80,7 @@ export class InputManager {
     players: readonly Player[],
     resolveWorld: (playerId: number, clientX: number, clientY: number) => { x: number; y: number } | null,
     zombies: readonly AutoAimZombieLike[] = [],
+    hasLineOfSight?: LineOfSightCheck,
   ): Map<number, PlayerInput> {
     const out = new Map<number, PlayerInput>();
     let pauseTriggered = false;
@@ -95,7 +97,7 @@ export class InputManager {
         if (touchSample && !touchApplied) {
           inp = mergeTouchInput(inp, touchSample);
           if (touchSample.autoAim && p) {
-            inp = applyAutoAimToInput(inp, p, zombies);
+            inp = applyAutoAimToInput(inp, p, zombies, hasLineOfSight);
           }
           touchApplied = true;
         }

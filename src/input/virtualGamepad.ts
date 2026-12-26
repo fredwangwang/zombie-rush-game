@@ -40,6 +40,7 @@ export interface TouchInputSample {
 
 export type AutoAimPlayerLike = Pick<Player, 'x' | 'y' | 'alive'>;
 export type AutoAimZombieLike = Pick<Zombie, 'id' | 'x' | 'y' | 'hp'>;
+export type LineOfSightCheck = (x0: number, y0: number, x1: number, y1: number) => boolean;
 
 export interface TouchEnvLike {
   matchMedia?: (query: string) => { matches: boolean };
@@ -129,10 +130,14 @@ export function mergeTouchInput(base: PlayerInput, touch: TouchInputSample): Pla
   };
 }
 
-/** Pick the closest living zombie in a straight line; ties are resolved by lower id. */
+/**
+ * Pick the closest living zombie that is not blocked by walls; ties are resolved by lower id.
+ * Pass the grid's wall-only line-of-sight check so zombies behind solid walls are skipped.
+ */
 export function findNearestZombie(
   player: Pick<AutoAimPlayerLike, 'x' | 'y'>,
   zombies: readonly AutoAimZombieLike[],
+  hasLineOfSight?: LineOfSightCheck,
 ): AutoAimZombieLike | null {
   let nearest: AutoAimZombieLike | null = null;
   let nearestDistSq = Infinity;
@@ -141,10 +146,11 @@ export function findNearestZombie(
     const dx = z.x - player.x;
     const dy = z.y - player.y;
     const distSq = dx * dx + dy * dy;
-    if (distSq < nearestDistSq || (distSq === nearestDistSq && nearest !== null && z.id < nearest.id)) {
-      nearest = z;
-      nearestDistSq = distSq;
-    }
+    // A farther (or equal-distance higher-id) candidate cannot win, so skip its wall raycast.
+    if (distSq > nearestDistSq || (distSq === nearestDistSq && nearest !== null && z.id >= nearest.id)) continue;
+    if (hasLineOfSight && !hasLineOfSight(player.x, player.y, z.x, z.y)) continue;
+    nearest = z;
+    nearestDistSq = distSq;
   }
   return nearest;
 }
@@ -157,9 +163,10 @@ export function applyAutoAimToInput(
   input: PlayerInput,
   player: AutoAimPlayerLike,
   zombies: readonly AutoAimZombieLike[],
+  hasLineOfSight?: LineOfSightCheck,
 ): PlayerInput {
   if (!player.alive) return input;
-  const target = findNearestZombie(player, zombies);
+  const target = findNearestZombie(player, zombies, hasLineOfSight);
   if (!target) return input;
 
   const dx = target.x - player.x;

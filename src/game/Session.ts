@@ -7,5 +7,7 @@ export interface GameSession {
   getViewState(dt: number): ViewState | null;
   getAlpha(rawAlpha: number): number;
   getPingMs(): number;
+  /** True when a straight shot line between the two world points is not blocked by a solid wall. */
+  hasBulletLineOfSight(fromX: number, fromY: number, toX: number, toY: number): boolean;
   dispose(): void;
 }

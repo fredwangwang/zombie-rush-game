@@ -299,6 +299,10 @@ export class ClientSession implements GameSession {
     return this.pingMs;
   }
 
+  hasBulletLineOfSight(fromX: number, fromY: number, toX: number, toY: number): boolean {
+    return this.grid?.los(fromX, fromY, toX, toY) ?? false;
+  }
+
   dispose(): void {
     for (const u of this.unsubs) u();
     this.unsubs = [];

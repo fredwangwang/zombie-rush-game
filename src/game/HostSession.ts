@@ -391,6 +391,10 @@ export class HostSession implements GameSession {
     return 0;
   }
 
+  hasBulletLineOfSight(fromX: number, fromY: number, toX: number, toY: number): boolean {
+    return this.world?.grid.los(fromX, fromY, toX, toY) ?? false;
+  }
+
   dispose(): void {
     for (const u of this.unsubs) u();
     this.unsubs = [];

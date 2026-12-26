@@ -40,6 +40,10 @@ export class LocalSession implements GameSession {
     return 0;
   }
 
+  hasBulletLineOfSight(fromX: number, fromY: number, toX: number, toY: number): boolean {
+    return this.world.grid.los(fromX, fromY, toX, toY);
+  }
+
   dispose(): void {
     // nothing to close
   }

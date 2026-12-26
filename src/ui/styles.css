@@ -488,6 +488,84 @@ input[type='range'] {
   right: 14px;
 }
 
+/* Split-screen divider lines & per-pane HUD corner alignment */
+.split-dividers {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  display: none;
+}
+
+#hud.split-2 .split-dividers,
+#hud.split-3 .split-dividers,
+#hud.split-4 .split-dividers {
+  display: block;
+}
+
+.split-v,
+.split-h {
+  position: absolute;
+  background: rgba(10, 12, 18, 0.92);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+
+.split-v {
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 3px;
+  transform: translateX(-50%);
+}
+
+.split-h {
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 3px;
+  transform: translateY(-50%);
+  display: none;
+}
+
+#hud.split-3 .split-v {
+  bottom: 50%;
+}
+
+#hud.split-3 .split-h,
+#hud.split-4 .split-h {
+  display: block;
+}
+
+#hud.split-3 .hud-corner.c0,
+#hud.split-4 .hud-corner.c0 {
+  top: 14px;
+  bottom: auto;
+  left: 14px;
+  right: auto;
+}
+
+#hud.split-3 .hud-corner.c1,
+#hud.split-4 .hud-corner.c1 {
+  top: 14px;
+  bottom: auto;
+  right: 14px;
+  left: auto;
+}
+
+#hud.split-3 .hud-corner.c2,
+#hud.split-4 .hud-corner.c2 {
+  top: auto;
+  bottom: 14px;
+  left: 14px;
+  right: auto;
+}
+
+#hud.split-4 .hud-corner.c3 {
+  top: auto;
+  bottom: 14px;
+  right: 14px;
+  left: auto;
+}
+
 .hp-track {
   height: 8px;
   background: rgba(255, 255, 255, 0.12);

@@ -148,7 +148,7 @@ export const en: Record<TranslationKey, string> = {
   'toast.connectError': 'Connection failed: {msg}',
   'toast.peerJoined': 'Remote peer connected',
 
-  'controls.kbm': 'KB+Mouse: WASD Move · Mouse Aim · LMB Fire · RMB/E Place · Wheel/Q/1-0 Weapon',
+  'controls.kbm': 'KB+Mouse: WASD Move · Mouse Aim · LMB Fire · RMB/E Place · Wheel/Q/1-0 Weapon · Esc Menu',
   'controls.splitL': 'Split Left: WASD Move · Shift Lock Aim · Space Fire · E Place · Q/R Weapon',
   'controls.splitR': 'Split Right: Arrows Move · RCtrl Lock Aim · Enter/Num0 Fire · Num1 Place · Num2/3 Weapon',
   'controls.gamepad': 'Gamepad: LS Move · RS Aim · RT Fire · LT/A Place · LB/RB Weapon · Start Pause',

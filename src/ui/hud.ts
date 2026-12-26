@@ -10,12 +10,18 @@ export class HudView {
   private ffBadge: HTMLSpanElement;
   private comboEl: HTMLDivElement;
   private bannerEl: HTMLDivElement;
+  private splitDividersEl: HTMLDivElement;
   private corners: HTMLDivElement[] = [];
   private bannerTimer = 0;
 
   constructor(root: HTMLElement) {
     this.root = root;
     this.root.innerHTML = '';
+
+    this.splitDividersEl = document.createElement('div');
+    this.splitDividersEl.className = 'split-dividers';
+    this.splitDividersEl.innerHTML = '<div class="split-v"></div><div class="split-h"></div>';
+    this.root.appendChild(this.splitDividersEl);
 
     const top = document.createElement('div');
     top.className = 'hud-top';
@@ -79,7 +85,12 @@ export class HudView {
     }
   }
 
-  update(state: ViewState, dt: number): void {
+  update(state: ViewState, dt: number, localIds: readonly number[] = []): void {
+    const splitCount = Math.max(1, Math.min(4, localIds.length));
+    this.root.classList.toggle('split-2', splitCount === 2);
+    this.root.classList.toggle('split-3', splitCount === 3);
+    this.root.classList.toggle('split-4', splitCount === 4);
+
     if (this.bannerTimer > 0) {
       this.bannerTimer -= dt;
       if (this.bannerTimer <= 0) this.bannerEl.classList.remove('show');
@@ -113,10 +124,23 @@ export class HudView {
     for (const p of state.players) if (p.combo > bestCombo) bestCombo = p.combo;
     this.comboEl.textContent = bestCombo >= 2 ? t('hud.combo', { n: bestCombo }) : '';
 
-    // Per-player corners
+    // Per-player corners: in split-screen, align each local player's HUD card to their viewport corner
+    const orderedPlayers: (Player | undefined)[] = [];
+    if (splitCount > 1) {
+      for (const id of localIds) {
+        const found = state.players.find((p) => p.id === id);
+        if (found) orderedPlayers.push(found);
+      }
+      for (const p of state.players) {
+        if (!orderedPlayers.includes(p)) orderedPlayers.push(p);
+      }
+    } else {
+      for (const p of state.players) orderedPlayers.push(p);
+    }
+
     for (let i = 0; i < 4; i++) {
       const el = this.corners[i];
-      const p = state.players[i];
+      const p = orderedPlayers[i];
       if (!p) {
         el.style.display = 'none';
         continue;

@@ -90,7 +90,7 @@ export class MenuNavigator {
       }
     } else if (e.key === 'Escape') {
       e.preventDefault();
-      this.triggerBack();
+      if (!e.repeat) this.triggerBack();
     }
   };
 

@@ -146,7 +146,7 @@ export const zh = {
   'toast.connectError': '连接失败：{msg}',
   'toast.peerJoined': '新玩家已连接',
 
-  'controls.kbm': '键鼠：WASD 移动 · 鼠标瞄准 · 左键开火 · 右键/E 放置 · 滚轮/Q/1-0 换枪',
+  'controls.kbm': '键鼠：WASD 移动 · 鼠标瞄准 · 左键开火 · 右键/E 放置 · 滚轮/Q/1-0 换枪 · Esc 菜单',
   'controls.splitL': '左键盘：WASD 移动 · Shift 锁定朝向 · Space 开火 · E 放置 · Q/R 换枪',
   'controls.splitR': '右键盘：方向键移动 · 右Ctrl 锁定朝向 · Enter/小键盘0 开火 · 小键盘1 放置 · 小键盘2/3 换枪',
   'controls.gamepad': '手柄：左摇杆移动 · 右摇杆瞄准 · RT 开火 · LT/A 放置 · LB/RB 换枪 · Start 暂停',

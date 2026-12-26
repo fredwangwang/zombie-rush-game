@@ -58,6 +58,14 @@ test.describe('Zombie Rush browser smoke tests', () => {
     expect(canvasRect?.height).toBeGreaterThan(400);
 
     await page.screenshot({ path: path.join(SHOTS_DIR, '02-singleplayer.png') });
+
+    // Escape toggles pause menu open and closed without immediate bounce-close
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => page.evaluate(() => window.__debug?.getScreen())).toBe('paused');
+    await expect(page.locator('[data-btn="resume"]')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => page.evaluate(() => window.__debug?.getScreen())).toBe('playing');
+
     expect(errors).toEqual([]);
   });
 

@@ -15,11 +15,11 @@ export class KeyboardMouseState {
   private pendingNext = false;
   private pendingPrev = false;
   private pendingSlot = -1;
-  private onPause?: () => void;
+  private onPause?: () => boolean | void;
   private onAnyKey?: (code: string) => void;
   private canvas: HTMLCanvasElement;
 
-  constructor(canvas: HTMLCanvasElement, hooks?: { onPause?: () => void; onAnyKey?: (code: string) => void }) {
+  constructor(canvas: HTMLCanvasElement, hooks?: { onPause?: () => boolean | void; onAnyKey?: (code: string) => void }) {
     this.canvas = canvas;
     this.onPause = hooks?.onPause;
     this.onAnyKey = hooks?.onAnyKey;
@@ -40,9 +40,14 @@ export class KeyboardMouseState {
 
     const first = !this.keys.has(e.code);
     this.keys.add(e.code);
-    if (first) {
+    if (first && !e.repeat) {
       this.onAnyKey?.(e.code);
-      if (e.code === 'Escape') this.onPause?.();
+      if (e.code === 'Escape') {
+        if (this.onPause?.()) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+        }
+      }
       if (e.code === 'KeyE') this.pendingPlace = true;
       if (e.code === 'KeyQ') this.pendingNext = true;
       if (e.code.startsWith('Digit')) {

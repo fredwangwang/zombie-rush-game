@@ -1,12 +1,12 @@
 import type { Player, PlayerInput, SimEvent } from '../sim/types';
 import { emptyInput } from '../sim/types';
 import { GamepadPoller } from './gamepad';
-import { KeyboardMouseState, type WorldCursorResolver } from './keyboardMouse';
+import { KeyboardMouseState } from './keyboardMouse';
 import { KeyboardSplitState } from './keyboardSplit';
 import { gamepadIndexOf, isGamepadDevice, type DeviceId } from './types';
 
 export interface InputManagerHooks {
-  onPause?: () => void;
+  onPause?: () => boolean | void;
   onGamepadConnect?: (index: number) => void;
   onGamepadDisconnect?: (index: number) => void;
   onLobbyJoin?: (device: DeviceId) => void;
@@ -66,7 +66,10 @@ export class InputManager {
   }
 
   /** Sample every locally-bound player into a `Map<playerId, PlayerInput>` for one sim tick. */
-  sampleAll(players: readonly Player[], resolveWorld: WorldCursorResolver): Map<number, PlayerInput> {
+  sampleAll(
+    players: readonly Player[],
+    resolveWorld: (playerId: number, clientX: number, clientY: number) => { x: number; y: number } | null,
+  ): Map<number, PlayerInput> {
     const out = new Map<number, PlayerInput>();
     let pauseTriggered = false;
 
@@ -76,7 +79,7 @@ export class InputManager {
       const py = p?.y ?? 0;
 
       if (dev === 'kbm') {
-        out.set(pid, this.kbm.sample(px, py, resolveWorld));
+        out.set(pid, this.kbm.sample(px, py, (cx, cy) => resolveWorld(pid, cx, cy)));
       } else if (dev === 'kbLeft') {
         out.set(pid, this.split.sample('left', this.kbm.keys));
       } else if (dev === 'kbRight') {

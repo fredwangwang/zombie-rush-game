@@ -1,11 +1,15 @@
 import * as THREE from 'three';
 import type { Player } from '../sim/types';
 
+export interface ShakeTarget {
+  addShake(amount: number): void;
+}
+
 /**
  * Oblique top-down camera (~55° pitch).
- * Automatically pans & zooms out to frame all local players on the same screen.
+ * Automatically pans & zooms out to frame all tracked players.
  */
-export class GameCamera {
+export class GameCamera implements ShakeTarget {
   readonly cam: THREE.PerspectiveCamera;
   readonly target = new THREE.Vector3(20, 0, 15);
   dist = 18;
@@ -57,10 +61,16 @@ export class GameCamera {
   }
 
   update(players: readonly Player[], localIds: readonly number[], alpha: number, dt: number): void {
-    // Prefer alive local players; fallback to any local player; fallback to any alive player
+    // When tracking a single player (solo or split-screen pane), stay focused on them even while dead
+    // so their death animation and respawn stay cleanly centered.
     const tracked: Player[] = [];
     const localSet = new Set(localIds);
-    for (const p of players) if (localSet.has(p.id) && p.alive) tracked.push(p);
+    if (localIds.length === 1) {
+      for (const p of players) if (p.id === localIds[0]) tracked.push(p);
+    } else {
+      for (const p of players) if (localSet.has(p.id) && p.alive) tracked.push(p);
+      if (tracked.length === 0) for (const p of players) if (localSet.has(p.id)) tracked.push(p);
+    }
     if (tracked.length === 0) for (const p of players) if (p.alive) tracked.push(p);
     if (tracked.length === 0) for (const p of players) tracked.push(p);
 
@@ -121,8 +131,12 @@ export class GameCamera {
     this.cam.lookAt(this.target.x + sx * 0.3, 0, this.target.z + sz * 0.3);
   }
 
-  /** Raycast mouse position onto the gameplay aim plane (y = 0.7). */
-  screenToWorld(clientX: number, clientY: number, rect: DOMRect): { x: number; y: number } | null {
+  /** Raycast mouse position onto the gameplay aim plane (y = 0.7) within a viewport rect. */
+  screenToWorld(
+    clientX: number,
+    clientY: number,
+    rect: { left: number; top: number; width: number; height: number },
+  ): { x: number; y: number } | null {
     if (rect.width <= 0 || rect.height <= 0) return null;
     this.ndc.set(
       ((clientX - rect.left) / rect.width) * 2 - 1,

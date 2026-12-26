@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { WEAPONS } from '../config/weapons';
 import type { SimEvent, WeaponId } from '../sim/types';
 import type { QualityLevel } from '../storage';
-import type { GameCamera } from './camera';
+import type { ShakeTarget } from './camera';
 
 interface Tracer {
   mesh: THREE.Mesh;
@@ -263,7 +263,7 @@ export class EffectsManager {
     mesh.scale.set(size * (0.8 + Math.random() * 0.4), 1, size * (0.8 + Math.random() * 0.4));
   }
 
-  consume(events: readonly SimEvent[], camera: GameCamera): void {
+  consume(events: readonly SimEvent[], camera: ShakeTarget): void {
     const mult = this.quality === 'low' ? 0.35 : this.quality === 'medium' ? 0.7 : 1;
 
     for (const e of events) {
@@ -394,6 +394,25 @@ export class EffectsManager {
         case 'phurt':
           camera.addShake(0.2);
           break;
+
+        case 'pdown':
+          camera.addShake(0.28);
+          break;
+
+        case 'pdeath': {
+          camera.addShake(0.5);
+          this.spawnLight(e.x, e.y, 0xef4444, 4.0, 0.22);
+          this.spawnRing(e.x, e.y, 1.35, 0xef4444, 0.36);
+          this.spawnDecal(e.x, e.y, 1.35, 0x7f1d1d, 0.78);
+          const count = Math.max(6, Math.round(18 * mult));
+          for (let i = 0; i < count; i++) {
+            const a = Math.random() * Math.PI * 2;
+            const spd = 2.0 + Math.random() * 4.8;
+            const col = i % 3 === 0 ? 0xef4444 : i % 3 === 1 ? 0x991b1b : 0x450a0a;
+            this.spawnParticle(e.x, 0.72, e.y, Math.cos(a) * spd, 2.5 + Math.random() * 3.6, Math.sin(a) * spd, col, 1.15, 0.55);
+          }
+          break;
+        }
 
         case 'thorns': {
           this.spawnLight(e.x, e.y, 0xc084fc, 4.5, 0.14);

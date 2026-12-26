@@ -101,6 +101,7 @@ function boot(): void {
   let lastView: ViewState | null = null;
   let showDebug = false;
   let gameOverHandled = false;
+  let gameOverDelay = 0;
   let suppressMenuConfirmOnce = false;
 
   const showToast = (msg: string, durationMs = 3200): void => {
@@ -174,8 +175,15 @@ function boot(): void {
 
   const inputManager = new InputManager(canvas, {
     onPause: () => {
-      if (screen === 'playing') openPause(false);
-      else if (screen === 'paused') resumeGame();
+      if (screen === 'playing') {
+        openPause(false);
+        return true;
+      }
+      if (screen === 'paused') {
+        resumeGame();
+        return true;
+      }
+      return false;
     },
     onGamepadConnect: (idx) => showToast(t('toast.gpConnected', { n: idx + 1 })),
     onGamepadDisconnect: (idx) => showToast(t('toast.gpDisconnected', { n: idx + 1 })),
@@ -211,6 +219,7 @@ function boot(): void {
     session = null;
     lastView = null;
     gameOverHandled = false;
+    gameOverDelay = 0;
     hud.setVisible(false);
     renderer.clearDynamicEntities();
     if (!keepNet) cleanupNetwork();
@@ -269,6 +278,7 @@ function boot(): void {
     sfx.unlock();
     screen = 'playing';
     gameOverHandled = false;
+    gameOverDelay = 0;
     autoFocusPause = false;
     lastView = session?.getViewState(0) ?? null;
     uiRoot.innerHTML = '';
@@ -622,7 +632,7 @@ function boot(): void {
     }
   });
 
-  const resolveWorld = (cx: number, cy: number) => renderer.camera.screenToWorld(cx, cy, canvas.getBoundingClientRect());
+  const resolveWorld = (pid: number, cx: number, cy: number) => renderer.screenToWorldForPlayer(pid, cx, cy);
 
   const loop = new FixedLoop(
     () => {
@@ -662,11 +672,15 @@ function boot(): void {
         if (view) {
           lastView = view;
           renderer.render(view, session.getAlpha(alpha), session.localPlayerIds, dt);
-          hud.update(view, dt);
+          hud.update(view, dt, session.localPlayerIds);
           if (view.gameOver && !gameOverHandled && screen !== 'gameover') {
-            gameOverHandled = true;
-            screen = 'gameover';
-            renderCurrentScreen();
+            // Brief dramatic delay so the player's death collapse animation plays before showing Game Over
+            gameOverDelay += dt;
+            if (gameOverDelay >= 1.15) {
+              gameOverHandled = true;
+              screen = 'gameover';
+              renderCurrentScreen();
+            }
           }
         } else {
           renderer.renderMenuBackground(dt);

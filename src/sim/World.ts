@@ -11,7 +11,7 @@ import { SpatialHash } from './spatialHash';
 import { registerKill, updateCombo } from './systems/combo';
 import { processExplosions, updatePlaceables, type ExplosionSpec, explodeNow } from './systems/explosions';
 import { maybeDrop, updatePickups } from './systems/pickups';
-import { applyLeash, updatePlayers } from './systems/playerSystem';
+import { updatePlayers } from './systems/playerSystem';
 import { updateProjectiles } from './systems/projectiles';
 import { separateBodies, updateZombies } from './systems/zombieAI';
 import {
@@ -195,7 +195,6 @@ export class World implements ViewState {
     }
 
     updatePlayers(this, (id) => inputs.get(id) ?? EMPTY, DT);
-    applyLeash(this);
     this.updateFlow(false);
     updateZombies(this, DT);
     separateBodies(this);

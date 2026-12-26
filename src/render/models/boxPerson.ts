@@ -26,9 +26,12 @@ export const PLAYER_HEX = [
   '#ec4899',
 ] as const;
 
+export const PLAYER_DEATH_ANIM = 0.65;
+
 export interface PlayerRig {
   group: THREE.Group;
   bodyRoot: THREE.Group;
+  head: THREE.Mesh;
   armL: THREE.Group;
   armR: THREE.Group;
   legL: THREE.Group;
@@ -42,6 +45,11 @@ export interface PlayerRig {
   materials: THREE.MeshLambertMaterial[];
   baseColors: THREE.Color[];
   currentWeapon: WeaponId;
+  wasAlive: boolean;
+  deathAnim: number;
+  deathX: number;
+  deathY: number;
+  deathAngle: number;
 }
 
 interface PartBox {
@@ -333,6 +341,7 @@ export function createPlayerRig(slot: number): PlayerRig {
   return {
     group,
     bodyRoot,
+    head,
     armL,
     armR,
     legL,
@@ -346,12 +355,86 @@ export function createPlayerRig(slot: number): PlayerRig {
     materials,
     baseColors,
     currentWeapon: 'pistol',
+    wasAlive: true,
+    deathAnim: -1,
+    deathX: 0,
+    deathY: 0,
+    deathAngle: 0,
   };
 }
 
-export function updatePlayerRig(rig: PlayerRig, p: Player, alpha: number, time: number): void {
-  rig.group.visible = p.alive;
-  if (!p.alive) return;
+const DEAD_TINT = new THREE.Color(0x3a2024);
+
+export function updatePlayerRig(rig: PlayerRig, p: Player, alpha: number, time: number, dt = 1 / 60): void {
+  if (!p.alive) {
+    if (rig.wasAlive) {
+      rig.wasAlive = false;
+      rig.deathAnim = 0;
+      rig.deathX = p.x;
+      rig.deathY = p.y;
+      rig.deathAngle = p.angle;
+    }
+    if (rig.deathAnim < 0) {
+      rig.group.visible = false;
+      return;
+    }
+
+    rig.group.visible = true;
+    rig.deathAnim += dt;
+    const t = Math.min(1, rig.deathAnim / PLAYER_DEATH_ANIM);
+
+    // Phase 1 (0..0.22): backward jolt + small air pop; Phase 2 (0.22..1.0): collapse flat onto back with ground bounce
+    const recoilBack = t < 0.22 ? (t / 0.22) * 0.22 : 0.22 + (1 - Math.pow(1 - (t - 0.22) / 0.78, 2)) * 0.34;
+    const fallFrac = t < 0.16 ? 0 : Math.min(1, (t - 0.16) / 0.68);
+    const fallEase = fallFrac * fallFrac; // gravity acceleration
+    const bounce = t > 0.84 ? Math.sin(((t - 0.84) / 0.16) * Math.PI) * 0.08 : 0;
+    const airPop = t < 0.24 ? Math.sin((t / 0.24) * Math.PI) * 0.18 : 0;
+
+    const fx = Math.cos(rig.deathAngle);
+    const fy = Math.sin(rig.deathAngle);
+    rig.group.position.set(rig.deathX - fx * recoilBack, 0, rig.deathY - fy * recoilBack);
+
+    // Topple backward around local +Z (tilts +Y toward -X, laying player flat on their back)
+    const fallTilt = 0.22 * Math.min(1, t / 0.16) + fallEase * (Math.PI * 0.5 - 0.22) - bounce * 0.45;
+    rig.bodyRoot.rotation.set(0, -rig.deathAngle, fallTilt);
+    rig.bodyRoot.position.y = Math.max(0.16, airPop + bounce + 0.16 * fallEase);
+
+    // Head snaps back, limbs splay outward limply
+    rig.head.rotation.set(0, 0, 0.35 * Math.min(1, t * 2));
+    rig.armL.position.set(0.02, 0.8, -0.27);
+    rig.armL.rotation.set(-0.65 * fallEase, -0.5 * fallEase, 1.35 * Math.min(1, t * 2.5) - 0.55 * fallEase);
+    rig.armR.position.set(0.06, 0.78, 0.25);
+    rig.armR.rotation.set(0.55 * fallEase, 0.45 * fallEase, 0.9 * Math.min(1, t * 2.5) - 1.35 * fallEase);
+    rig.legL.rotation.set(-0.22 * fallEase, 0, -0.45 * fallEase);
+    rig.legR.rotation.set(0.26 * fallEase, 0, 0.32 * fallEase);
+
+    rig.kevlarGear.visible = false;
+    rig.thornsGear.visible = false;
+    rig.chargeGlow.visible = false;
+    const ringMat = rig.ring.material as THREE.MeshBasicMaterial;
+    ringMat.opacity = Math.max(0, 0.55 * (1 - t * 1.4));
+    rig.ring.scale.setScalar(1 + t * 0.45);
+
+    const flash = rig.deathAnim < 0.12;
+    const dim = Math.min(0.65, t * 0.75);
+    for (let i = 0; i < rig.materials.length; i++) {
+      if (flash) rig.materials[i].color.setHex(0xff5555);
+      else rig.materials[i].color.copy(rig.baseColors[i]).lerp(DEAD_TINT, dim);
+    }
+    return;
+  }
+
+  // Alive: reset death animation state cleanly on respawn
+  if (!rig.wasAlive) {
+    rig.wasAlive = true;
+    rig.deathAnim = -1;
+    rig.head.rotation.set(0, 0, 0);
+    rig.armR.rotation.set(0, 0, 0);
+    rig.legL.rotation.set(0, 0, 0);
+    rig.legR.rotation.set(0, 0, 0);
+    rig.ring.scale.setScalar(1);
+  }
+  rig.group.visible = true;
 
   const ix = p.prevX + (p.x - p.prevX) * alpha;
   const iy = p.prevY + (p.y - p.prevY) * alpha;

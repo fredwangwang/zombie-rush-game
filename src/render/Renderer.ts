@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { MapDef } from '../config/maps/types';
 import type { SimEvent, ViewState } from '../sim/types';
 import type { QualityLevel } from '../storage';
-import { GameCamera } from './camera';
+import { GameCamera, type ShakeTarget } from './camera';
 import { EffectsManager } from './effects';
 import { buildMapMesh, type MapMeshHandle } from './mapMesh';
 import {
@@ -23,12 +23,52 @@ import {
   updateProjectileMesh,
 } from './models/props';
 
+export interface ViewportRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * Compute CSS-coordinate (top-left origin) split-screen viewports for 1..4 local players.
+ * 1P: full screen; 2P: left/right; 3P: 2 top + 1 wide bottom; 4P: 2x2 quadrants.
+ */
+export function computeViewports(count: number, w: number, h: number): ViewportRect[] {
+  const n = Math.max(1, Math.min(4, count));
+  if (n === 1) return [{ x: 0, y: 0, w, h }];
+  const w2 = Math.floor(w / 2);
+  if (n === 2) {
+    return [
+      { x: 0, y: 0, w: w2, h },
+      { x: w2, y: 0, w: w - w2, h },
+    ];
+  }
+  const h2 = Math.floor(h / 2);
+  if (n === 3) {
+    return [
+      { x: 0, y: 0, w: w2, h: h2 },
+      { x: w2, y: 0, w: w - w2, h: h2 },
+      { x: 0, y: h2, w, h: h - h2 },
+    ];
+  }
+  return [
+    { x: 0, y: 0, w: w2, h: h2 },
+    { x: w2, y: 0, w: w - w2, h: h2 },
+    { x: 0, y: h2, w: w2, h: h - h2 },
+    { x: w2, y: h2, w: w - w2, h: h - h2 },
+  ];
+}
+
 export class GameRenderer {
   readonly canvas: HTMLCanvasElement;
   readonly gl: THREE.WebGLRenderer;
   readonly scene: THREE.Scene;
   readonly camera: GameCamera;
   readonly effects: EffectsManager;
+  private readonly splitCameras: GameCamera[];
+  private readonly shakeSink: ShakeTarget;
+  private activeLocalIds: number[] = [];
   private readonly zombies: ZombieBatchRenderer;
   private readonly hemi: THREE.HemisphereLight;
   private readonly sun: THREE.DirectionalLight;
@@ -39,7 +79,7 @@ export class GameRenderer {
   private pickupMeshes = new Map<number, THREE.Group>();
   private projectileMeshes = new Map<number, THREE.Group>();
   private hazardMeshes = new Map<number, THREE.Mesh>();
-  private labelEls = new Map<number, HTMLDivElement>();
+  private labelEls = new Map<string, HTMLDivElement>();
   private quality: QualityLevel = 'high';
   private time = 0;
   private projVec = new THREE.Vector3();
@@ -60,7 +100,20 @@ export class GameRenderer {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x16181d);
 
-    this.camera = new GameCamera(window.innerWidth / Math.max(1, window.innerHeight));
+    const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+    this.camera = new GameCamera(aspect);
+    this.splitCameras = [
+      this.camera,
+      new GameCamera(aspect),
+      new GameCamera(aspect),
+      new GameCamera(aspect),
+    ];
+    this.shakeSink = {
+      addShake: (amount: number) => {
+        const active = Math.max(1, Math.min(4, this.activeLocalIds.length));
+        for (let i = 0; i < active; i++) this.splitCameras[i].addShake(amount);
+      },
+    };
 
     this.hemi = new THREE.HemisphereLight(0xdde6ff, 0x3b352c, 0.85);
     this.scene.add(this.hemi);
@@ -143,7 +196,7 @@ export class GameRenderer {
     this.scene.fog = new THREE.Fog(map.theme.fog, 32, 72);
     this.hemi.color.setHex(map.theme.ambient);
     this.sun.color.setHex(map.theme.sun);
-    this.camera.setMapBounds(map.size[0], map.size[1]);
+    for (const cam of this.splitCameras) cam.setMapBounds(map.size[0], map.size[1]);
     this.precompile();
   }
 
@@ -163,23 +216,44 @@ export class GameRenderer {
   }
 
   consumeEvents(events: readonly SimEvent[]): void {
-    this.effects.consume(events, this.camera);
+    this.effects.consume(events, this.shakeSink);
+  }
+
+  /** Raycast mouse screen position onto the aim plane using the viewport & camera of `playerId`. */
+  screenToWorldForPlayer(playerId: number, clientX: number, clientY: number): { x: number; y: number } | null {
+    const rect = this.canvas.getBoundingClientRect();
+    const count = Math.max(1, Math.min(4, this.activeLocalIds.length));
+    const idx = Math.max(0, this.activeLocalIds.indexOf(playerId));
+    const vpIdx = idx < count ? idx : 0;
+    const vps = computeViewports(count, rect.width, rect.height);
+    const vp = vps[vpIdx];
+    return this.splitCameras[vpIdx].screenToWorld(clientX, clientY, {
+      left: rect.left + vp.x,
+      top: rect.top + vp.y,
+      width: vp.w,
+      height: vp.h,
+    });
   }
 
   renderMenuBackground(dt: number): void {
     this.time += dt;
+    this.activeLocalIds = [];
+    const w = window.innerWidth;
+    const h = Math.max(1, window.innerHeight);
+    this.gl.setScissorTest(false);
+    this.gl.setViewport(0, 0, w, h);
+    this.camera.resize(w / h);
     this.camera.updateOrbit(this.time);
-    this.syncSunToCamera();
+    this.syncSunToCamera(this.camera);
     this.gl.render(this.scene, this.camera.cam);
   }
 
   render(state: ViewState, alpha: number, localIds: readonly number[], dt: number): void {
     this.time += dt;
-    this.camera.update(state.players, localIds, alpha, dt);
-    this.syncSunToCamera();
     this.effects.update(dt);
+    this.activeLocalIds = localIds.slice(0, 4);
 
-    // Players
+    // Players (keep dead rigs visible while their death animation plays)
     const seenPlayers = new Set<number>();
     for (const p of state.players) {
       seenPlayers.add(p.id);
@@ -189,7 +263,7 @@ export class GameRenderer {
         this.scene.add(rig.group);
         this.playerRigs.set(p.id, rig);
       }
-      updatePlayerRig(rig, p, alpha, this.time);
+      updatePlayerRig(rig, p, alpha, this.time, dt);
     }
     for (const [id, rig] of this.playerRigs) {
       if (!seenPlayers.has(id)) {
@@ -281,59 +355,90 @@ export class GameRenderer {
       }
     }
 
-    this.gl.render(this.scene, this.camera.cam);
-    this.updateWorldLabels(state, alpha);
+    const w = window.innerWidth;
+    const h = Math.max(1, window.innerHeight);
+    const splitCount = Math.max(1, Math.min(4, this.activeLocalIds.length));
+    const vps = computeViewports(splitCount, w, h);
+
+    if (splitCount === 1) {
+      this.gl.setScissorTest(false);
+      this.gl.setViewport(0, 0, w, h);
+      this.camera.resize(w / h);
+      this.camera.update(state.players, this.activeLocalIds, alpha, dt);
+      this.syncSunToCamera(this.camera);
+      this.gl.render(this.scene, this.camera.cam);
+    } else {
+      this.gl.setScissorTest(true);
+      for (let i = 0; i < splitCount; i++) {
+        const vp = vps[i];
+        const cam = this.splitCameras[i];
+        cam.resize(vp.w / Math.max(1, vp.h));
+        cam.update(state.players, [this.activeLocalIds[i]], alpha, dt);
+        this.syncSunToCamera(cam);
+        const glY = h - vp.y - vp.h;
+        this.gl.setViewport(vp.x, glY, vp.w, vp.h);
+        this.gl.setScissor(vp.x, glY, vp.w, vp.h);
+        this.gl.render(this.scene, cam.cam);
+      }
+      this.gl.setScissorTest(false);
+    }
+
+    this.updateWorldLabels(state, alpha, vps);
   }
 
-  private syncSunToCamera(): void {
-    const t = this.camera.target;
+  private syncSunToCamera(cam: GameCamera): void {
+    const t = cam.target;
     this.sun.target.position.set(t.x, 0, t.z);
     this.sun.position.set(t.x + 14, 28, t.z + 10);
   }
 
-  private updateWorldLabels(state: ViewState, alpha: number): void {
+  private updateWorldLabels(state: ViewState, alpha: number, vps: readonly ViewportRect[]): void {
     if (!this.worldLabels) return;
     const showNames = state.players.length > 1;
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    const active = new Set<number>();
+    const active = new Set<string>();
 
-    for (const p of state.players) {
-      if (!p.alive || (!showNames && !p.downed)) continue;
-      active.add(p.id);
-      let el = this.labelEls.get(p.id);
-      if (!el) {
-        el = document.createElement('div');
-        el.className = 'world-tag';
-        this.worldLabels.appendChild(el);
-        this.labelEls.set(p.id, el);
-      }
-      const ix = p.prevX + (p.x - p.prevX) * alpha;
-      const iy = p.prevY + (p.y - p.prevY) * alpha;
-      this.projVec.set(ix, p.downed ? 0.9 : 1.55, iy).project(this.camera.cam);
-      if (this.projVec.z > 1) {
-        el.style.display = 'none';
-        continue;
-      }
-      const sx = (this.projVec.x * 0.5 + 0.5) * w;
-      const sy = (-this.projVec.y * 0.5 + 0.5) * h;
-      el.style.display = 'block';
-      el.style.transform = `translate(${sx.toFixed(0)}px, ${sy.toFixed(0)}px) translate(-50%, -100%)`;
-      el.style.borderColor = PLAYER_HEX[p.slot % PLAYER_HEX.length];
-      if (p.downed) {
-        el.classList.add('downed');
-        const pct = Math.round(p.reviveProgress * 100);
-        el.textContent = pct > 0 ? `+ ${pct}%` : `SOS ${Math.ceil(p.downTimer)}s`;
-      } else {
-        el.classList.remove('downed');
-        el.textContent = p.name;
+    for (let vpIdx = 0; vpIdx < vps.length; vpIdx++) {
+      const vp = vps[vpIdx];
+      const cam = this.splitCameras[vpIdx].cam;
+      for (const p of state.players) {
+        if (!p.alive || (!showNames && !p.downed)) continue;
+        this.projVec.set(
+          p.prevX + (p.x - p.prevX) * alpha,
+          p.downed ? 0.9 : 1.55,
+          p.prevY + (p.y - p.prevY) * alpha,
+        ).project(cam);
+        if (this.projVec.z > 1 || this.projVec.x < -0.98 || this.projVec.x > 0.98 || this.projVec.y < -0.98 || this.projVec.y > 0.98) {
+          continue;
+        }
+        const key = `${vpIdx}:${p.id}`;
+        active.add(key);
+        let el = this.labelEls.get(key);
+        if (!el) {
+          el = document.createElement('div');
+          el.className = 'world-tag';
+          this.worldLabels.appendChild(el);
+          this.labelEls.set(key, el);
+        }
+        const sx = vp.x + (this.projVec.x * 0.5 + 0.5) * vp.w;
+        const sy = vp.y + (-this.projVec.y * 0.5 + 0.5) * vp.h;
+        el.style.display = 'block';
+        el.style.transform = `translate(${sx.toFixed(0)}px, ${sy.toFixed(0)}px) translate(-50%, -100%)`;
+        el.style.borderColor = PLAYER_HEX[p.slot % PLAYER_HEX.length];
+        if (p.downed) {
+          el.classList.add('downed');
+          const pct = Math.round(p.reviveProgress * 100);
+          el.textContent = pct > 0 ? `+ ${pct}%` : `SOS ${Math.ceil(p.downTimer)}s`;
+        } else {
+          el.classList.remove('downed');
+          el.textContent = p.name;
+        }
       }
     }
 
-    for (const [id, el] of this.labelEls) {
-      if (!active.has(id)) {
+    for (const [key, el] of this.labelEls) {
+      if (!active.has(key)) {
         el.remove();
-        this.labelEls.delete(id);
+        this.labelEls.delete(key);
       }
     }
   }

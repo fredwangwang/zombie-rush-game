@@ -181,6 +181,13 @@ export class SoundEngine {
     this.noise(0.1, 'lowpass', 500, 1, 0.2);
   }
 
+  playPlayerDeath(): void {
+    if (!this.ready() || !this.throttle('pdeath', 160)) return;
+    this.tone('sawtooth', 220, 42, 0.48, 0.34);
+    this.tone('triangle', 120, 32, 0.52, 0.32, 0.05);
+    this.noise(0.32, 'lowpass', 620, 0.8, 0.28, 120);
+  }
+
   playPickup(kind: PickupKind): void {
     if (!this.ready() || !this.throttle('pickup', 60)) return;
     if (kind === 'health') {
@@ -284,9 +291,11 @@ export class SoundEngine {
           this.playSpit();
           break;
         case 'phurt':
-        case 'pdeath':
         case 'pdown':
           this.playPlayerHurt();
+          break;
+        case 'pdeath':
+          this.playPlayerDeath();
           break;
         case 'thorns':
           this.playThorns();

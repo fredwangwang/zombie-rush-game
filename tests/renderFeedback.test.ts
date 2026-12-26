@@ -6,7 +6,13 @@ import { decodeSnapshot, encodeSnapshot } from '../src/net/codec';
 import { SnapshotInterpolator } from '../src/net/interpolation';
 import { GameCamera } from '../src/render/camera';
 import { EffectsManager } from '../src/render/effects';
-import { ZombieBatchRenderer } from '../src/render/models/boxPerson';
+import { computeViewports } from '../src/render/Renderer';
+import {
+  PLAYER_DEATH_ANIM,
+  ZombieBatchRenderer,
+  createPlayerRig,
+  updatePlayerRig,
+} from '../src/render/models/boxPerson';
 import { World } from '../src/sim/World';
 import { ZOMBIE_ATTACK_ANIM } from '../src/sim/systems/zombieAI';
 import { DEFAULT_SETTINGS, emptyInput } from '../src/sim/types';
@@ -148,6 +154,78 @@ describe('zombie feedback, attack animations, and first-shot stability', () => {
     // Low quality turns off flash lights cleanly
     effects.setQuality('low');
     expect(lights.every((l) => !l.visible && l.intensity === 0)).toBe(true);
+    effects.dispose();
+  });
+
+  it('computes non-overlapping split-screen viewports for 1 to 4 local players', () => {
+    const v1 = computeViewports(1, 1280, 720);
+    expect(v1).toEqual([{ x: 0, y: 0, w: 1280, h: 720 }]);
+
+    const v2 = computeViewports(2, 1280, 720);
+    expect(v2).toEqual([
+      { x: 0, y: 0, w: 640, h: 720 },
+      { x: 640, y: 0, w: 640, h: 720 },
+    ]);
+
+    const v3 = computeViewports(3, 1280, 720);
+    expect(v3).toEqual([
+      { x: 0, y: 0, w: 640, h: 360 },
+      { x: 640, y: 0, w: 640, h: 360 },
+      { x: 0, y: 360, w: 1280, h: 360 },
+    ]);
+
+    const v4 = computeViewports(4, 1280, 720);
+    expect(v4).toEqual([
+      { x: 0, y: 0, w: 640, h: 360 },
+      { x: 640, y: 0, w: 640, h: 360 },
+      { x: 0, y: 360, w: 640, h: 360 },
+      { x: 640, y: 360, w: 640, h: 360 },
+    ]);
+  });
+
+  it('plays player death collapse animation, spawns pdeath effects, and resets cleanly on respawn', () => {
+    const w = createWorld();
+    const p = w.players[0];
+    p.x = p.prevX = 14.5;
+    p.y = p.prevY = 14.5;
+    p.angle = 0;
+
+    const rig = createPlayerRig(0);
+    updatePlayerRig(rig, p, 1, 0, 1 / 60);
+    expect(rig.group.visible).toBe(true);
+    expect(rig.bodyRoot.rotation.z).toBe(0);
+
+    // Player dies: rig remains visible and collapses backward onto floor over PLAYER_DEATH_ANIM
+    p.alive = false;
+    updatePlayerRig(rig, p, 1, 0.05, 0.05);
+    expect(rig.group.visible).toBe(true);
+    expect(rig.deathAnim).toBeGreaterThan(0);
+
+    for (let i = 0; i < 45; i++) {
+      updatePlayerRig(rig, p, 1, 0.05 + i * 0.02, 0.02);
+    }
+    expect(rig.deathAnim).toBeGreaterThanOrEqual(PLAYER_DEATH_ANIM);
+    expect(rig.bodyRoot.rotation.z).toBeCloseTo(Math.PI * 0.5, 2);
+    expect((rig.ring.material as THREE.MeshBasicMaterial).opacity).toBe(0);
+
+    // Respawn resets pose upright cleanly
+    p.alive = true;
+    p.hp = p.maxHp;
+    updatePlayerRig(rig, p, 1, 2.0, 1 / 60);
+    expect(rig.deathAnim).toBe(-1);
+    expect(rig.bodyRoot.rotation.z).toBe(0);
+    expect(rig.head.rotation.z).toBe(0);
+
+    // pdeath event spawns particles, shock ring, decal, and camera shake
+    const effects = new EffectsManager();
+    let shook = 0;
+    effects.consume([{ t: 'pdeath', pid: 1, x: 14.5, y: 14.5, killer: -1 }], {
+      addShake: (a) => {
+        shook = Math.max(shook, a);
+      },
+    });
+    expect(shook).toBeGreaterThanOrEqual(0.4);
+    expect(effects.group.children.length).toBeGreaterThan(10);
     effects.dispose();
   });
 });

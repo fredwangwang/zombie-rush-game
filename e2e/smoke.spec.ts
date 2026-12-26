@@ -299,3 +299,67 @@ test.describe('Zombie Rush mobile portrait online lobby', () => {
     expect(errors).toEqual([]);
   });
 });
+
+test.describe('Local leaderboard', () => {
+  test('loads localStorage records, filters by mode, and clears after confirmation', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(msg.text());
+    });
+    page.on('pageerror', (err) => errors.push(String(err)));
+
+    await page.goto('/');
+    await page.evaluate(() => {
+      localStorage.setItem(
+        'zombie-rush:leaderboard:v1',
+        JSON.stringify([
+          {
+            id: 'seed-survival:0',
+            player: 'Rook<3 & Co',
+            mode: 'survival',
+            mapId: 'warehouse',
+            score: 9000,
+            kills: 120,
+            deaths: 1,
+            wave: 12,
+            bestCombo: 31,
+            createdAt: 1_790_000_000_000,
+          },
+          {
+            id: 'seed-deathmatch:0',
+            player: 'Blitz',
+            mode: 'deathmatch',
+            mapId: 'arena',
+            score: 3200,
+            kills: 40,
+            deaths: 18,
+            wave: 0,
+            bestCombo: 17,
+            createdAt: 1_790_000_100_000,
+          },
+        ]),
+      );
+    });
+    await page.reload();
+    await page.click('[data-btn="leaderboard"]');
+    await expect.poll(() => page.evaluate(() => window.__debug?.getScreen())).toBe('leaderboard');
+
+    await expect(page.locator('.lb-table tbody tr')).toHaveCount(1);
+    await expect(page.locator('.lb-player').first()).toHaveText('Rook<3 & Co');
+    await expect(page.locator('.lb-table img')).toHaveCount(0);
+
+    await page.click('.lb-tab[data-mode="deathmatch"]');
+    await expect(page.locator('.lb-tab.active')).toHaveAttribute('data-mode', 'deathmatch');
+    await expect(page.locator('.lb-player').first()).toHaveText('Blitz');
+    await expect(page.locator('.lb-primary').first()).toHaveText('40');
+
+    await page.click('[data-btn="clear"]');
+    await expect(page.locator('[data-btn="clear"]')).toHaveClass(/is-confirming/);
+    await expect(page.locator('.lb-table tbody tr')).toHaveCount(1);
+    await page.click('[data-btn="clear"]');
+    await expect(page.locator('.lb-empty')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('zombie-rush:leaderboard:v1'))).toBeNull();
+
+    expect(errors).toEqual([]);
+  });
+});

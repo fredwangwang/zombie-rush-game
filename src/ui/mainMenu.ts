@@ -5,6 +5,7 @@ export interface MainMenuActions {
   onLocalCoop: () => void;
   onHostRoom: () => void;
   onJoinRoom: () => void;
+  onLeaderboard: () => void;
   onTestMode: () => void;
   onSettings: () => void;
   onHelp: () => void;
@@ -30,6 +31,7 @@ export function renderMainMenu(root: HTMLElement, actions: MainMenuActions): voi
         <button data-btn="local">${t('menu.localCoop')}</button>
         <button class="secondary" data-btn="host">${t('menu.hostRoom')}</button>
         <button class="secondary" data-btn="join">${t('menu.joinRoom')}</button>
+        <button data-btn="leaderboard">${t('menu.leaderboard')}</button>
         <button class="test-accent" data-btn="test">${t('menu.testMode')}</button>
         <button data-btn="settings">${t('menu.settings')}</button>
       </div>
@@ -47,6 +49,7 @@ export function renderMainMenu(root: HTMLElement, actions: MainMenuActions): voi
   root.querySelector('[data-btn="local"]')?.addEventListener('click', actions.onLocalCoop);
   root.querySelector('[data-btn="host"]')?.addEventListener('click', actions.onHostRoom);
   root.querySelector('[data-btn="join"]')?.addEventListener('click', actions.onJoinRoom);
+  root.querySelector('[data-btn="leaderboard"]')?.addEventListener('click', actions.onLeaderboard);
   root.querySelector('[data-btn="test"]')?.addEventListener('click', actions.onTestMode);
   root.querySelector('[data-btn="settings"]')?.addEventListener('click', actions.onSettings);
   root.querySelector('[data-btn="help"]')?.addEventListener('click', actions.onHelp);

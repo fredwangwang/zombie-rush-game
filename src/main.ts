@@ -34,11 +34,19 @@ import {
   type TestModeConfig,
   type ViewState,
 } from './sim/types';
-import { loadPrefs, saveMapRecord, savePrefs, type UserPrefs } from './storage';
+import {
+  loadPrefs,
+  recordLeaderboardRun,
+  saveMapRecord,
+  savePrefs,
+  type LeaderboardMode,
+  type UserPrefs,
+} from './storage';
 import { disposeCharacterEditorPreview, renderCharacterEditor } from './ui/characterEditor';
 import { renderGameOver } from './ui/gameOver';
 import { renderHelp } from './ui/help';
 import { HudView } from './ui/hud';
+import { renderLeaderboard } from './ui/leaderboard';
 import {
   renderJoinPrompt,
   renderLobby,
@@ -65,7 +73,8 @@ type Screen =
   | 'test-panel'
   | 'gameover'
   | 'settings'
-  | 'help';
+  | 'help'
+  | 'leaderboard';
 
 declare global {
   interface Window {
@@ -118,6 +127,7 @@ function boot(): void {
   let screen: Screen = 'menu';
   let settingsReturn: Screen = 'menu';
   let helpReturn: Screen = 'menu';
+  let leaderboardMode: LeaderboardMode = 'survival';
   let charEditorReturn: Screen = 'lobby-single';
   let charEditorLocalIdx = 0;
   let settings: GameSettings = { ...DEFAULT_SETTINGS, aimAssist: prefs.aimAssist };
@@ -149,6 +159,8 @@ function boot(): void {
   let showDebug = false;
   let gameOverHandled = false;
   let gameOverDelay = 0;
+  let gameOverNewRecord = false;
+  let finishedRunSeq = 0;
   let suppressMenuConfirmOnce = false;
 
   const showToast = (msg: string, durationMs = 3200): void => {
@@ -332,6 +344,7 @@ function boot(): void {
     lastView = null;
     gameOverHandled = false;
     gameOverDelay = 0;
+    gameOverNewRecord = false;
     hud.setVisible(false);
     updateTouchVisibility();
     renderer.clearDynamicEntities();
@@ -424,6 +437,39 @@ function boot(): void {
     enterPlaying();
   };
 
+  /** Persist the finished run once: legacy per-map best plus the per-player local leaderboard. */
+  const recordFinishedRun = (view: ViewState): void => {
+    if (view.mode.kind === 'test') return;
+    const mapId = settings.mapId;
+    let newRecord = false;
+    if (view.mode.kind === 'survival') {
+      const bestScore = Math.max(0, ...view.players.map((p) => p.score));
+      const bestCombo = Math.max(0, ...view.players.map((p) => p.bestCombo));
+      newRecord = saveMapRecord(mapId, {
+        wave: view.mode.wave,
+        score: bestScore,
+        kills: view.mode.totalKills,
+        bestCombo,
+      });
+    }
+    gameOverNewRecord = newRecord;
+    const now = Date.now();
+    recordLeaderboardRun({
+      id: `${now.toString(36)}-${(++finishedRunSeq).toString(36)}-${view.tick.toString(36)}`,
+      mode: view.mode.kind,
+      mapId,
+      wave: view.mode.kind === 'survival' ? view.mode.wave : 0,
+      at: now,
+      players: view.players.map((p) => ({
+        name: p.name,
+        score: p.score,
+        kills: p.kills,
+        deaths: p.deaths,
+        bestCombo: p.bestCombo,
+      })),
+    });
+  };
+
   const enterPlaying = (): void => {
     disposeCharacterEditorPreview();
     sfx.unlock();
@@ -431,6 +477,7 @@ function boot(): void {
     screen = 'playing';
     gameOverHandled = false;
     gameOverDelay = 0;
+    gameOverNewRecord = false;
     autoFocusPause = false;
     lastView = session?.getViewState(0) ?? null;
     uiRoot.innerHTML = '';
@@ -659,6 +706,10 @@ function boot(): void {
           screen = 'join-prompt';
           renderCurrentScreen();
         },
+        onLeaderboard: () => {
+          screen = 'leaderboard';
+          renderCurrentScreen();
+        },
         onTestMode: () => {
           renderer.loadMap(getMap(testMapId));
           screen = 'lobby-test';
@@ -851,17 +902,6 @@ function boot(): void {
         onQuit: () => openMenu(),
       });
     } else if (screen === 'gameover' && lastView) {
-      let newRec = false;
-      if (lastView.mode.kind === 'survival') {
-        const bestScore = Math.max(0, ...lastView.players.map((p) => p.score));
-        const bestCombo = Math.max(0, ...lastView.players.map((p) => p.bestCombo));
-        newRec = saveMapRecord(settings.mapId, {
-          wave: lastView.mode.wave,
-          score: bestScore,
-          kills: lastView.mode.totalKills,
-          bestCombo,
-        });
-      }
       const retryCp =
         lastView.mode.kind === 'survival'
           ? session instanceof LocalSession
@@ -872,7 +912,7 @@ function boot(): void {
           : null;
       renderGameOver(uiRoot, {
         state: lastView,
-        newRecord: newRec,
+        newRecord: gameOverNewRecord,
         canRestart: session?.kind === 'local' || session?.kind === 'host',
         retryWave: retryCp ? retryCp.wave : undefined,
         onRetryWave: retryCp
@@ -913,6 +953,16 @@ function boot(): void {
           screen = helpReturn;
           renderCurrentScreen();
         },
+      });
+    } else if (screen === 'leaderboard') {
+      renderLeaderboard(uiRoot, {
+        mode: leaderboardMode,
+        onModeChange: (mode) => {
+          leaderboardMode = mode;
+          renderCurrentScreen();
+          uiRoot.querySelector<HTMLElement>('.lb-tab.active')?.focus({ preventScroll: true });
+        },
+        onBack: () => openMenu(),
       });
     }
 
@@ -1012,6 +1062,7 @@ function boot(): void {
             gameOverDelay += dt;
             if (gameOverDelay >= 1.15) {
               gameOverHandled = true;
+              recordFinishedRun(view);
               sfx.stopLoops();
               screen = 'gameover';
               updateTouchVisibility();

@@ -476,6 +476,8 @@ export class HudView {
     if (p.charge > 0.01) {
       c.chargeTrackEl.style.display = 'block';
       c.chargeFillEl.style.width = `${(p.charge * 100).toFixed(0)}%`;
+      const fillClass = p.weapon === 'grenade' ? 'charge-fill grenade' : 'charge-fill';
+      if (c.chargeFillEl.className !== fillClass) c.chargeFillEl.className = fillClass;
     } else if (c.chargeTrackEl.style.display !== 'none') {
       c.chargeTrackEl.style.display = 'none';
     }

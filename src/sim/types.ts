@@ -105,7 +105,7 @@ export interface Player {
   unlocked: number; // bitmask by WEAPON_ORDER index
   levels: number[]; // weapon upgrade level 1..3
   cooldown: number;
-  charge: number; // railgun charge 0..1
+  charge: number; // railgun / grenade hold charge 0..1
   combo: number;
   comboTimer: number;
   bestCombo: number;

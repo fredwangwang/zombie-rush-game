@@ -9,9 +9,11 @@ import {
   damageFor,
   explosionRadiusFor,
   fireIntervalFor,
+  grenadeThrowSpeed,
   maxAmmoFor,
   pelletsFor,
   placeHpFor,
+  projSpeedFor,
   rangeFor,
 } from '../src/config/weapons';
 import { World } from '../src/sim/World';
@@ -88,6 +90,124 @@ describe('weapons and explosions', () => {
     expect(z1.hp).toBeLessThan(z1.maxHp);
     expect(z2.hp).toBeLessThan(z2.maxHp);
     expect(z3.hp).toBeLessThan(z3.maxHp);
+  });
+
+  it('charges grenade throws with hold time and caps distance at full power', () => {
+    const press: PlayerInput = { ...emptyInput(), aimX: 1, aimY: 0, fire: true };
+    const release: PlayerInput = { ...emptyInput(), aimX: 1, aimY: 0, fire: false };
+
+    // Quick tap: starts charging immediately, then throws as soon as fire is released.
+    const tap = createArenaWorld();
+    giveWeapon(tap, 'grenade', 5);
+    const tapP = tap.players[0];
+    tapP.x = tapP.prevX = 12.5;
+    tapP.y = tapP.prevY = 14.5;
+    tap.step(new Map([[1, press]]));
+    expect(tap.projectiles.length).toBe(0);
+    expect(tapP.charge).toBeGreaterThan(0);
+    tap.step(new Map([[1, release]]));
+    expect(tap.projectiles.length).toBe(1);
+    expect(tapP.ammo[WEAPON_ORDER.indexOf('grenade')]).toBe(4);
+    const tapSpeed = Math.hypot(tap.projectiles[0].vx, tap.projectiles[0].vy);
+    expect(tapSpeed).toBeCloseTo(grenadeThrowSpeed(WEAPONS.grenade, 1, DT / chargeTimeFor(WEAPONS.grenade, 1)), 3);
+    let tapExplosionX = NaN;
+    for (let i = 0; i < 200 && Number.isNaN(tapExplosionX); i++) {
+      for (const e of tap.step(new Map([[1, release]]))) if (e.t === 'explosion') tapExplosionX = e.x;
+    }
+    expect(tapExplosionX).toBeGreaterThan(12.5);
+
+    // Holding through a full charge auto-releases at the weapon's max speed.
+    const charged = createArenaWorld();
+    giveWeapon(charged, 'grenade', 5);
+    const fullP = charged.players[0];
+    fullP.x = fullP.prevX = 12.5;
+    fullP.y = fullP.prevY = 14.5;
+    let thrownTick = -1;
+    for (let i = 0; i < 200 && thrownTick < 0; i++) {
+      if (charged.step(new Map([[1, press]])).some((e) => e.t === 'muzzle' && e.w === 'grenade')) thrownTick = i;
+    }
+    expect(thrownTick).toBeGreaterThanOrEqual(Math.floor(chargeTimeFor(WEAPONS.grenade, 1) / DT) - 1);
+    expect(charged.projectiles.length).toBe(1);
+    const fullSpeed = Math.hypot(charged.projectiles[0].vx, charged.projectiles[0].vy);
+    expect(fullSpeed).toBeCloseTo(projSpeedFor(WEAPONS.grenade, 1), 4);
+    expect(fullSpeed).toBeGreaterThan(tapSpeed * 1.8);
+    let fullExplosionX = NaN;
+    for (let i = 0; i < 200 && Number.isNaN(fullExplosionX); i++) {
+      for (const e of charged.step(new Map([[1, release]]))) if (e.t === 'explosion') fullExplosionX = e.x;
+    }
+    expect(fullExplosionX).toBeGreaterThan(tapExplosionX + 2);
+
+    // Extra charge never exceeds full power: the throw speed is hard-capped.
+    expect(grenadeThrowSpeed(WEAPONS.grenade, 1, 1.5)).toBe(projSpeedFor(WEAPONS.grenade, 1));
+    expect(grenadeThrowSpeed(WEAPONS.grenade, 1, 100)).toBe(projSpeedFor(WEAPONS.grenade, 1));
+    expect(grenadeThrowSpeed(WEAPONS.grenade, 4, 1)).toBe(projSpeedFor(WEAPONS.grenade, 4));
+  });
+
+  it('bounces grenades off zombies, solid props, and other players', () => {
+    const injectGrenade = (w: World, x = 13.5, y = 14.5): number => {
+      const id = w.newId();
+      w.projectiles.push({
+        id, kind: 'grenade', x, y, prevX: x, prevY: y, z: 0.7,
+        vx: 6, vy: 0, vz: 0, life: 1.1, owner: 1, damage: 100, radius: 2.7,
+      });
+      return id;
+    };
+    const bouncesBack = (w: World, id: number, target: 'zombie' | 'prop' | 'player' | 'wall'): void => {
+      let sawHit = false;
+      let reversed = false;
+      for (let i = 0; i < 40 && !reversed; i++) {
+        const evs = w.step(new Map([[1, emptyInput()]]));
+        if (evs.some((e) => e.t === 'hit' && e.target === target)) sawHit = true;
+        const pr = w.projectiles.find((q) => q.id === id);
+        if (pr && pr.vx < 0) reversed = true;
+      }
+      expect(sawHit).toBe(true);
+      expect(reversed).toBe(true);
+    };
+
+    // Static wall (baseline wall bounce still works).
+    const ww = createArenaWorld();
+    bouncesBack(ww, injectGrenade(ww, 53.2), 'wall');
+
+    // Zombie body.
+    const wz = createArenaWorld();
+    wz.players[0].x = wz.players[0].prevX = 12.5;
+    wz.players[0].y = wz.players[0].prevY = 14.5;
+    const z = wz.spawnZombie('brute', 15.5, 14.5);
+    z.speed = 0;
+    bouncesBack(wz, injectGrenade(wz), 'zombie');
+
+    // Barrel (circular solid prop).
+    const wb = createArenaWorld();
+    wb.players[0].x = wb.players[0].prevX = 12.5;
+    wb.players[0].y = wb.players[0].prevY = 14.5;
+    const barrelId = wb.newId();
+    wb.placeables.push({
+      id: barrelId, kind: 'barrel', cx: 15, cy: 14, x: 15.5, y: 14.5, hp: 25, maxHp: 25, owner: 1, armTimer: 0, fuse: 0, fuseOwner: 1,
+    });
+    wb.grid.occupy(15, 14, barrelId, 'barrel');
+    bouncesBack(wb, injectGrenade(wb), 'prop');
+
+    // Barricade (box solid prop).
+    const wc = createArenaWorld();
+    wc.players[0].x = wc.players[0].prevX = 12.5;
+    wc.players[0].y = wc.players[0].prevY = 14.5;
+    const barricadeId = wc.newId();
+    wc.placeables.push({
+      id: barricadeId, kind: 'barricade', cx: 15, cy: 14, x: 15.5, y: 14.5, hp: 220, maxHp: 220, owner: 1, armTimer: 0, fuse: 0, fuseOwner: 1,
+    });
+    wc.grid.occupy(15, 14, barricadeId, 'barricade');
+    bouncesBack(wc, injectGrenade(wc), 'prop');
+
+    // Another living player (the thrower itself is ignored).
+    const wp = createArenaWorld();
+    wp.addPlayer({ id: 2, slot: 1, name: 'P2', group: 1, aimAssist: false });
+    wp.players[0].x = wp.players[0].prevX = 12.5;
+    wp.players[0].y = wp.players[0].prevY = 14.5;
+    const other = wp.getPlayer(2)!;
+    other.x = other.prevX = 15.5;
+    other.y = other.prevY = 14.5;
+    bouncesBack(wp, injectGrenade(wp), 'player');
   });
 
   it('explosion damage falls off with distance and skips targets out of range', () => {

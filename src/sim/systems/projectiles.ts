@@ -1,6 +1,7 @@
 import {
   damageFor,
   explosionRadiusFor,
+  grenadeThrowSpeed,
   knockbackFor,
   pelletsFor,
   projSpeedFor,
@@ -249,14 +250,15 @@ export function fireFlame(world: World, p: Player, def: WeaponDef, level: number
   }
 }
 
-export function launchProjectile(world: World, p: Player, def: WeaponDef, level: number): void {
+export function launchProjectile(world: World, p: Player, def: WeaponDef, level: number, charge = 1): void {
   const range = rangeFor(def, level);
   const a = aimAngle(world, p, range);
   const origin = muzzleOrigin(world, p, a, def.muzzle);
   world.emit({ t: 'muzzle', pid: p.id, w: def.id, x: origin.x, y: origin.y, a });
 
   const kind = def.projectile ?? 'rocket';
-  const speed = projSpeedFor(def, level);
+  // Only grenades use hold-to-charge power; rockets always launch at their full speed.
+  const speed = kind === 'grenade' ? grenadeThrowSpeed(def, level, charge) : projSpeedFor(def, level);
   const dmg = damageFor(def, level);
   const pr: Projectile = {
     id: world.newId(),
@@ -332,6 +334,214 @@ function splatAcid(world: World, pr: Projectile): void {
   world.emit({ t: 'hit', x: pr.x, y: pr.y, target: 'wall', a: Math.atan2(pr.vy, pr.vx) });
 }
 
+const GRENADE_BODY_RADIUS = 0.11;
+const GRENADE_BOUNCE = 0.5;
+const GRENADE_BOUNCE_MIN_SPEED = 0.8;
+const GRENADE_GRAVITY = 14;
+const GRENADE_GROUND_Z = 0.15;
+const GRENADE_GROUND_BOUNCE = 0.42;
+const GRENADE_GROUND_FRICTION = 0.72;
+
+/** Reflect a grenade off static wall/crate cells, pushing its body clear of the surface. */
+function bounceGrenadeOffWalls(g: World['grid'], pr: Projectile, radius: number): boolean {
+  let bounced = false;
+  for (let pass = 0; pass < 2; pass++) {
+    const x0 = Math.floor(pr.x - radius);
+    const x1 = Math.floor(pr.x + radius);
+    const y0 = Math.floor(pr.y - radius);
+    const y1 = Math.floor(pr.y + radius);
+    let touched = false;
+    for (let cy = y0; cy <= y1; cy++) {
+      for (let cx = x0; cx <= x1; cx++) {
+        if (!g.staticSolid(cx, cy)) continue;
+        const px = Math.max(cx, Math.min(pr.x, cx + 1));
+        const py = Math.max(cy, Math.min(pr.y, cy + 1));
+        const dx = pr.x - px;
+        const dy = pr.y - py;
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= radius * radius) continue;
+        let nx: number;
+        let ny: number;
+        if (d2 > 1e-12) {
+          const d = Math.sqrt(d2);
+          nx = dx / d;
+          ny = dy / d;
+          const push = radius - d + 0.001;
+          pr.x += nx * push;
+          pr.y += ny * push;
+        } else {
+          // Centre is inside the cell: exit through the nearest face.
+          const left = pr.x - cx;
+          const right = cx + 1 - pr.x;
+          const top = pr.y - cy;
+          const bottom = cy + 1 - pr.y;
+          const m = Math.min(left, right, top, bottom);
+          if (m === left) {
+            nx = -1;
+            ny = 0;
+            pr.x = cx - radius - 0.001;
+          } else if (m === right) {
+            nx = 1;
+            ny = 0;
+            pr.x = cx + 1 + radius + 0.001;
+          } else if (m === top) {
+            nx = 0;
+            ny = -1;
+            pr.y = cy - radius - 0.001;
+          } else {
+            nx = 0;
+            ny = 1;
+            pr.y = cy + 1 + radius + 0.001;
+          }
+        }
+        touched = true;
+        const vn = pr.vx * nx + pr.vy * ny;
+        if (vn < 0) {
+          pr.vx -= (1 + GRENADE_BOUNCE) * vn * nx;
+          pr.vy -= (1 + GRENADE_BOUNCE) * vn * ny;
+          bounced = true;
+        }
+      }
+    }
+    if (!touched) break;
+  }
+  return bounced;
+}
+
+/** Reflect a grenade off a circular body, pushing it back to the contact surface. */
+function bounceGrenadeOffCircle(pr: Projectile, cx: number, cy: number, radius: number): boolean {
+  const minDist = radius + GRENADE_BODY_RADIUS;
+  let dx = pr.x - cx;
+  let dy = pr.y - cy;
+  const d2 = dx * dx + dy * dy;
+  if (d2 >= minDist * minDist) return false;
+  const d = Math.sqrt(d2);
+  if (d > 1e-6) {
+    dx /= d;
+    dy /= d;
+  } else {
+    const sp = Math.hypot(pr.vx, pr.vy);
+    if (sp > 1e-6) {
+      dx = -pr.vx / sp;
+      dy = -pr.vy / sp;
+    } else {
+      dx = 0;
+      dy = -1;
+    }
+  }
+  pr.x = cx + dx * (minDist + 0.001);
+  pr.y = cy + dy * (minDist + 0.001);
+  const vn = pr.vx * dx + pr.vy * dy;
+  if (vn >= 0) return false;
+  pr.vx -= (1 + GRENADE_BOUNCE) * vn * dx;
+  pr.vy -= (1 + GRENADE_BOUNCE) * vn * dy;
+  return true;
+}
+
+/** Reflect a grenade off an axis-aligned box (barricades), pushing it clear of the surface. */
+function bounceGrenadeOffBox(pr: Projectile, minX: number, minY: number, maxX: number, maxY: number): boolean {
+  const px = Math.max(minX, Math.min(pr.x, maxX));
+  const py = Math.max(minY, Math.min(pr.y, maxY));
+  let dx = pr.x - px;
+  let dy = pr.y - py;
+  const d2 = dx * dx + dy * dy;
+  if (d2 > 1e-12) {
+    if (d2 >= GRENADE_BODY_RADIUS * GRENADE_BODY_RADIUS) return false;
+    const d = Math.sqrt(d2);
+    dx /= d;
+    dy /= d;
+    pr.x = px + dx * (GRENADE_BODY_RADIUS + 0.001);
+    pr.y = py + dy * (GRENADE_BODY_RADIUS + 0.001);
+  } else {
+    // Centre is inside the box: exit through the nearest face.
+    const left = pr.x - minX;
+    const right = maxX - pr.x;
+    const top = pr.y - minY;
+    const bottom = maxY - pr.y;
+    const m = Math.min(left, right, top, bottom);
+    if (m === left) {
+      dx = -1;
+      dy = 0;
+      pr.x = minX - GRENADE_BODY_RADIUS - 0.001;
+    } else if (m === right) {
+      dx = 1;
+      dy = 0;
+      pr.x = maxX + GRENADE_BODY_RADIUS + 0.001;
+    } else if (m === top) {
+      dx = 0;
+      dy = -1;
+      pr.y = minY - GRENADE_BODY_RADIUS - 0.001;
+    } else {
+      dx = 0;
+      dy = 1;
+      pr.y = maxY + GRENADE_BODY_RADIUS + 0.001;
+    }
+  }
+  const vn = pr.vx * dx + pr.vy * dy;
+  if (vn >= 0) return false;
+  pr.vx -= (1 + GRENADE_BOUNCE) * vn * dx;
+  pr.vy -= (1 + GRENADE_BOUNCE) * vn * dy;
+  return true;
+}
+
+/** Move a lobbed grenade for one tick: walls, solid props, zombies and other players all bounce it. */
+function updateGrenade(world: World, pr: Projectile, dt: number): void {
+  const g = world.grid;
+  const dist = Math.hypot(pr.vx * dt, pr.vy * dt);
+  const steps = Math.max(1, Math.ceil(dist / 0.1));
+  const sdt = dt / steps;
+  for (let s = 0; s < steps; s++) {
+    const impactSpeed = Math.hypot(pr.vx, pr.vy);
+    const impactAngle = Math.atan2(pr.vy, pr.vx);
+    const loud = impactSpeed >= GRENADE_BOUNCE_MIN_SPEED;
+
+    // Static walls and crates.
+    pr.x += pr.vx * sdt;
+    pr.y += pr.vy * sdt;
+    if (bounceGrenadeOffWalls(g, pr, GRENADE_BODY_RADIUS) && loud) {
+      world.emit({ t: 'hit', x: pr.x, y: pr.y, target: 'wall', a: impactAngle });
+    }
+
+    // Solid placeables: barrels as circles, barricades as boxes (mines are walked over).
+    for (const pl of world.placeables) {
+      if (pl.hp <= 0 || pl.kind === 'mine') continue;
+      const hit =
+        pl.kind === 'barrel'
+          ? bounceGrenadeOffCircle(pr, pl.x, pl.y, 0.42)
+          : bounceGrenadeOffBox(pr, pl.cx + 0.03, pl.cy + 0.03, pl.cx + 0.97, pl.cy + 0.97);
+      if (hit && loud) {
+        world.emit({ t: 'hit', x: pr.x, y: pr.y, target: 'prop', a: impactAngle });
+      }
+    }
+
+    // Zombies.
+    for (const z of world.zombies) {
+      if (z.hp <= 0) continue;
+      if (bounceGrenadeOffCircle(pr, z.x, z.y, z.radius) && loud) {
+        world.emit({ t: 'hit', x: pr.x, y: pr.y, target: 'zombie', a: impactAngle });
+      }
+    }
+
+    // Other living players (the thrower is skipped so it can leave their own body cleanly).
+    for (const o of world.players) {
+      if (o.id === pr.owner || !o.alive || o.downed) continue;
+      if (bounceGrenadeOffCircle(pr, o.x, o.y, o.radius) && loud) {
+        world.emit({ t: 'hit', x: pr.x, y: pr.y, target: 'player', a: impactAngle });
+      }
+    }
+  }
+
+  pr.vz -= GRENADE_GRAVITY * dt;
+  pr.z += pr.vz * dt;
+  if (pr.z < GRENADE_GROUND_Z) {
+    pr.z = GRENADE_GROUND_Z;
+    pr.vz = Math.abs(pr.vz) * GRENADE_GROUND_BOUNCE;
+    pr.vx *= GRENADE_GROUND_FRICTION;
+    pr.vy *= GRENADE_GROUND_FRICTION;
+  }
+  if (pr.life <= 0) detonateProjectile(world, pr);
+}
+
 export function updateProjectiles(world: World, dt: number): void {
   const g = world.grid;
   for (const pr of world.projectiles) {
@@ -339,27 +549,7 @@ export function updateProjectiles(world: World, dt: number): void {
     pr.life -= dt;
 
     if (pr.kind === 'grenade') {
-      const nx = pr.x + pr.vx * dt;
-      if (g.solid(Math.floor(nx), Math.floor(pr.y))) {
-        pr.vx = -pr.vx * 0.5;
-      } else {
-        pr.x = nx;
-      }
-      const ny = pr.y + pr.vy * dt;
-      if (g.solid(Math.floor(pr.x), Math.floor(ny))) {
-        pr.vy = -pr.vy * 0.5;
-      } else {
-        pr.y = ny;
-      }
-      pr.vz -= 14 * dt;
-      pr.z += pr.vz * dt;
-      if (pr.z < 0.15) {
-        pr.z = 0.15;
-        pr.vz = Math.abs(pr.vz) * 0.42;
-        pr.vx *= 0.72;
-        pr.vy *= 0.72;
-      }
-      if (pr.life <= 0) detonateProjectile(world, pr);
+      updateGrenade(world, pr, dt);
       continue;
     }
 

@@ -841,6 +841,10 @@ input[type='range'] {
   background: #38bdf8;
 }
 
+.charge-fill.grenade {
+  background: #a3e635;
+}
+
 .weapon-strip {
   display: grid;
   grid-template-columns: repeat(10, 1fr);

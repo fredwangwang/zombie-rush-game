@@ -145,6 +145,7 @@ function renderWeaponsTab(): string {
 
   return `
     <p class="help-note">${t('help.weapons.note', { step: UPGRADE_STEP })}</p>
+    <p class="help-note">${t('help.weapons.grenade')}</p>
     <div class="help-table-wrap">
       <table class="help-table">
         <thead>

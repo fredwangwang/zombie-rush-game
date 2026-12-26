@@ -282,6 +282,7 @@ export const en: Record<TranslationKey, string> = {
   'help.rule.coop.body': 'In Co-op Survival, reaching 0 HP puts you in a {down}s downed state; a teammate can stand nearby for {revive}s to revive you, or pick up a rare Revive Kit to revive a random teammate immediately. Dead players respawn next wave.',
 
   'help.weapons.note': 'Stats scale from Lv.1 to Lv.4 (every +{step} combo above unlock). "Crate" shows the fixed ammo added per ammo crate.',
+  'help.weapons.grenade': 'Hold Fire with a Grenade to charge: the longer you hold, the farther it flies, auto-releasing at full charge (hard-capped). Release early to throw at the current charge. Grenades bounce off walls, crates, barricades, barrels, zombies, and other players.',
   'help.col.weapon': 'Weapon',
   'help.col.unlock': 'Unlock',
   'help.col.power': 'Dmg / HP',

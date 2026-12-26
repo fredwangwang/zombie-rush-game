@@ -280,6 +280,7 @@ export const zh = {
   'help.rule.coop.body': '合作生存中血量归零会进入 {down}s 倒地状态，队友靠近停留 {revive}s 可救起；也可以通过稀有“复活包”直接远程拉起随机队友。阵亡后将于下一波自动复活。',
 
   'help.weapons.note': 'Lv.1 → Lv.4 数值随连击自动升级（每 +{step} 连击升一级）；“每箱”指一个弹药箱为该武器补充的数量。',
+  'help.weapons.grenade': '手雷按住发射键蓄力：按得越久扔得越远，蓄满后自动投出（有速度上限）；提前松开则按当前蓄力投掷。手雷碰到墙壁/箱子、路障、木桶、僵尸和其他玩家都会反弹。',
   'help.col.weapon': '武器',
   'help.col.unlock': '解锁连击',
   'help.col.power': '伤害 / 耐久',

@@ -36,6 +36,7 @@ export interface WeaponDef {
   explosionRadius?: number;
   placeKind?: PlaceableKind;
   placeHp?: number;
+  /** Hold-to-charge time in seconds: railgun full charge / grenade full-power throw. */
   chargeTime?: number;
   /** Ammo granted by one ammo crate at Lv.1. */
   ammoPerCrate: number;
@@ -91,7 +92,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   },
   grenade: {
     ...base, id: 'grenade', kind: 'projectile', damage: 135, fireInterval: 0.85, range: 8, projectile: 'grenade', projSpeed: 8.5,
-    fuse: 1.1, explosionRadius: 2.7, knockback: 9, ammoPerCrate: 5, maxAmmo: 20, startAmmo: 8, unlockCombo: 15, color: 0x88aa66,
+    fuse: 1.1, explosionRadius: 2.7, knockback: 9, chargeTime: 0.7, ammoPerCrate: 5, maxAmmo: 20, startAmmo: 8, unlockCombo: 15, color: 0x88aa66,
     upgrades: [
       { damage: 165, fireInterval: 0.7, projSpeed: 9.5, explosionRadius: 3.1, knockback: 10.5, maxAmmo: 30, ammoPerCrate: 7 },
       { damage: 200, fireInterval: 0.56, projSpeed: 10.5, explosionRadius: 3.6, knockback: 12, maxAmmo: 42, ammoPerCrate: 9 },
@@ -210,6 +211,18 @@ export function placeHpFor(def: WeaponDef, level: number): number {
 
 export function chargeTimeFor(def: WeaponDef, level: number): number {
   return tierFor(def, level)?.chargeTime ?? def.chargeTime ?? 0.5;
+}
+
+/** Fraction of max launch speed for a zero-charge (quick tap) grenade throw. */
+export const GRENADE_MIN_THROW_FRACTION = 0.42;
+
+/**
+ * Grenade launch speed for a hold charge in 0..1. Holding longer throws farther, and the
+ * result is clamped at the weapon's full-power `projSpeedFor` value (never overcharged).
+ */
+export function grenadeThrowSpeed(def: WeaponDef, level: number, charge: number): number {
+  const t = Math.max(0, Math.min(1, charge));
+  return projSpeedFor(def, level) * (GRENADE_MIN_THROW_FRACTION + (1 - GRENADE_MIN_THROW_FRACTION) * t);
 }
 
 export function mineArmTimeFor(level: number): number {

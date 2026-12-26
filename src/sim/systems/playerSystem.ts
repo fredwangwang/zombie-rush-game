@@ -179,6 +179,45 @@ export function updatePlayers(world: World, getInput: (id: number) => PlayerInpu
       }
       continue;
     }
+    if (def.kind === 'projectile' && def.projectile === 'grenade') {
+      if (!input.fire) {
+        // Release throws with the charge built up so far (a quick tap still lobs a short one).
+        if (p.charge > 0) {
+          if (p.ammo[idx] !== 0) {
+            launchProjectile(world, p, def, level, p.charge);
+            p.cooldown = fireIntervalFor(def, level);
+            p.firing = 0;
+            if (p.ammo[idx] > 0) p.ammo[idx]--;
+            if (p.ammo[idx] === 0) autoSwitch(world, p);
+          } else {
+            autoSwitch(world, p);
+          }
+          p.charge = 0;
+        }
+        if (p.cooldown < 0) p.cooldown = 0;
+        continue;
+      }
+      if (p.cooldown > 0) continue;
+      if (p.ammo[idx] === 0) {
+        p.charge = 0;
+        world.emit({ t: 'empty', pid: p.id });
+        autoSwitch(world, p);
+        p.cooldown = 0.25;
+        continue;
+      }
+      if (p.charge === 0) world.emit({ t: 'charge', pid: p.id });
+      p.charge = Math.min(1, p.charge + dt / chargeTimeFor(def, level));
+      if (p.charge >= 1) {
+        // Full charge auto-releases at the capped max throw speed (also keeps auto-fire working).
+        launchProjectile(world, p, def, level, 1);
+        p.charge = 0;
+        p.cooldown = fireIntervalFor(def, level);
+        p.firing = 0;
+        if (p.ammo[idx] > 0) p.ammo[idx]--;
+        if (p.ammo[idx] === 0) autoSwitch(world, p);
+      }
+      continue;
+    }
     if (!input.fire) {
       if (p.cooldown < 0) p.cooldown = 0;
       continue;
@@ -195,7 +234,7 @@ export function updatePlayers(world: World, getInput: (id: number) => PlayerInpu
         fireHitscan(world, p, def, level);
         break;
       case 'projectile':
-        launchProjectile(world, p, def, level);
+        launchProjectile(world, p, def, level, p.charge);
         break;
       case 'flame':
         fireFlame(world, p, def, level);

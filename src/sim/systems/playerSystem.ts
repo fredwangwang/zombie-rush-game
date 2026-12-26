@@ -1,5 +1,5 @@
 import { PLAYER } from '../../config/balance';
-import { WEAPONS, fireIntervalFor } from '../../config/weapons';
+import { WEAPONS, chargeTimeFor, fireIntervalFor, mineArmTimeFor, placeHpFor } from '../../config/weapons';
 import type { Grid } from '../grid';
 import { OCC_NONE, TILE_FLOOR } from '../grid';
 import { WEAPON_ORDER, type Player, type PlayerInput, type WeaponId } from '../types';
@@ -93,9 +93,11 @@ export function placeItem(world: World, p: Player, w: WeaponId): boolean {
     for (const z of world.zombies) if (z.hp > 0 && circleOverlapsCell(z.x, z.y, z.radius * 0.9, cx, cy)) return false;
   }
   const id = world.newId();
+  const level = p.levels[idx] ?? 1;
+  const hp = placeHpFor(def, level);
   world.placeables.push({
-    id, kind: def.placeKind, cx, cy, x: cx + 0.5, y: cy + 0.5, hp: def.placeHp ?? 100, maxHp: def.placeHp ?? 100,
-    owner: p.id, armTimer: def.placeKind === 'mine' ? 0.9 : 0, fuse: 0, fuseOwner: p.id,
+    id, kind: def.placeKind, cx, cy, x: cx + 0.5, y: cy + 0.5, hp, maxHp: hp,
+    owner: p.id, armTimer: def.placeKind === 'mine' ? mineArmTimeFor(level) : 0, fuse: 0, fuseOwner: p.id,
   });
   g.occupy(cx, cy, id, def.placeKind);
   p.ammo[idx]--;
@@ -109,8 +111,9 @@ export function updatePlayers(world: World, getInput: (id: number) => PlayerInpu
     p.invuln = Math.max(0, p.invuln - dt);
     p.hurtFlash = Math.max(0, p.hurtFlash - dt);
     p.firing += dt;
-    p.cooldown = Math.max(-1, p.cooldown - dt);
+    if (p.cooldown > 0) p.cooldown -= dt;
     if (!p.alive || p.downed) {
+      if (p.cooldown < 0) p.cooldown = 0;
       p.charge = 0;
       p.moving = false;
       continue;
@@ -146,7 +149,7 @@ export function updatePlayers(world: World, getInput: (id: number) => PlayerInpu
     if (def.kind === 'rail') {
       if (input.fire && p.ammo[idx] !== 0 && p.cooldown <= 0) {
         if (p.charge === 0) world.emit({ t: 'charge', pid: p.id });
-        p.charge = Math.min(1, p.charge + dt / (def.chargeTime ?? 0.5));
+        p.charge = Math.min(1, p.charge + dt / chargeTimeFor(def, level));
         if (p.charge >= 1) {
           fireRail(world, p, def, level);
           p.charge = 0;
@@ -156,6 +159,7 @@ export function updatePlayers(world: World, getInput: (id: number) => PlayerInpu
           if (p.ammo[idx] === 0) autoSwitch(world, p);
         }
       } else {
+        if (p.cooldown < 0) p.cooldown = 0;
         p.charge = Math.max(0, p.charge - dt * 3);
         if (input.fire && p.ammo[idx] === 0 && p.cooldown <= 0) {
           world.emit({ t: 'empty', pid: p.id });
@@ -164,7 +168,11 @@ export function updatePlayers(world: World, getInput: (id: number) => PlayerInpu
       }
       continue;
     }
-    if (!input.fire || p.cooldown > 0) continue;
+    if (!input.fire) {
+      if (p.cooldown < 0) p.cooldown = 0;
+      continue;
+    }
+    if (p.cooldown > 0) continue;
     if (p.ammo[idx] === 0) {
       world.emit({ t: 'empty', pid: p.id });
       autoSwitch(world, p);

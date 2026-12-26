@@ -7,6 +7,17 @@ export const PLAYER = {
   radius: 0.33,
   speed: 4.3,
   maxHp: 100,
+  maxArmor: 100,
+  /** Fraction of incoming damage absorbed by Kevlar body armor. */
+  kevlarAbsorb: 0.7,
+  /** Fraction of incoming damage absorbed by Thorns armor. */
+  thornsAbsorb: 0.6,
+  /** Reflected damage multiplier vs attacking zombies (pre-mitigation incoming dmg). */
+  thornsReflectZombie: 2.8,
+  /** Reflected damage multiplier vs attacking players (PvP / friendly fire). */
+  thornsReflectPlayer: 0.45,
+  /** Knockback impulse dealt to melee zombies hitting Thorns armor. */
+  thornsKnockback: 5.5,
   downTime: 30, // seconds before a downed player bleeds out
   reviveTime: 3,
   reviveRange: 1.3,
@@ -27,8 +38,12 @@ export const COMBO = {
 export const DROPS = {
   ammo: 0.11,
   health: 0.045,
+  armor: 0.032,
+  thorns: 0.015,
   pickupLife: 22,
   healthAmount: 35,
+  armorAmount: 60,
+  thornsAmount: 75,
 };
 
 export const SURVIVAL = {

@@ -1,5 +1,5 @@
 import { DEATHMATCH, DROPS } from '../../config/balance';
-import { WEAPONS, maxAmmoFor } from '../../config/weapons';
+import { WEAPONS, ammoPerCrateFor, maxAmmoFor } from '../../config/weapons';
 import { WEAPON_ORDER, type Zombie } from '../types';
 import type { World } from '../World';
 import { hasWeapon, switchWeapon } from './playerSystem';
@@ -10,6 +10,7 @@ export function maybeDrop(world: World, z: Zombie): void {
     world.spawnPickup('ammo', z.x - 0.5, z.y, null, DROPS.pickupLife);
     world.spawnPickup('ammo', z.x + 0.5, z.y, null, DROPS.pickupLife);
     world.spawnPickup('health', z.x, z.y + 0.5, null, DROPS.pickupLife);
+    world.spawnPickup('thorns', z.x, z.y - 0.5, null, DROPS.pickupLife);
     return;
   }
   const r = world.rng.next();
@@ -17,6 +18,10 @@ export function maybeDrop(world: World, z: Zombie): void {
     world.spawnPickup('ammo', z.x, z.y, null, DROPS.pickupLife);
   } else if (r < DROPS.ammo + DROPS.health) {
     world.spawnPickup('health', z.x, z.y, null, DROPS.pickupLife);
+  } else if (r < DROPS.ammo + DROPS.health + DROPS.armor) {
+    world.spawnPickup('armor', z.x, z.y, null, DROPS.pickupLife);
+  } else if (r < DROPS.ammo + DROPS.health + DROPS.armor + DROPS.thorns) {
+    world.spawnPickup('thorns', z.x, z.y, null, DROPS.pickupLife);
   }
 }
 
@@ -41,6 +46,24 @@ export function updatePickups(world: World, dt: number): void {
         break;
       }
 
+      if (pk.kind === 'armor') {
+        if (p.armor >= p.maxArmor) continue;
+        p.armor = Math.min(p.maxArmor, p.armor + DROPS.armorAmount);
+        if (p.armorKind === 'none') p.armorKind = 'kevlar';
+        pk.life = 0;
+        world.emit({ t: 'pickup', pid: p.id, kind: 'armor', w: null });
+        break;
+      }
+
+      if (pk.kind === 'thorns') {
+        if (p.armor >= p.maxArmor && p.armorKind === 'thorns') continue;
+        p.armor = Math.min(p.maxArmor, p.armor + DROPS.thornsAmount);
+        p.armorKind = 'thorns';
+        pk.life = 0;
+        world.emit({ t: 'pickup', pid: p.id, kind: 'thorns', w: null });
+        break;
+      }
+
       if (pk.kind === 'ammo') {
         let refilled = false;
         for (let i = 0; i < WEAPON_ORDER.length; i++) {
@@ -49,7 +72,7 @@ export function updatePickups(world: World, dt: number): void {
           if (def.maxAmmo < 0) continue;
           const cap = maxAmmoFor(def, p.levels[i]);
           if (p.ammo[i] < cap) {
-            p.ammo[i] = Math.min(cap, p.ammo[i] + def.ammoPerCrate);
+            p.ammo[i] = Math.min(cap, p.ammo[i] + ammoPerCrateFor(def, p.levels[i]));
             refilled = true;
           }
         }
@@ -67,7 +90,7 @@ export function updatePickups(world: World, dt: number): void {
         p.unlocked |= 1 << idx;
         const cap = maxAmmoFor(def, p.levels[idx]);
         if (cap > 0) {
-          const add = had ? def.ammoPerCrate : def.startAmmo;
+          const add = had ? ammoPerCrateFor(def, p.levels[idx]) : def.startAmmo;
           p.ammo[idx] = Math.min(cap, p.ammo[idx] + add);
         }
         if (def.kind === 'place') {

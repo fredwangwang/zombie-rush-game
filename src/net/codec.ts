@@ -2,6 +2,7 @@ import { ZOMBIES } from '../config/zombies';
 import {
   WEAPON_ORDER,
   ZOMBIE_KINDS,
+  type ArmorKind,
   type ModeState,
   type PickupKind,
   type PlaceableKind,
@@ -16,7 +17,7 @@ import { MSG_SNAPSHOT } from './protocol';
 const ZOMBIE_STATES: readonly ZombieState[] = ['chase', 'attack', 'windup', 'charge', 'slam', 'fuse', 'spit'];
 const PROJ_KINDS: readonly ProjectileKind[] = ['grenade', 'rocket', 'fireball', 'acid'];
 const PLACE_KINDS: readonly PlaceableKind[] = ['barricade', 'barrel', 'mine'];
-const PICKUP_KINDS: readonly PickupKind[] = ['ammo', 'health', 'weapon'];
+const PICKUP_KINDS: readonly PickupKind[] = ['ammo', 'health', 'weapon', 'armor', 'thorns'];
 
 const TWO_PI = Math.PI * 2;
 
@@ -41,6 +42,8 @@ export interface SnapPlayer {
   y: number;
   angle: number;
   hp: number;
+  armor: number;
+  armorKind: ArmorKind;
   alive: boolean;
   downed: boolean;
   downTimer: number;
@@ -265,6 +268,7 @@ export function encodeSnapshot(state: ViewState, baseline: Map<number, ZombieBas
     w.i16(quantCoord(p.y));
     w.u8(quantAngle(p.angle));
     w.u8(Math.max(0, Math.min(255, Math.round(p.hp))));
+    w.u8(Math.max(0, Math.min(255, Math.round(p.armor))));
     let pflags = 0;
     if (p.alive) pflags |= 1;
     if (p.downed) pflags |= 2;
@@ -272,6 +276,7 @@ export function encodeSnapshot(state: ViewState, baseline: Map<number, ZombieBas
     if (p.moving) pflags |= 8;
     if (p.burn > 0) pflags |= 16;
     if (p.invuln > 0) pflags |= 32;
+    if (p.armor > 0 && p.armorKind === 'thorns') pflags |= 64;
     w.u8(pflags);
     w.u8(Math.min(255, Math.round(p.downTimer * 4)));
     w.u8(Math.min(255, Math.round(p.reviveProgress * 255)));
@@ -371,10 +376,10 @@ export function encodeSnapshot(state: ViewState, baseline: Map<number, ZombieBas
   w.u16(activePk.length);
   for (const pk of activePk) {
     w.u16(pk.id);
-    const kIdx = PICKUP_KINDS.indexOf(pk.kind) & 3;
+    const kIdx = PICKUP_KINDS.indexOf(pk.kind) & 7;
     const wIdx = pk.weapon ? WEAPON_ORDER.indexOf(pk.weapon) : 15;
     const blink = pk.life > 0 && pk.life < 4 ? 128 : 0;
-    w.u8(kIdx | ((wIdx & 15) << 2) | blink);
+    w.u8(kIdx | ((wIdx & 15) << 3) | blink);
     w.i16(quantCoord(pk.x));
     w.i16(quantCoord(pk.y));
   }
@@ -441,7 +446,9 @@ export function decodeSnapshot(data: Uint8Array): DecodedSnapshot {
     const y = dequantCoord(r.i16());
     const angle = dequantAngle(r.u8());
     const hp = r.u8();
+    const armor = r.u8();
     const pf = r.u8();
+    const armorKind: ArmorKind = armor > 0 ? ((pf & 64) !== 0 ? 'thorns' : 'kevlar') : 'none';
     const downTimer = r.u8() / 4;
     const reviveProgress = r.u8() / 255;
     const respawnTimer = r.u8() / 10;
@@ -469,6 +476,8 @@ export function decodeSnapshot(data: Uint8Array): DecodedSnapshot {
       y,
       angle,
       hp,
+      armor,
+      armorKind,
       alive: (pf & 1) !== 0,
       downed: (pf & 2) !== 0,
       downTimer,
@@ -553,8 +562,8 @@ export function decodeSnapshot(data: Uint8Array): DecodedSnapshot {
   for (let i = 0; i < pkCount; i++) {
     const id = r.u16();
     const meta = r.u8();
-    const kind = PICKUP_KINDS[meta & 3] ?? 'ammo';
-    const wIdx = (meta >> 2) & 15;
+    const kind = PICKUP_KINDS[meta & 7] ?? 'ammo';
+    const wIdx = (meta >> 3) & 15;
     pickups.push({
       id,
       kind,

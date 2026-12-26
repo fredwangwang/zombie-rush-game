@@ -35,6 +35,8 @@ export interface PlayerRig {
   legR: THREE.Group;
   weapons: Record<WeaponId, WeaponRigEntry>;
   flamerPack: THREE.Group;
+  kevlarGear: THREE.Group;
+  thornsGear: THREE.Group;
   ring: THREE.Mesh;
   chargeGlow: THREE.Mesh;
   materials: THREE.MeshLambertMaterial[];
@@ -123,6 +125,10 @@ const vestGeo = new THREE.BoxGeometry(0.32, 0.28, 0.43);
 const beltGeo = new THREE.BoxGeometry(0.31, 0.08, 0.42);
 const pouchGeo = new THREE.BoxGeometry(0.1, 0.1, 0.09);
 const shoulderPadGeo = new THREE.BoxGeometry(0.22, 0.1, 0.14);
+const armorPlateGeo = new THREE.BoxGeometry(0.36, 0.31, 0.47);
+const armorCollarGeo = new THREE.BoxGeometry(0.32, 0.09, 0.45);
+const armorPauldronGeo = new THREE.BoxGeometry(0.25, 0.13, 0.18);
+const rigSpikeGeo = new THREE.ConeGeometry(0.045, 0.16, 5);
 const headGeo = new THREE.BoxGeometry(0.36, 0.36, 0.36);
 const hairCapGeo = new THREE.BoxGeometry(0.39, 0.11, 0.39);
 const visorGeo = new THREE.BoxGeometry(0.13, 0.04, 0.34);
@@ -204,6 +210,57 @@ export function createPlayerRig(slot: number): PlayerRig {
   flamerPack.visible = false;
   bodyRoot.add(flamerPack);
 
+  // Kevlar body armor overlay (shown when wearing Kevlar vest)
+  const kevlarGear = new THREE.Group();
+  const kevlarMat = new THREE.MeshLambertMaterial({ color: 0x2563eb });
+  const kevlarTrimMat = new THREE.MeshLambertMaterial({ color: 0x93c5fd });
+  const kPlate = new THREE.Mesh(armorPlateGeo, kevlarMat);
+  kPlate.position.y = 0.69;
+  kPlate.castShadow = true;
+  const kCollar = new THREE.Mesh(armorCollarGeo, kevlarTrimMat);
+  kCollar.position.y = 0.85;
+  const kPadL = new THREE.Mesh(armorPauldronGeo, kevlarMat);
+  kPadL.position.set(0, 0.85, -0.24);
+  const kPadR = new THREE.Mesh(armorPauldronGeo, kevlarMat);
+  kPadR.position.set(0, 0.85, 0.24);
+  kevlarGear.add(kPlate, kCollar, kPadL, kPadR);
+  kevlarGear.visible = false;
+  bodyRoot.add(kevlarGear);
+
+  // Spiked Thorns Armor overlay (shown when wearing Thorns armor)
+  const thornsGear = new THREE.Group();
+  const thornsMat = new THREE.MeshLambertMaterial({ color: 0x6d28d9 });
+  const thornsTrimMat = new THREE.MeshLambertMaterial({ color: 0xfacc15 });
+  const thornsSpikeMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+  const tPlate = new THREE.Mesh(armorPlateGeo, thornsMat);
+  tPlate.position.y = 0.69;
+  tPlate.castShadow = true;
+  const tCollar = new THREE.Mesh(armorCollarGeo, thornsTrimMat);
+  tCollar.position.y = 0.85;
+  const tPadL = new THREE.Mesh(armorPauldronGeo, thornsMat);
+  tPadL.position.set(0, 0.85, -0.24);
+  const tPadR = new THREE.Mesh(armorPauldronGeo, thornsMat);
+  tPadR.position.set(0, 0.85, 0.24);
+  thornsGear.add(tPlate, tCollar, tPadL, tPadR);
+  const rigSpikes: [number, number, number, number, number, number][] = [
+    [0.22, 0.74, -0.1, 0, 0, -Math.PI / 2],
+    [0.22, 0.74, 0.1, 0, 0, -Math.PI / 2],
+    [-0.22, 0.74, -0.1, 0, 0, Math.PI / 2],
+    [-0.22, 0.74, 0.1, 0, 0, Math.PI / 2],
+    [0, 0.94, -0.28, -0.45, 0, 0],
+    [0, 0.94, 0.28, 0.45, 0, 0],
+    [0, 0.72, -0.29, -Math.PI / 2, 0, 0],
+    [0, 0.72, 0.29, Math.PI / 2, 0, 0],
+  ];
+  for (const [sx, sy, sz, rx, ry, rz] of rigSpikes) {
+    const sp = new THREE.Mesh(rigSpikeGeo, thornsSpikeMat);
+    sp.position.set(sx, sy, sz);
+    sp.rotation.set(rx, ry, rz);
+    thornsGear.add(sp);
+  }
+  thornsGear.visible = false;
+  bodyRoot.add(thornsGear);
+
   // Head + cap/hair + visor + eyes + brows facing +X
   const head = new THREE.Mesh(headGeo, headMat);
   head.position.y = 1.05;
@@ -282,6 +339,8 @@ export function createPlayerRig(slot: number): PlayerRig {
     legR,
     weapons,
     flamerPack,
+    kevlarGear,
+    thornsGear,
     ring,
     chargeGlow,
     materials,
@@ -306,6 +365,8 @@ export function updatePlayerRig(rig: PlayerRig, p: Player, alpha: number, time: 
   }
 
   const activeW = rig.weapons[rig.currentWeapon];
+  rig.kevlarGear.visible = p.armor > 0 && p.armorKind === 'kevlar';
+  rig.thornsGear.visible = p.armor > 0 && p.armorKind === 'thorns';
 
   // Downed posture: fallen sideways on the floor
   if (p.downed) {

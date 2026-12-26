@@ -29,6 +29,11 @@ const crossAGeo = new THREE.BoxGeometry(0.28, 0.05, 0.09);
 const crossBGeo = new THREE.BoxGeometry(0.09, 0.05, 0.28);
 const weaponCrateGeo = new THREE.BoxGeometry(0.56, 0.42, 0.56);
 const weaponTrimGeo = new THREE.BoxGeometry(0.6, 0.08, 0.6);
+const vestBodyGeo = new THREE.BoxGeometry(0.36, 0.42, 0.2);
+const vestStrapGeo = new THREE.BoxGeometry(0.1, 0.14, 0.22);
+const vestPlateGeo = new THREE.BoxGeometry(0.24, 0.26, 0.24);
+const vestBeltGeo = new THREE.BoxGeometry(0.4, 0.08, 0.23);
+const thornSpikeGeo = new THREE.ConeGeometry(0.055, 0.19, 5);
 const beaconRingGeo = new THREE.RingGeometry(0.38, 0.52, 18);
 beaconRingGeo.rotateX(-Math.PI / 2);
 
@@ -233,7 +238,8 @@ export function updatePlaceableMesh(g: THREE.Group, pl: Placeable, time: number)
     g.position.set(pl.x, 0, pl.y);
     const led = g.userData.ledMat as THREE.MeshBasicMaterial | undefined;
     if (led) {
-      if (pl.armTimer > 0) led.color.setHex(0xfacc15);
+      if (pl.fuse > 0) led.color.setHex(Math.floor(time * 24) % 2 === 0 ? 0xffffff : 0xff2222);
+      else if (pl.armTimer > 0) led.color.setHex(0xfacc15);
       else led.color.setHex(Math.floor(time * 6) % 2 === 0 ? 0xff2222 : 0x440000);
     }
   }
@@ -266,6 +272,65 @@ export function createPickupMesh(pk: Pickup): THREE.Group {
     ca.position.y = 0.145;
     cb.position.y = 0.145;
     spin.add(box, handle, ca, cb);
+  } else if (pk.kind === 'armor') {
+    // Tactical Kevlar ballistic vest pickup
+    const vestMat = new THREE.MeshLambertMaterial({ color: 0x1d4ed8 });
+    const plateMat = new THREE.MeshLambertMaterial({ color: 0x60a5fa });
+    const strapMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+    const body = new THREE.Mesh(vestBodyGeo, vestMat);
+    const plate = new THREE.Mesh(vestPlateGeo, plateMat);
+    plate.position.y = 0.02;
+    const strapL = new THREE.Mesh(vestStrapGeo, strapMat);
+    strapL.position.set(-0.12, 0.24, 0);
+    const strapR = new THREE.Mesh(vestStrapGeo, strapMat);
+    strapR.position.set(0.12, 0.24, 0);
+    const belt = new THREE.Mesh(vestBeltGeo, strapMat);
+    belt.position.y = -0.15;
+    spin.add(body, plate, strapL, strapR, belt);
+    const ring = new THREE.Mesh(
+      beaconRingGeo,
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.72, depthWrite: false }),
+    );
+    ring.position.y = 0.03;
+    g.add(ring);
+  } else if (pk.kind === 'thorns') {
+    // Rare Spiked Thorns Armor pickup
+    const bodyMat = new THREE.MeshLambertMaterial({ color: 0x4c1d95 });
+    const plateMat = new THREE.MeshLambertMaterial({ color: 0x9333ea });
+    const trimMat = new THREE.MeshLambertMaterial({ color: 0xfacc15 });
+    const spikeMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+    const body = new THREE.Mesh(vestBodyGeo, bodyMat);
+    const plate = new THREE.Mesh(vestPlateGeo, plateMat);
+    plate.position.y = 0.02;
+    const strapL = new THREE.Mesh(vestStrapGeo, trimMat);
+    strapL.position.set(-0.12, 0.24, 0);
+    const strapR = new THREE.Mesh(vestStrapGeo, trimMat);
+    strapR.position.set(0.12, 0.24, 0);
+    const belt = new THREE.Mesh(vestBeltGeo, trimMat);
+    belt.position.y = -0.15;
+    spin.add(body, plate, strapL, strapR, belt);
+    // Protruding front, back, and shoulder spikes
+    const spikeSpecs: [number, number, number, number, number, number][] = [
+      [-0.08, 0.06, 0.16, Math.PI / 2, 0, 0],
+      [0.08, 0.06, 0.16, Math.PI / 2, 0, 0],
+      [0, -0.05, 0.16, Math.PI / 2, 0, 0],
+      [-0.08, 0.06, -0.16, -Math.PI / 2, 0, 0],
+      [0.08, 0.06, -0.16, -Math.PI / 2, 0, 0],
+      [-0.18, 0.24, 0, 0, 0, 0.55],
+      [0.18, 0.24, 0, 0, 0, -0.55],
+    ];
+    for (const [sx, sy, sz, rx, ry, rz] of spikeSpecs) {
+      const sp = new THREE.Mesh(thornSpikeGeo, spikeMat);
+      sp.position.set(sx, sy, sz);
+      sp.rotation.set(rx, ry, rz);
+      spin.add(sp);
+    }
+    const ring = new THREE.Mesh(
+      beaconRingGeo,
+      new THREE.MeshBasicMaterial({ color: 0xc084fc, transparent: true, opacity: 0.85, depthWrite: false }),
+    );
+    ring.position.y = 0.03;
+    g.add(ring);
   } else {
     const box = new THREE.Mesh(weaponCrateGeo, new THREE.MeshLambertMaterial({ color: 0x0284c7 }));
     const trimTop = new THREE.Mesh(weaponTrimGeo, new THREE.MeshLambertMaterial({ color: 0x1e293b }));

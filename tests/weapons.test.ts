@@ -1,7 +1,22 @@
 import { describe, expect, it } from 'vitest';
+import { DT } from '../src/config/balance';
+import { MAPS } from '../src/config/maps';
 import { warehouse } from '../src/config/maps/warehouse';
-import { WEAPONS } from '../src/config/weapons';
+import {
+  WEAPONS,
+  ammoPerCrateFor,
+  chargeTimeFor,
+  damageFor,
+  explosionRadiusFor,
+  fireIntervalFor,
+  maxAmmoFor,
+  pelletsFor,
+  placeHpFor,
+  rangeFor,
+} from '../src/config/weapons';
 import { World } from '../src/sim/World';
+import { MINE_TRIGGER_DELAY } from '../src/sim/systems/explosions';
+import { ZOMBIE_ATTACK_ANIM, ZOMBIE_ATTACK_HIT_FRAC } from '../src/sim/systems/zombieAI';
 import { DEFAULT_SETTINGS, WEAPON_ORDER, emptyInput, type PlayerInput, type WeaponId } from '../src/sim/types';
 
 function createArenaWorld(): World {
@@ -250,14 +265,23 @@ describe('weapons and explosions', () => {
     p.y = p.prevY = 14.5;
     p.invuln = 0;
 
-    // Melee walker right beside the player
+    // Melee walker right beside the player: starts attack windup first without instant damage
+    const startHp = p.hp;
     const walker = w.spawnZombie('walker', 15.1, 14.5);
     walker.attackCd = 0;
     w.step(new Map([[1, emptyInput()]]));
     expect(walker.state).toBe('attack');
     expect(walker.stateTimer).toBeGreaterThan(0);
+    expect(p.hp).toBe(startHp);
 
-    // Step until attack animation completes and returns to chase
+    // Step until the attack animation reaches its hit frame -> damage connects
+    const hitTick = Math.ceil((ZOMBIE_ATTACK_ANIM * ZOMBIE_ATTACK_HIT_FRAC) / DT) + 2;
+    for (let i = 0; i < hitTick; i++) {
+      w.step(new Map([[1, emptyInput()]]));
+    }
+    expect(p.hp).toBeLessThan(startHp);
+
+    // Finish the rest of the animation and verify it returns to chase
     for (let i = 0; i < 30; i++) {
       walker.attackCd = 5;
       w.step(new Map([[1, emptyInput()]]));
@@ -265,11 +289,240 @@ describe('weapons and explosions', () => {
     expect(walker.state).toBe('chase');
     expect(walker.stateTimer).toBe(0);
 
+    // Dodging away before the hit frame avoids damage completely
+    const hpBeforeDodge = p.hp;
+    walker.attackCd = 0;
+    walker.x = walker.prevX = 15.1;
+    walker.y = walker.prevY = 14.5;
+    w.step(new Map([[1, emptyInput()]]));
+    expect(walker.state).toBe('attack');
+    expect(p.hp).toBe(hpBeforeDodge);
+    // Player pulls far away before strike connects
+    p.x = p.prevX = 11.5;
+    for (let i = 0; i < hitTick + 5; i++) {
+      w.step(new Map([[1, emptyInput()]]));
+    }
+    expect(p.hp).toBe(hpBeforeDodge);
+
     // Ranged spitter within sight triggers 'spit' animation state
+    p.x = p.prevX = 14.5;
     const spitter = w.spawnZombie('spitter', 19.5, 14.5);
     spitter.rangedCd = 0;
     w.step(new Map([[1, emptyInput()]]));
     expect(spitter.state).toBe('spit');
     expect(spitter.stateTimer).toBeGreaterThan(0);
+  });
+
+  it('never double-fires shorter than weapon cooldown after an idle pause', () => {
+    const w = createArenaWorld();
+    const p = w.players[0];
+    p.x = p.prevX = 14.5;
+    p.y = p.prevY = 14.5;
+
+    // Wait 1.5 seconds idle before pressing fire
+    for (let i = 0; i < 90; i++) {
+      w.step(new Map([[1, emptyInput()]]));
+    }
+    expect(p.cooldown).toBe(0);
+
+    const fireInp: PlayerInput = { ...emptyInput(), aimX: 1, aimY: 0, fire: true };
+    const shotTicks: number[] = [];
+    for (let i = 0; i < 45; i++) {
+      const evs = w.step(new Map([[1, fireInp]]));
+      if (evs.some((e) => e.t === 'muzzle')) shotTicks.push(i);
+    }
+    expect(shotTicks.length).toBeGreaterThanOrEqual(2);
+    const minTicks = Math.floor(fireIntervalFor(WEAPONS.pistol, 1) / DT);
+    expect(shotTicks[1] - shotTicks[0]).toBeGreaterThanOrEqual(minTicks);
+
+    // Same check with shotgun after another idle pause
+    giveWeapon(w, 'shotgun', 10);
+    for (let i = 0; i < 90; i++) {
+      w.step(new Map([[1, emptyInput()]]));
+    }
+    const sgTicks: number[] = [];
+    for (let i = 0; i < 65; i++) {
+      const evs = w.step(new Map([[1, fireInp]]));
+      if (evs.some((e) => e.t === 'muzzle')) sgTicks.push(i);
+    }
+    expect(sgTicks.length).toBe(2);
+    expect(sgTicks[1] - sgTicks[0]).toBeGreaterThanOrEqual(Math.floor(fireIntervalFor(WEAPONS.shotgun, 1) / DT));
+  });
+
+  it('applies staged per-weapon upgrades across fire rate, ammo, range, pellets, radius, HP, and charge time', () => {
+    // Uzi starts slower and ramps fire rate, range, damage, and capacity across Lv.1..4
+    expect(fireIntervalFor(WEAPONS.uzi, 1)).toBeGreaterThan(fireIntervalFor(WEAPONS.uzi, 2));
+    expect(fireIntervalFor(WEAPONS.uzi, 2)).toBeGreaterThan(fireIntervalFor(WEAPONS.uzi, 3));
+    expect(fireIntervalFor(WEAPONS.uzi, 3)).toBeGreaterThan(fireIntervalFor(WEAPONS.uzi, 4));
+    expect(rangeFor(WEAPONS.uzi, 4)).toBeGreaterThan(rangeFor(WEAPONS.uzi, 1));
+    expect(maxAmmoFor(WEAPONS.uzi, 4)).toBeGreaterThan(maxAmmoFor(WEAPONS.uzi, 1));
+    expect(ammoPerCrateFor(WEAPONS.uzi, 4)).toBeGreaterThan(ammoPerCrateFor(WEAPONS.uzi, 1));
+    expect(damageFor(WEAPONS.uzi, 4)).toBeGreaterThan(damageFor(WEAPONS.uzi, 1));
+
+    // Shotgun gains more pellets & range at higher levels in actual simulation
+    const w = createArenaWorld();
+    giveWeapon(w, 'shotgun', 20);
+    const p = w.players[0];
+    p.x = p.prevX = 14.5;
+    p.y = p.prevY = 14.5;
+    const sgIdx = WEAPON_ORDER.indexOf('shotgun');
+    p.levels[sgIdx] = 4;
+    const evs = w.step(new Map([[1, { ...emptyInput(), aimX: 1, aimY: 0, fire: true }]]));
+    expect(evs.filter((e) => e.t === 'shot').length).toBe(pelletsFor(WEAPONS.shotgun, 4));
+    expect(pelletsFor(WEAPONS.shotgun, 4)).toBeGreaterThan(pelletsFor(WEAPONS.shotgun, 1));
+
+    // Barricade gains HP at higher levels when placed
+    giveWeapon(w, 'barricade', 5);
+    const barIdx = WEAPON_ORDER.indexOf('barricade');
+    p.levels[barIdx] = 4;
+    p.cooldown = 0;
+    w.step(new Map([[1, { ...emptyInput(), aimX: 1, aimY: 0, fire: true }]]));
+    expect(w.placeables[0].maxHp).toBe(placeHpFor(WEAPONS.barricade, 4));
+    expect(w.placeables[0].maxHp).toBeGreaterThan(placeHpFor(WEAPONS.barricade, 1));
+
+    // Explosives & Railgun scale radius / charge speed
+    expect(explosionRadiusFor(WEAPONS.rocket, 4)).toBeGreaterThan(explosionRadiusFor(WEAPONS.rocket, 1));
+    expect(explosionRadiusFor(WEAPONS.grenade, 4)).toBeGreaterThan(explosionRadiusFor(WEAPONS.grenade, 1));
+    expect(chargeTimeFor(WEAPONS.railgun, 4)).toBeLessThan(chargeTimeFor(WEAPONS.railgun, 1));
+  });
+
+  it('supports pickable Kevlar armor absorption and Thorns armor damage reflection', () => {
+    const w = createArenaWorld();
+    const p = w.players[0];
+    p.x = p.prevX = 14.5;
+    p.y = p.prevY = 14.5;
+    p.invuln = 0;
+
+    // Pick up Kevlar armor
+    w.spawnPickup('armor', 14.5, 14.5, null, 20);
+    w.step(new Map([[1, emptyInput()]]));
+    expect(p.armorKind).toBe('kevlar');
+    expect(p.armor).toBe(60);
+
+    // Take 20 dmg -> 70% (14) absorbed by Kevlar, 30% (6) to HP
+    w.damagePlayer(p, 20, -1, false);
+    expect(p.armor).toBeCloseTo(46, 3);
+    expect(p.hp).toBeCloseTo(94, 3);
+
+    // Upgrade to Thorns armor; picking up another Kevlar later preserves Thorns
+    w.spawnPickup('thorns', 14.5, 14.5, null, 20);
+    w.step(new Map([[1, emptyInput()]]));
+    expect(p.armorKind).toBe('thorns');
+    expect(p.armor).toBe(100);
+
+    p.armor = 50;
+    w.spawnPickup('armor', 14.5, 14.5, null, 20);
+    w.step(new Map([[1, emptyInput()]]));
+    expect(p.armorKind).toBe('thorns');
+    expect(p.armor).toBe(100);
+
+    // Melee brute strikes player -> armor absorbs 60% and reflects heavy dmg + knockback back to brute
+    const brute = w.spawnZombie('brute', 15.2, 14.5);
+    const bruteStartHp = brute.hp;
+    brute.attackCd = 0;
+    const hitTick = Math.ceil((ZOMBIE_ATTACK_ANIM * ZOMBIE_ATTACK_HIT_FRAC) / DT) + 3;
+    let sawThorns = false;
+    for (let i = 0; i < hitTick; i++) {
+      const evs = w.step(new Map([[1, emptyInput()]]));
+      if (evs.some((e) => e.t === 'thorns')) sawThorns = true;
+    }
+    expect(sawThorns).toBe(true);
+    expect(brute.hp).toBeLessThan(bruteStartHp - 30);
+    expect(p.armor).toBeLessThan(100);
+
+    // Boss death drops a thorns pickup
+    const boss = w.spawnZombie('boss', 18.5, 14.5);
+    w.killZombie(boss, p.id);
+    expect(w.pickups.some((pk) => pk.kind === 'thorns')).toBe(true);
+  });
+
+  it('does not chain-detonate mines from explosions and delays mine blast after being stepped on', () => {
+    const w = createArenaWorld();
+    const p = w.players[0];
+    p.x = p.prevX = 12.5;
+    p.y = p.prevY = 14.5;
+    p.invuln = 0;
+
+    // Place an armed mine right next to a barrel
+    const mineId = w.newId();
+    w.placeables.push({
+      id: mineId, kind: 'mine', cx: 16, cy: 14, x: 16.5, y: 14.5, hp: 1, maxHp: 1, owner: 1, armTimer: 0, fuse: 0, fuseOwner: 1,
+    });
+    w.grid.occupy(16, 14, mineId, 'mine');
+
+    // Explode right beside the mine -> mine must NOT chain-detonate
+    w.explode({ x: 15.5, y: 14.5, r: 3.5, dmg: 180, owner: 1 });
+    for (let i = 0; i < 30; i++) {
+      w.step(new Map([[1, emptyInput()]]));
+    }
+    const mine = w.placeables.find((pl) => pl.id === mineId);
+    expect(mine).toBeDefined();
+    expect(mine!.fuse).toBe(0);
+
+    // Zombie steps onto the mine -> starts fuse delay, does NOT explode immediately
+    w.spawnZombie('walker', 16.5, 14.5);
+    const evStep = w.step(new Map([[1, emptyInput()]]));
+    expect(evStep.some((e) => e.t === 'explosion')).toBe(false);
+    expect(mine!.fuse).toBeGreaterThan(0);
+
+    // Wait through MINE_TRIGGER_DELAY -> mine explodes
+    let exploded = false;
+    const delayTicks = Math.ceil(MINE_TRIGGER_DELAY / DT) + 2;
+    for (let i = 0; i < delayTicks && !exploded; i++) {
+      const evs = w.step(new Map([[1, emptyInput()]]));
+      if (evs.some((e) => e.t === 'explosion')) exploded = true;
+    }
+    expect(exploded).toBe(true);
+    expect(w.placeables.some((pl) => pl.id === mineId)).toBe(false);
+  });
+
+  it('damages players standing inside rocket, barrel, and mine blast radii even with friendly fire off', () => {
+    const w = createArenaWorld();
+    const p = w.players[0];
+    p.x = p.prevX = 14.5;
+    p.y = p.prevY = 14.5;
+    p.invuln = 0;
+
+    // 1. Barrel explosion near player
+    const hp0 = p.hp;
+    const bId = w.newId();
+    w.placeables.push({
+      id: bId, kind: 'barrel', cx: 15, cy: 14, x: 15.5, y: 14.5, hp: 10, maxHp: 25, owner: 1, armTimer: 0, fuse: 0, fuseOwner: 1,
+    });
+    w.grid.occupy(15, 14, bId, 'barrel');
+    w.step(new Map([[1, { ...emptyInput(), aimX: 1, aimY: 0, fire: true }]]));
+    expect(p.hp).toBeLessThan(hp0);
+
+    // 2. Mine explosion near player
+    p.hp = p.maxHp;
+    const mId = w.newId();
+    w.placeables.push({
+      id: mId, kind: 'mine', cx: 15, cy: 14, x: 15.5, y: 14.5, hp: 1, maxHp: 1, owner: 1, armTimer: 0, fuse: 0.01, fuseOwner: 1,
+    });
+    w.grid.occupy(15, 14, mId, 'mine');
+    w.step(new Map([[1, emptyInput()]]));
+    expect(p.hp).toBeLessThan(p.maxHp);
+
+    // 3. Rocket explosion near player
+    p.hp = p.maxHp;
+    w.explode({ x: 15.5, y: 14.5, r: 3.4, dmg: 220, owner: 1 });
+    expect(p.hp).toBeLessThan(p.maxHp);
+  });
+
+  it('has expanded playable dimensions and valid spawns across all maps', () => {
+    for (const m of MAPS) {
+      expect(m.size[0]).toBeGreaterThanOrEqual(50);
+      expect(m.size[1]).toBeGreaterThanOrEqual(38);
+      expect(m.tiles.length).toBe(m.size[1]);
+      expect(m.tiles[0].length).toBe(m.size[0]);
+      const w = new World({
+        map: m,
+        settings: { ...DEFAULT_SETTINGS, mapId: m.id, mode: m.modes[0] },
+        players: [{ id: 1, slot: 0, name: 'P1', group: 0, aimAssist: false }],
+        seed: 7,
+      });
+      expect(w.grid.playerSpawns.length).toBeGreaterThanOrEqual(4);
+      expect(w.grid.zombieSpawns.length).toBeGreaterThanOrEqual(8);
+    }
   });
 });

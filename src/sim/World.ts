@@ -48,7 +48,8 @@ export function createPlayer(spec: PlayerSpec, x: number, y: number): Player {
   return {
     id: spec.id, slot: spec.slot, name: spec.name,
     x, y, prevX: x, prevY: y, angle: -Math.PI / 2, radius: PLAYER.radius,
-    hp: PLAYER.maxHp, maxHp: PLAYER.maxHp, alive: true, downed: false, downTimer: 0, reviveProgress: 0,
+    hp: PLAYER.maxHp, maxHp: PLAYER.maxHp, armor: 0, maxArmor: PLAYER.maxArmor, armorKind: 'none',
+    alive: true, downed: false, downTimer: 0, reviveProgress: 0,
     respawnTimer: 0, invuln: 1, weapon: 'pistol', placeItem: null, ammo, unlocked: 1,
     levels: WEAPON_ORDER.map(() => 1), cooldown: 0, charge: 0, combo: 0, comboTimer: 0, bestCombo: 0,
     kills: 0, deaths: 0, score: 0, hurtFlash: 0, moving: false, walkPhase: 0, firing: 10, lastSeq: 0, burn: 0,
@@ -238,7 +239,7 @@ export class World implements ViewState {
       h.life -= dt;
       for (const p of this.players) {
         if (!this.isTargetable(p)) continue;
-        if ((p.x - h.x) ** 2 + (p.y - h.y) ** 2 < (h.radius + p.radius * 0.5) ** 2) this.damagePlayer(p, 11 * dt, -1, false);
+        if ((p.x - h.x) ** 2 + (p.y - h.y) ** 2 < (h.radius + p.radius * 0.5) ** 2) this.damagePlayer(p, 11 * dt, -1, false, undefined, false);
       }
     }
   }
@@ -253,7 +254,7 @@ export class World implements ViewState {
     for (const p of this.players) {
       if (p.burn > 0) {
         p.burn -= dt;
-        this.damagePlayer(p, 8 * dt, -2, false);
+        this.damagePlayer(p, 8 * dt, -2, false, undefined, false);
       }
     }
   }
@@ -276,7 +277,7 @@ export class World implements ViewState {
     const z: Zombie = {
       id: this.newId(), kind, x, y, prevX: x, prevY: y, vx: 0, vy: 0, angle: this.rng.range(0, Math.PI * 2),
       radius: d.radius, hp: d.hp * hpMul, maxHp: d.hp * hpMul, speed: d.speed * speedMul * this.rng.range(0.9, 1.1),
-      attackCd: 0, rangedCd: d.ranged ? this.rng.range(0.5, d.ranged.interval) : 0, specialCd: 3, state: 'chase', stateTimer: 0,
+      attackCd: 0, rangedCd: d.ranged ? this.rng.range(0.5, d.ranged.interval) : 0, specialCd: 3, state: 'chase', stateTimer: 0, attackHit: false,
       burn: 0, burnOwner: -1, hurtFlash: 0, walkPhase: this.rng.range(0, 6), lastHitBy: -1, wanderX: x, wanderY: y,
     };
     this.zombies.push(z);
@@ -293,16 +294,17 @@ export class World implements ViewState {
 
   /**
    * How much of a hit from `by` (player id, -1 zombie, -2 environment/burn) applies to `victim`.
-   * Co-op: friendly fire off -> 0; on -> bullets 50 %, explosions 100 %, own explosions 50 %.
-   * Deathmatch: everyone else 100 %, own explosions 50 %.
+   * Explosions (rockets, barrels, mines, grenades) always damage any player in blast radius
+   * (50% self / co-op non-FF, 100% DM or co-op FF on).
+   * Bullets/flames: DM 100%, co-op FF on 50%, co-op FF off 0%.
    */
   playerDamageScale(by: number, victim: Player, explosive: boolean): number {
     if (by < 0) return 1;
     const dm = this.settings.mode === 'deathmatch';
-    if (by === victim.id) return explosive && (dm || this.settings.friendlyFire) ? 0.5 : 0;
+    if (by === victim.id) return explosive ? 0.5 : 0;
     if (dm) return 1;
-    if (!this.settings.friendlyFire) return 0;
-    return explosive ? 1 : 0.5;
+    if (explosive) return this.settings.friendlyFire ? 1 : 0.5;
+    return this.settings.friendlyFire ? 0.5 : 0;
   }
 
   /** Can bullets fired by `by` hit `victim` at all? (otherwise they pass through) */
@@ -311,15 +313,58 @@ export class World implements ViewState {
     return this.settings.mode === 'deathmatch' || this.settings.friendlyFire;
   }
 
-  damagePlayer(p: Player, dmg: number, by: number, explosive: boolean): void {
+  damagePlayer(p: Player, dmg: number, by: number, explosive: boolean, attackerZombie?: Zombie, reflectable = true): void {
     if (!p.alive || p.downed || p.invuln > 0 || this.gameOver || dmg <= 0) return;
     const s = this.playerDamageScale(by, p, explosive);
     if (s <= 0) return;
-    p.hp -= dmg * s;
-    if (p.hurtFlash <= 0) this.emit({ t: 'phurt', pid: p.id, dmg: Math.round(dmg * s) });
+
+    const incoming = dmg * s;
+    let hpDmg = incoming;
+    let reflected = false;
+
+    if (p.armor > 0) {
+      const isThorns = p.armorKind === 'thorns';
+      const absorbRatio = isThorns ? PLAYER.thornsAbsorb : PLAYER.kevlarAbsorb;
+      const absorbed = Math.min(p.armor, incoming * absorbRatio);
+      p.armor = Math.max(0, p.armor - absorbed);
+      hpDmg = Math.max(0, incoming - absorbed);
+      if (isThorns && absorbed > 0 && reflectable) {
+        reflected = true;
+      }
+      if (p.armor <= 0) {
+        p.armor = 0;
+        p.armorKind = 'none';
+      }
+    }
+
+    p.hp -= hpDmg;
+    if (p.hurtFlash <= 0) this.emit({ t: 'phurt', pid: p.id, dmg: Math.round(hpDmg) });
     p.hurtFlash = 0.2;
+
+    if (reflected) {
+      if (attackerZombie && attackerZombie.hp > 0) {
+        const dx = attackerZombie.x - p.x;
+        const dy = attackerZombie.y - p.y;
+        const d = Math.max(1e-4, Math.hypot(dx, dy));
+        const nx = dx / d;
+        const ny = dy / d;
+        const reflectDmg = Math.max(12, incoming * PLAYER.thornsReflectZombie);
+        this.damageZombie(attackerZombie, reflectDmg, p.id, nx * PLAYER.thornsKnockback, ny * PLAYER.thornsKnockback);
+        this.emit({ t: 'hit', x: attackerZombie.x, y: attackerZombie.y, target: 'zombie', a: Math.atan2(ny, nx) });
+        this.emit({ t: 'thorns', x: p.x, y: p.y, tx: attackerZombie.x, ty: attackerZombie.y });
+      } else if (by >= 0 && by !== p.id) {
+        const attacker = this.getPlayer(by);
+        if (attacker && this.isTargetable(attacker)) {
+          this.damagePlayer(attacker, incoming * PLAYER.thornsReflectPlayer, p.id, false, undefined, false);
+          this.emit({ t: 'thorns', x: p.x, y: p.y, tx: attacker.x, ty: attacker.y });
+        }
+      }
+    }
+
     if (p.hp <= 0) {
       p.hp = 0;
+      p.armor = 0;
+      p.armorKind = 'none';
       if (this.mode.kind === 'survival') onPlayerKilledSurvival(this, p, by);
       else onPlayerKilledDM(this, this.mode, p, by);
     }

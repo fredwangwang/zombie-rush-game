@@ -61,6 +61,8 @@ export function updateDeathmatch(world: World, m: DeathmatchState, dt: number): 
       p.alive = true;
       p.downed = false;
       p.hp = p.maxHp;
+      p.armor = 0;
+      p.armorKind = 'none';
       p.invuln = PLAYER.spawnInvuln;
       p.x = p.prevX = sp.x;
       p.y = p.prevY = sp.y;

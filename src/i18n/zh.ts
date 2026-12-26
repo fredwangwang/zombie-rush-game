@@ -80,6 +80,10 @@ export const zh = {
   'hud.bossIncoming': '警告：屠夫 BOSS 来袭！',
   'hud.friendlyFireOn': '友军伤害已开启',
   'hud.placeHint': '右键/E 放置',
+  'hud.armor': '防弹衣',
+  'hud.thorns': '反伤甲',
+  'hud.pickupArmor': '拾取防弹衣！',
+  'hud.pickupThorns': '拾取反伤甲！',
 
   'weapon.pistol': '手枪',
   'weapon.uzi': '冲锋枪',

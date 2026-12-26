@@ -27,7 +27,11 @@ describe('snapshot binary codec', () => {
     w.players[0].angle = 2.13;
     w.players[0].kills = 17;
     w.players[0].score = 4850;
+    w.players[0].armor = 60;
+    w.players[0].armorKind = 'kevlar';
     w.players[0].lastSeq = 1234;
+    w.players[1].armor = 85;
+    w.players[1].armorKind = 'thorns';
 
     const z1 = w.spawnZombie('devil', 21.44, 9.81);
     z1.angle = 4.2;
@@ -39,6 +43,8 @@ describe('snapshot binary codec', () => {
       id: pid, kind: 'barrel', cx: 15, cy: 14, x: 15.5, y: 14.5, hp: 25, maxHp: 25, owner: 1, armTimer: 0, fuse: 0.1, fuseOwner: 1,
     });
     w.spawnPickup('weapon', 11.25, 13.75, 'rocket', -1, 0);
+    w.spawnPickup('armor', 12.5, 14.0, null, 20);
+    w.spawnPickup('thorns', 13.5, 14.0, null, 20);
     w.hazards.push({ id: w.newId(), kind: 'acid', x: 19.5, y: 16.5, radius: 1.35, life: 4, maxLife: 5.5 });
 
     const bytes = encodeSnapshot(w, null);
@@ -52,7 +58,11 @@ describe('snapshot binary codec', () => {
     expect(angleDist(snap.players[0].angle, 2.13)).toBeLessThanOrEqual(0.03);
     expect(snap.players[0].kills).toBe(17);
     expect(snap.players[0].score).toBe(4850);
+    expect(snap.players[0].armor).toBe(60);
+    expect(snap.players[0].armorKind).toBe('kevlar');
     expect(snap.players[0].lastSeq).toBe(1234);
+    expect(snap.players[1].armor).toBe(85);
+    expect(snap.players[1].armorKind).toBe('thorns');
 
     expect(snap.zombies.length).toBe(2);
     const dz1 = snap.zombies.find((z) => z.id === z1.id)!;
@@ -67,8 +77,10 @@ describe('snapshot binary codec', () => {
     expect(snap.placeables.length).toBe(1);
     expect(snap.placeables[0].kind).toBe('barrel');
     expect(snap.placeables[0].fuse).toBe(true);
-    expect(snap.pickups.length).toBe(1);
+    expect(snap.pickups.length).toBe(3);
     expect(snap.pickups[0].weapon).toBe('rocket');
+    expect(snap.pickups[1].kind).toBe('armor');
+    expect(snap.pickups[2].kind).toBe('thorns');
     expect(snap.hazards.length).toBe(1);
   });
 

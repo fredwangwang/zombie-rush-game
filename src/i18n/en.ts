@@ -82,6 +82,10 @@ export const en: Record<TranslationKey, string> = {
   'hud.bossIncoming': 'WARNING: ABOMINATION BOSS!',
   'hud.friendlyFireOn': 'Friendly Fire ON',
   'hud.placeHint': 'RMB/E Place',
+  'hud.armor': 'ARMOR',
+  'hud.thorns': 'THORNS',
+  'hud.pickupArmor': 'KEVLAR ARMOR EQUIPPED!',
+  'hud.pickupThorns': 'THORNS ARMOR EQUIPPED!',
 
   'weapon.pistol': 'Pistol',
   'weapon.uzi': 'Uzi',

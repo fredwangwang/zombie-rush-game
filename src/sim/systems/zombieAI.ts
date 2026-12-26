@@ -7,7 +7,9 @@ import type { World } from '../World';
 import { circleOverlapsCell, moveCircle, resolveWalls } from './collision';
 import { damagePlaceable } from './explosions';
 
-export const ZOMBIE_ATTACK_ANIM = 0.36;
+export const ZOMBIE_ATTACK_ANIM = 0.42;
+/** Normalized progress (0..1) through the melee animation when the strike connects. */
+export const ZOMBIE_ATTACK_HIT_FRAC = 0.42;
 export const ZOMBIE_SPIT_ANIM = 0.34;
 
 function findPropAt(world: World, cx: number, cy: number): Placeable | null {
@@ -123,7 +125,7 @@ function updateBoss(world: World, z: Zombie, dt: number): boolean {
     for (const p of world.players) {
       if (!world.isTargetable(p)) continue;
       if (Math.hypot(p.x - z.x, p.y - z.y) <= z.radius + p.radius + 0.25 && z.attackCd <= 0) {
-        world.damagePlayer(p, BOSS_ABILITIES.chargeDamage, -1, false);
+        world.damagePlayer(p, BOSS_ABILITIES.chargeDamage, -1, false, z);
         z.attackCd = 0.5;
       }
     }
@@ -142,7 +144,7 @@ function updateBoss(world: World, z: Zombie, dt: number): boolean {
         if (!world.isTargetable(p)) continue;
         const d = Math.hypot(p.x - z.x, p.y - z.y);
         if (d <= BOSS_ABILITIES.slamRadius + p.radius) {
-          world.damagePlayer(p, BOSS_ABILITIES.slamDamage * Math.max(0.4, 1 - d / BOSS_ABILITIES.slamRadius), -1, true);
+          world.damagePlayer(p, BOSS_ABILITIES.slamDamage * Math.max(0.4, 1 - d / BOSS_ABILITIES.slamRadius), -1, true, z);
         }
       }
       for (const pl of world.placeables) {
@@ -187,6 +189,45 @@ function updateBoss(world: World, z: Zombie, dt: number): boolean {
   return false;
 }
 
+function resolveZombieMeleeHit(world: World, z: Zombie): void {
+  const def = ZOMBIES[z.kind];
+  const fx = Math.cos(z.angle);
+  const fy = Math.sin(z.angle);
+
+  // Check if any targetable player is still in strike reach & front arc when the swing lands
+  if (def.damage > 0) {
+    let hitPlayer = null;
+    let bestD2 = Infinity;
+    for (const p of world.players) {
+      if (!world.isTargetable(p)) continue;
+      const dx = p.x - z.x;
+      const dy = p.y - z.y;
+      const reach = z.radius + p.radius + 0.42;
+      const d2 = dx * dx + dy * dy;
+      if (d2 > reach * reach) continue;
+      const d = Math.sqrt(d2);
+      const closeEnough = d <= z.radius + p.radius + 0.16;
+      const inFront = d > 1e-4 && (dx * fx + dy * fy) / d >= 0.15;
+      if ((closeEnough || inFront) && d2 < bestD2) {
+        bestD2 = d2;
+        hitPlayer = p;
+      }
+    }
+    if (hitPlayer) {
+      world.damagePlayer(hitPlayer, def.damage, -1, false, z);
+      return;
+    }
+  }
+
+  // Otherwise check if a blocking barricade / barrel is in front of the swing
+  const prop = blockingProp(world, z, fx, fy);
+  if (prop) {
+    damagePlaceable(world, prop, def.propDamage, -1);
+    const ha = Math.atan2(prop.y - z.y, prop.x - z.x);
+    world.emit({ t: 'hit', x: z.x + Math.cos(ha) * z.radius, y: z.y + Math.sin(ha) * z.radius, target: 'prop', a: ha });
+  }
+}
+
 export function updateZombies(world: World, dt: number): void {
   const damp = Math.exp(-8.5 * dt);
   for (const z of world.zombies) {
@@ -196,7 +237,14 @@ export function updateZombies(world: World, dt: number): void {
     z.hurtFlash = Math.max(0, z.hurtFlash - dt);
     if (z.state === 'attack' || z.state === 'spit') {
       z.stateTimer = Math.max(0, z.stateTimer - dt);
-      if (z.stateTimer <= 0) z.state = 'chase';
+      if (z.state === 'attack' && !z.attackHit && z.stateTimer <= ZOMBIE_ATTACK_ANIM * (1 - ZOMBIE_ATTACK_HIT_FRAC)) {
+        z.attackHit = true;
+        resolveZombieMeleeHit(world, z);
+      }
+      if (z.stateTimer <= 0) {
+        z.state = 'chase';
+        z.attackHit = false;
+      }
     }
 
     // Apply knockback
@@ -270,36 +318,44 @@ export function updateZombies(world: World, dt: number): void {
     if (z.hurtFlash > 0 || kSpd > 0.6) {
       moveScale *= z.kind === 'boss' ? 0.85 : z.kind === 'brute' ? 0.35 : 0.08;
     }
+    if (z.state === 'attack') {
+      // Plant/slow down while executing melee swing so the windup and lunge read clearly
+      moveScale *= 0.2;
+    }
 
     const [sx, sy] = steerDir(world, z, target.x, target.y, dist);
     if (moveScale > 0) {
       moveCircle(world.grid, z, z.radius, sx * z.speed * moveScale * dt, sy * z.speed * moveScale * dt);
       z.walkPhase += dt * (4 + z.speed * 3) * moveScale;
     }
-    z.angle = Math.atan2(dist < 3.5 ? dy : sy, dist < 3.5 ? dx : sx);
-
-    // Melee vs target player
-    if (def.damage > 0 && dist <= z.radius + target.radius + 0.28 && z.attackCd <= 0) {
+    if (z.state !== 'attack') {
+      z.angle = Math.atan2(dist < 3.5 ? dy : sy, dist < 3.5 ? dx : sx);
+    } else if (!z.attackHit && z.stateTimer > ZOMBIE_ATTACK_ANIM * 0.72) {
+      // Briefly track target during early windup, then lock strike direction
       z.angle = Math.atan2(dy, dx);
-      world.damagePlayer(target, def.damage, -1, false);
+    }
+
+    // Start melee swing vs target player (damage lands on animation hit frame)
+    if (z.state !== 'attack' && def.damage > 0 && dist <= z.radius + target.radius + 0.28 && z.attackCd <= 0) {
+      z.angle = Math.atan2(dy, dx);
       z.attackCd = def.attackInterval;
       z.state = 'attack';
       z.stateTimer = ZOMBIE_ATTACK_ANIM;
+      z.attackHit = false;
       world.emit({ t: 'zattack', x: z.x, y: z.y });
       continue;
     }
 
-    // Melee vs blocking barricade / barrel
-    if (z.attackCd <= 0) {
+    // Start melee swing vs blocking barricade / barrel
+    if (z.state !== 'attack' && z.attackCd <= 0) {
       const prop = blockingProp(world, z, sx, sy);
       if (prop) {
         const ha = Math.atan2(prop.y - z.y, prop.x - z.x);
         z.angle = ha;
-        damagePlaceable(world, prop, def.propDamage, -1);
         z.attackCd = def.attackInterval;
         z.state = 'attack';
         z.stateTimer = ZOMBIE_ATTACK_ANIM;
-        world.emit({ t: 'hit', x: z.x + Math.cos(ha) * z.radius, y: z.y + Math.sin(ha) * z.radius, target: 'prop', a: ha });
+        z.attackHit = false;
         world.emit({ t: 'zattack', x: z.x, y: z.y });
       }
     }

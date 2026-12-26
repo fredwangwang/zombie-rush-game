@@ -28,10 +28,12 @@ describe('combo system', () => {
       }
     }
 
-    // Pistol (unlock 0) should reach level 3 at combo 60
-    expect(p.levels[0]).toBe(3);
-    // Uzi (unlock 5) should reach level 3 at combo 65
-    expect(p.levels[1]).toBe(3);
+    // Pistol (unlock 0) reaches max level 4 at combo 45 (0 + 15*3)
+    expect(p.levels[0]).toBe(4);
+    // Uzi (unlock 5) reaches max level 4 at combo 50 (5 + 15*3)
+    expect(p.levels[1]).toBe(4);
+    // Shotgun (unlock 10) reaches max level 4 at combo 55 (10 + 15*3)
+    expect(p.levels[2]).toBe(4);
     expect(p.bestCombo).toBe(65);
   });
 

@@ -1,4 +1,13 @@
-import { damageFor, type WeaponDef } from '../../config/weapons';
+import {
+  damageFor,
+  explosionRadiusFor,
+  knockbackFor,
+  pelletsFor,
+  projSpeedFor,
+  rangeFor,
+  spreadDegFor,
+  type WeaponDef,
+} from '../../config/weapons';
 import type { Placeable, Player, Projectile, Zombie } from '../types';
 import type { World } from '../World';
 import { rayAABB, rayCircle } from './collision';
@@ -14,12 +23,12 @@ function angleDiff(a: number, b: number): number {
 }
 
 /** Light aim-assist (±8° cone) for gamepad / keyboard-only players when enabled. */
-function aimAngle(world: World, p: Player, def: WeaponDef): number {
+function aimAngle(world: World, p: Player, range: number): number {
   const base = p.angle;
   if (!world.settings.aimAssist || !world.specs.get(p.id)?.aimAssist) return base;
   let bestAngle = base;
   let bestScore = Infinity;
-  const maxR2 = def.range * def.range;
+  const maxR2 = range * range;
 
   const consider = (tx: number, ty: number) => {
     const dx = tx - p.x;
@@ -62,13 +71,15 @@ function rayPlaceable(ox: number, oy: number, dx: number, dy: number, pl: Placea
 }
 
 export function fireHitscan(world: World, p: Player, def: WeaponDef, level: number): void {
-  const base = aimAngle(world, p, def);
+  const range = rangeFor(def, level);
+  const base = aimAngle(world, p, range);
   const origin = muzzleOrigin(world, p, base, def.muzzle);
   world.emit({ t: 'muzzle', pid: p.id, w: def.id, x: origin.x, y: origin.y, a: base });
 
   const dmg = damageFor(def, level);
-  const spread = (def.spreadDeg * Math.PI) / 180;
-  const pellets = def.pellets;
+  const spread = (spreadDegFor(def, level) * Math.PI) / 180;
+  const pellets = pelletsFor(def, level);
+  const knock = knockbackFor(def, level);
 
   for (let i = 0; i < pellets; i++) {
     let offset = 0;
@@ -82,7 +93,7 @@ export function fireHitscan(world: World, p: Player, def: WeaponDef, level: numb
     const a = base + offset;
     const dx = Math.cos(a);
     const dy = Math.sin(a);
-    const wallDist = world.grid.raycast(origin.x, origin.y, dx, dy, def.range);
+    const wallDist = world.grid.raycast(origin.x, origin.y, dx, dy, range);
 
     let bestT = wallDist;
     let hitZombie: Zombie | null = null;
@@ -127,7 +138,7 @@ export function fireHitscan(world: World, p: Player, def: WeaponDef, level: numb
     world.emit({ t: 'shot', pid: p.id, w: def.id, x: origin.x, y: origin.y, ex, ey });
 
     if (hitZombie) {
-      world.damageZombie(hitZombie, dmg, p.id, dx * def.knockback, dy * def.knockback);
+      world.damageZombie(hitZombie, dmg, p.id, dx * knock, dy * knock);
       world.emit({ t: 'hit', x: ex, y: ey, target: 'zombie', a });
     } else if (hitProp) {
       damagePlaceable(world, hitProp, dmg, p.id);
@@ -135,18 +146,19 @@ export function fireHitscan(world: World, p: Player, def: WeaponDef, level: numb
     } else if (hitPlayer) {
       world.damagePlayer(hitPlayer, dmg * 0.75, p.id, false);
       world.emit({ t: 'hit', x: ex, y: ey, target: 'player', a });
-    } else if (wallDist < def.range) {
+    } else if (wallDist < range) {
       world.emit({ t: 'hit', x: ex, y: ey, target: 'wall', a });
     }
   }
 }
 
 export function fireRail(world: World, p: Player, def: WeaponDef, level: number): void {
-  const a = aimAngle(world, p, def);
+  const range = rangeFor(def, level);
+  const a = aimAngle(world, p, range);
   const origin = muzzleOrigin(world, p, a, def.muzzle);
   const dx = Math.cos(a);
   const dy = Math.sin(a);
-  const wallDist = world.grid.raycast(origin.x, origin.y, dx, dy, def.range);
+  const wallDist = world.grid.raycast(origin.x, origin.y, dx, dy, range);
   const ex = origin.x + dx * wallDist;
   const ey = origin.y + dy * wallDist;
 
@@ -154,11 +166,12 @@ export function fireRail(world: World, p: Player, def: WeaponDef, level: number)
   world.emit({ t: 'shot', pid: p.id, w: def.id, x: origin.x, y: origin.y, ex, ey });
 
   const dmg = damageFor(def, level);
+  const knock = knockbackFor(def, level);
   for (const z of world.zombies) {
     if (z.hp <= 0) continue;
     const t = rayCircle(origin.x, origin.y, dx, dy, z.x, z.y, z.radius + 0.14);
     if (t >= 0 && t <= wallDist) {
-      world.damageZombie(z, dmg, p.id, dx * def.knockback, dy * def.knockback);
+      world.damageZombie(z, dmg, p.id, dx * knock, dy * knock);
       world.emit({ t: 'hit', x: origin.x + dx * t, y: origin.y + dy * t, target: 'zombie', a });
     }
   }
@@ -181,17 +194,19 @@ export function fireRail(world: World, p: Player, def: WeaponDef, level: number)
     }
   }
 
-  if (wallDist < def.range) world.emit({ t: 'hit', x: ex, y: ey, target: 'wall', a });
+  if (wallDist < range) world.emit({ t: 'hit', x: ex, y: ey, target: 'wall', a });
 }
 
 export function fireFlame(world: World, p: Player, def: WeaponDef, level: number): void {
-  const a = aimAngle(world, p, def);
+  const maxR = rangeFor(def, level);
+  const a = aimAngle(world, p, maxR);
   const origin = muzzleOrigin(world, p, a, def.muzzle);
   world.emit({ t: 'flame', pid: p.id, x: origin.x, y: origin.y, a });
 
   const dmg = damageFor(def, level);
-  const halfCone = ((def.spreadDeg * Math.PI) / 180) * 0.6;
-  const maxR = def.range;
+  const knock = knockbackFor(def, level);
+  const halfCone = ((spreadDegFor(def, level) * Math.PI) / 180) * 0.6;
+  const burnDur = 2.6 + level * 0.5;
 
   for (const z of world.zombies) {
     if (z.hp <= 0) continue;
@@ -202,9 +217,9 @@ export function fireFlame(world: World, p: Player, def: WeaponDef, level: number
     const diff = Math.abs(angleDiff(Math.atan2(dy, dx), a));
     if (d > 0.6 && diff > halfCone) continue;
     if (!world.grid.los(p.x, p.y, z.x, z.y)) continue;
-    z.burn = Math.max(z.burn, 3.0);
+    z.burn = Math.max(z.burn, burnDur);
     z.burnOwner = p.id;
-    world.damageZombie(z, dmg, p.id, Math.cos(a) * def.knockback, Math.sin(a) * def.knockback, true);
+    world.damageZombie(z, dmg, p.id, Math.cos(a) * knock, Math.sin(a) * knock, true);
     if (world.tick % 4 === 0) z.hurtFlash = Math.max(z.hurtFlash, 0.06);
   }
 
@@ -234,12 +249,13 @@ export function fireFlame(world: World, p: Player, def: WeaponDef, level: number
 }
 
 export function launchProjectile(world: World, p: Player, def: WeaponDef, level: number): void {
-  const a = aimAngle(world, p, def);
+  const range = rangeFor(def, level);
+  const a = aimAngle(world, p, range);
   const origin = muzzleOrigin(world, p, a, def.muzzle);
   world.emit({ t: 'muzzle', pid: p.id, w: def.id, x: origin.x, y: origin.y, a });
 
   const kind = def.projectile ?? 'rocket';
-  const speed = def.projSpeed ?? 12;
+  const speed = projSpeedFor(def, level);
   const dmg = damageFor(def, level);
   const pr: Projectile = {
     id: world.newId(),
@@ -252,10 +268,10 @@ export function launchProjectile(world: World, p: Player, def: WeaponDef, level:
     vx: Math.cos(a) * speed,
     vy: Math.sin(a) * speed,
     vz: kind === 'grenade' ? 4.4 : 0,
-    life: kind === 'grenade' ? (def.fuse ?? 1.1) : def.range / speed,
+    life: kind === 'grenade' ? (def.fuse ?? 1.1) : range / speed,
     owner: p.id,
     damage: dmg,
-    radius: def.explosionRadius ?? 3,
+    radius: explosionRadiusFor(def, level),
   };
   world.projectiles.push(pr);
 }

@@ -395,6 +395,20 @@ export class EffectsManager {
           camera.addShake(0.2);
           break;
 
+        case 'thorns': {
+          this.spawnLight(e.x, e.y, 0xc084fc, 4.5, 0.14);
+          this.spawnRing(e.x, e.y, 1.35, 0xc084fc, 0.24);
+          const dirA = Math.atan2(e.ty - e.y, e.tx - e.x);
+          const count = Math.max(4, Math.round(10 * mult));
+          for (let i = 0; i < count; i++) {
+            const a = dirA + (Math.random() - 0.5) * 1.4;
+            const spd = 3.5 + Math.random() * 4.5;
+            const col = i % 2 === 0 ? 0xfde047 : 0xc084fc;
+            this.spawnParticle(e.x, 0.78, e.y, Math.cos(a) * spd, 1.8 + Math.random() * 2.4, Math.sin(a) * spd, col, 0.85, 0.28, 9, 0);
+          }
+          break;
+        }
+
         default:
           break;
       }

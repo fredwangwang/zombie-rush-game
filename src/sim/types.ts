@@ -53,6 +53,8 @@ export interface Vec2 {
   y: number;
 }
 
+export type ArmorKind = 'none' | 'kevlar' | 'thorns';
+
 export interface Player {
   id: number;
   slot: number; // colour index 0..7
@@ -65,6 +67,9 @@ export interface Player {
   radius: number;
   hp: number;
   maxHp: number;
+  armor: number;
+  maxArmor: number;
+  armorKind: ArmorKind;
   alive: boolean; // false = dead (waiting for respawn / next wave)
   downed: boolean; // co-op: down but revivable
   downTimer: number; // seconds until bleed-out
@@ -113,6 +118,7 @@ export interface Zombie {
   specialCd: number;
   state: ZombieState;
   stateTimer: number;
+  attackHit: boolean;
   burn: number;
   burnOwner: number;
   hurtFlash: number;
@@ -158,7 +164,7 @@ export interface Placeable {
   fuseOwner: number;
 }
 
-export type PickupKind = 'ammo' | 'health' | 'weapon';
+export type PickupKind = 'ammo' | 'health' | 'weapon' | 'armor' | 'thorns';
 
 export interface Pickup {
   id: number;
@@ -248,6 +254,7 @@ export type SimEvent =
   | { t: 'revive'; pid: number; by: number }
   | { t: 'respawn'; pid: number }
   | { t: 'phurt'; pid: number; dmg: number }
+  | { t: 'thorns'; x: number; y: number; tx: number; ty: number }
   | { t: 'wave'; n: number; boss: boolean }
   | { t: 'waveClear'; n: number }
   | { t: 'unlock'; pid: number; w: WeaponId }

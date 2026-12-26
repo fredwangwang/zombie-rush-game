@@ -3,6 +3,8 @@
 Concise repository reference for agent sessions. Jump straight to the listed files instead of re-scanning the tree.
 
 > **Context Discipline**: Trust the file map, coordinate rules, and invariants documented here. Start by reading **only** the minimal core files directly required for the task; do **not** speculatively batch-read peripheral files or tests to double-check documented contracts—read extra files only when an actual uncertainty or failure demands it.
+>
+> **Self-Maintaining Documentation**: Proactively keep this `AGENTS.md` up to date without waiting for the user to ask. Whenever a change adds/removes/moves files, alters gameplay mechanics/balance contracts, modifies network encoding/bit-packing, introduces new rendering/performance invariants, or changes test assumptions, update the corresponding sections here before finishing the task.
 
 ## Overview & Tech Stack
 - **Game**: Boxhead-inspired low-poly 3D browser shooter (Survival Co-op & Deathmatch; singleplayer, 1–4P local split-keyboard/gamepad, and P2P online multiplayer).
@@ -31,10 +33,10 @@ Environment note: Windows PowerShell 5.1 (do not use `&&` / `||` chaining; use `
 - `src/storage.ts` — `localStorage` prefs (`lang`, `quality`, `volume`, `aimAssist`, optional custom PeerJS/TURN) and per-map Survival high scores.
 
 ### Config (`src/config/` — pure data, no DOM/three)
-- `balance.ts` — `TICK_RATE = 60`, `DT`, `PLAYER`, `COMBO`, `DROPS`, `SURVIVAL`, `DEATHMATCH`, wave scaling formulas (`waveCount`, `spawnInterval`, `hpScale`, `speedScale`, `waveWeights`).
-- `weapons.ts` — `WEAPONS` definitions for all 10 `WeaponId`s (`damage`, `fireInterval`, `range`, `pellets`, `spreadDeg`, `knockback`, `placeHp`, `unlockCombo`, etc.) and upgrade helpers (`fireIntervalFor`, `maxAmmoFor`, `damageFor`).
+- `balance.ts` — `TICK_RATE = 60`, `DT`, `PLAYER` (including `maxArmor`, `kevlarAbsorb`, `thornsAbsorb`, `thornsReflectZombie/Player`, `thornsKnockback`), `COMBO`, `DROPS` (`ammo`, `health`, `armor`, `thorns`), `SURVIVAL`, `DEATHMATCH`, wave scaling formulas (`waveCount`, `spawnInterval`, `hpScale`, `speedScale`, `waveWeights`).
+- `weapons.ts` — `WEAPONS` definitions for all 10 `WeaponId`s with 4-stage (`MAX_WEAPON_LEVEL = 4`, `UPGRADE_STEP = 15`) per-weapon `upgrades` tiers and stat helpers (`fireIntervalFor`, `maxAmmoFor`, `ammoPerCrateFor`, `damageFor`, `rangeFor`, `pelletsFor`, `spreadDegFor`, `knockbackFor`, `projSpeedFor`, `explosionRadiusFor`, `placeHpFor`, `chargeTimeFor`, `mineArmTimeFor`).
 - `zombies.ts` — `ZOMBIES` definitions for all 7 `ZombieKind`s (`hp`, `speed`, `radius`, `scale`, `damage`, `propDamage`, `mass`, `score`, `ranged`, `explode`, colors) and `BOSS_ABILITIES`.
-- `maps/` — `types.ts`, `index.ts` (`getMap`, `mapsForMode`), `warehouse.ts`, `town.ts`, `maze.ts`, `arena.ts`. Tile chars: `#` wall, `c` crate, `S` zombie spawn, `P` player spawn, `W` weapon crate spawn.
+- `maps/` — `types.ts`, `index.ts` (`getMap`, `mapsForMode`), `warehouse.ts` (`56×42`), `town.ts` (`64×44`), `maze.ts` (`55×40`), `arena.ts` (`50×38`). Tile chars: `#` wall, `c` crate, `S` zombie spawn, `P` player spawn, `W` weapon crate spawn.
 
 ### Simulation (`src/sim/` — pure deterministic 60Hz tick, no DOM/three)
 - `types.ts` — Core types: `WEAPON_ORDER`, `ZOMBIE_KINDS`, `PlayerInput`, `Player`, `Zombie`, `Projectile`, `Placeable`, `Pickup`, `Hazard`, `GameSettings`, `SimEvent`, `ViewState`.
@@ -65,20 +67,20 @@ Environment note: Windows PowerShell 5.1 (do not use `&&` / `||` chaining; use `
 - `src/net/Transport.ts`, `PeerTransport.ts`, `BroadcastTransport.ts`, `LoopbackTransport.ts`.
 
 ### Rendering, Audio, Input, UI, i18n
-- `src/render/Renderer.ts` — `GameRenderer`: Three.js scene, lights/shadows, quality presets (`low`/`medium`/`high`), entity mesh maps, projected DOM world tags (names / downed SOS).
+- `src/render/Renderer.ts` — `GameRenderer`: Three.js scene, lights/shadows, quality presets (`low`/`medium`/`high`), `precompile()` shader warmup on `loadMap`/`setQuality`, entity mesh maps, projected DOM world tags (names / downed SOS).
 - `src/render/camera.ts` — ~55° oblique top-down camera framing all local players, screen shake, `screenToWorld()` raycast to plane `y = 0.7`.
 - `src/render/mapMesh.ts` — Procedural tiled floor `CanvasTexture`, merged walls (vertical AO + seamless exposed-edge baseboards & coping caps to prevent adjacent-tile z-fighting) and framed crates.
-- `src/render/effects.ts` — `EffectsManager`: 3D muzzle flash bursts, ejected brass/shell casings, tracers, directional blood & reflected wall/prop sparks, shockwave rings, scorch/blood decals (`MAX_DECALS = 300`), transient point lights.
+- `src/render/effects.ts` — `EffectsManager`: 3D muzzle flash bursts, ejected brass/shell casings, tracers, directional blood & reflected wall/prop sparks, thorns reflect burst, shockwave rings, scorch/blood decals (`MAX_DECALS = 300`), persistent flash `PointLight`s (`intensity`-modulated, never `visible`-toggled mid-combat) + pinned `warmupGroup`.
 - `src/render/models/weapons.ts` — `createWeaponArsenal()` (all 10 multi-part procedural weapons + `twoHanded` / `muzzleX` / `shoulderMounted` metadata) and `createFlamerBackpack()`.
-- `src/render/models/boxPerson.ts` — `createPlayerRig`/`updatePlayerRig` (gear, two-handed pose, recoil kick) and `ZombieBatchRenderer` (`InstancedMesh` per kind, shaded merged anatomy, glowing eyes, per-kind features, boss cleaver, hit flinch/squash/white flash).
-- `src/render/models/props.ts` — Placeables (multi-stage destructible `barricade` with hit flash/jiggle, ribbed `barrel`, `mine`), pickups, projectiles (including Devil crescent `fireball` wave & rocket exhaust), and acid hazards.
+- `src/render/models/boxPerson.ts` — `createPlayerRig`/`updatePlayerRig` (gear, Kevlar & Thorns armor overlays, two-handed pose, recoil kick) and `ZombieBatchRenderer` (`InstancedMesh` per kind, shaded merged anatomy, glowing eyes, per-kind features, boss cleaver, melee/spit/slam/windup animations, physical hit flinch without white highlight).
+- `src/render/models/props.ts` — Placeables (multi-stage destructible `barricade` with hit flash/jiggle, ribbed `barrel`, `mine` with fast fuse blink), pickups (`ammo`, `health`, `weapon`, `armor`, `thorns`), projectiles (including Devil crescent `fireball` wave & rocket exhaust), and acid hazards.
 - `src/audio/sfx.ts` — `SoundEngine`: throttled procedural WebAudio SFX consuming `SimEvent[]`.
 - `src/input/` — `InputManager.ts`, `keyboardMouse.ts`, `keyboardSplit.ts`, `gamepad.ts`, `menuNav.ts`, `types.ts`.
 - `src/ui/` — `hud.ts`, `mainMenu.ts`, `lobby.ts`, `pause.ts`, `gameOver.ts`, `settings.ts`, `styles.css`.
 - `src/i18n/` — `index.ts`, `zh.ts` (source of truth for `TranslationKey`), `en.ts`.
 
 ### Tests
-- `tests/` — `collision.test.ts`, `flowfield.test.ts`, `combo.test.ts`, `weapons.test.ts` (hitscan, shotgun, railgun pierce, explosions, barrel chain, knockback/stagger, destructible barricades, indiscriminate devil fireball), `survival.test.ts`, `codec.test.ts`, `determinism.test.ts` (3000-tick hash check), `netSession.test.ts` (1 host + 2 clients under latency/loss).
+- `tests/` — `collision.test.ts`, `flowfield.test.ts`, `combo.test.ts`, `weapons.test.ts` (hitscan, shotgun, railgun pierce, explosions, barrel chain, mine delayed trigger & non-chain, player self-blast damage, knockback/stagger, zombie hit-frame melee, cooldown anti-double-shot, staged weapon upgrades, Kevlar & Thorns armor, destructible barricades, indiscriminate devil fireball), `renderFeedback.test.ts` (no zombie hurt highlight, attack limb animation, client attack timer interpolation, persistent `PointLight`s), `survival.test.ts`, `codec.test.ts`, `determinism.test.ts` (3000-tick hash check), `netSession.test.ts` (1 host + 2 clients under latency/loss).
 - `e2e/smoke.spec.ts` — Chromium Playwright tests: singleplayer, fake gamepad co-op, and 2-page `?transport=broadcast` networking.
 
 ## Coordinate System
@@ -88,15 +90,19 @@ Environment note: Windows PowerShell 5.1 (do not use `&&` / `||` chaining; use `
 - **Mouse aim**: raycast onto horizontal plane `y = 0.7` (`GameCamera.screenToWorld`).
 
 ## Key Gameplay Rules
-- **Knockback & Stagger**: `World.damageZombie` clamps knockback velocity magnitude to `13`; `updateZombies` decays `vx, vy` at `exp(-8.5 * dt)` and scales voluntary movement during `hurtFlash > 0` or `hypot(vx, vy) > 0.6` (`0.08` standard, `0.35` `brute`, `0.85` `boss`).
-- **Destructible Barricades**: `barricade` (`placeHp: 220`) and `barrel` (`placeHp: 25`) block movement and intercept `hitscan`, `railgun`, `flamer`, projectiles, explosions (`1.1x` vs barricades), and zombie melee (`blockingProp` scans full overlapping radius with `circleOverlapsCell`). `muzzleOrigin` falls back to `(p.x, p.y)` if the muzzle is inside a wall or solid prop.
+- **Knockback & Stagger**: `World.damageZombie` clamps knockback velocity magnitude to `13`; `updateZombies` decays `vx, vy` at `exp(-8.5 * dt)` and scales voluntary movement during `hurtFlash > 0` or `hypot(vx, vy) > 0.6` (`0.08` standard, `0.35` `brute`, `0.85` `boss`). Do **not** highlight/flash zombies white when hurt or knocked back—use physical flinch/lean only.
+- **Zombie Attacks & Hit Frames**: Melee strikes enter `state = 'attack'` (`ZOMBIE_ATTACK_ANIM = 0.42s`) and resolve damage only at `ZOMBIE_ATTACK_HIT_FRAC = 0.42` (`resolveZombieMeleeHit`), so dodging or knocking zombies back before impact avoids damage. Ranged strikes enter `state = 'spit'` (`ZOMBIE_SPIT_ANIM = 0.34s`).
+- **Weapon Cooldown & Staged Upgrades**: Only decrement `p.cooldown` when `> 0` and clamp negative overshoot to `0` when not firing (no idle negative-cooldown double-shots). All 10 weapons scale across Lv.1–4 (`UPGRADE_STEP = 15`) with per-weapon `upgrades` tiers affecting fire rate, ammo, range, pellets, spread, radius, barricade HP, or charge time.
+- **Mines & Explosions**: Only `barrel` chain-detonates from other explosions; `mine` never chain-detonates and only triggers when stepped on, exploding after `MINE_TRIGGER_DELAY = 0.45s`. Explosions (rockets, barrels, mines, grenades) always damage players inside the blast radius (`0.5x` self / co-op non-FF, `1.0x` DM / co-op FF on).
+- **Body Armor & Thorns Armor**: `armor` (`kevlar`, 70% absorb) and `thorns` (60% absorb + reflects `2.8x` melee dmg + knockback to attacking zombies and `0.45x` to PvP attackers, non-recursive; Boss always drops `thorns`). Picking up `armor` while wearing `thorns` repairs durability without downgrading `thorns`.
+- **Destructible Barricades**: `barricade` (Lv.1 `placeHp: 220`) and `barrel` (`placeHp: 25`) block movement and intercept `hitscan`, `railgun`, `flamer`, projectiles, explosions (`1.1x` vs barricades), and zombie melee (`blockingProp` scans full overlapping radius with `circleOverlapsCell`). `muzzleOrigin` falls back to `(p.x, p.y)` if the muzzle is inside a wall or solid prop.
 - **Devil's Wave (`fireball`)**: Spawned with `owner: -z.id` and `radius: 1.65`. Skips direct collision with its own shooter (`z.id === -pr.owner`) to avoid tick-0 muzzle self-hit, collides with walls, players, all other zombies, and solid placeables, then triggers `detonateFireball` (indiscriminate AoE blast + knockback + `burn` to zombies, players, and placeables).
 
 ## Critical Invariants & Pitfalls
 1. **Sim Purity & Determinism**: Never import `three` or touch DOM/window in `src/sim/**` or `src/config/**`. Always use `world.rng` (never `Math.random()`) so `tests/determinism.test.ts` stays green.
 2. **Prediction Parity**: `movePlayer()` in `src/sim/systems/playerSystem.ts` is shared verbatim between `World` and `PlayerPredictor` (`src/net/prediction.ts`). Keep movement dependent only on `Grid` (including replicated placeable occupancy) and `PlayerInput`.
-3. **Network Replication**: Both `GameRenderer` and `HudView` consume `ViewState`. Any new entity field needed on clients must be added to `src/net/codec.ts` (`encodeSnapshot`/`decodeSnapshot`), `src/net/interpolation.ts`, and `tests/codec.test.ts`.
-4. **Render Performance**: Keep static map geometry merged in `mapMesh.ts`, zombies instanced in `ZombieBatchRenderer`, and geometries shared/cached in `weapons.ts`, `props.ts`, and `effects.ts` (dispose transient per-instance materials in `EffectsManager`).
+3. **Network Replication & Bit-Packing**: Both `GameRenderer` and `HudView` consume `ViewState`. Any new entity field needed on clients must be added to `src/net/codec.ts` (`encodeSnapshot`/`decodeSnapshot`), `src/net/interpolation.ts`, and `tests/codec.test.ts`. Note `codec.ts` packs 10 weapon levels (`1..4`) in 2 bits each (`u32`) and pickup `kind` (3 bits) + `weapon` (4 bits) + `blink` (1 bit) in 1 byte (`u8`), and `placeable` coords `(cx, cy)` as `u8` (max map dimension `255`).
+4. **Render Performance & Zero First-Shot Stutter**: Keep static map geometry merged in `mapMesh.ts`, zombies instanced in `ZombieBatchRenderer`, and geometries shared/cached in `weapons.ts`, `props.ts`, and `effects.ts`. Never toggle `PointLight.visible` during combat (modulate `intensity` instead so `NUM_POINT_LIGHTS` never triggers shader recompilation), and keep `Renderer.precompile()` warmup materials undisposed until `Renderer.dispose()` so Three.js never evicts/recompiles effect `WebGLProgram`s between shots.
 5. **i18n Typing**: `TranslationKey` is derived from `keyof typeof zh`; add new keys to both `src/i18n/zh.ts` and `src/i18n/en.ts`.
 6. **E2E & Debug Contracts**: Keep `window.__debug` (`getScreen`, `getState`), `?transport=broadcast`, `#join=CODE`, and `data-btn` / `data-testid="room-code"` selectors compatible with `e2e/smoke.spec.ts`.
-7. **Barrel Chain Test**: Keep `WEAPONS.pistol.damage >= 22` and barrel explosion stats compatible with the barrel chain-detonation test in `tests/weapons.test.ts`.
+7. **Test Coordinates & Barrel Chain**: Keep `WEAPONS.pistol.damage >= 22`, `WEAPONS.shotgun.pellets === 7` (Lv.1), and open floor around `y = 14..15, x = 11..23` on `warehouse` compatible with `tests/weapons.test.ts`.

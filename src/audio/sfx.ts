@@ -191,10 +191,25 @@ export class SoundEngine {
       this.tone('triangle', 392, 392, 0.08, 0.2, 0);
       this.tone('triangle', 523, 523, 0.08, 0.2, 0.07);
       this.tone('triangle', 784, 784, 0.18, 0.22, 0.14);
+    } else if (kind === 'armor') {
+      this.tone('triangle', 330, 440, 0.08, 0.2, 0);
+      this.tone('square', 660, 880, 0.11, 0.14, 0.05);
+      this.noise(0.05, 'bandpass', 1800, 1.4, 0.12);
+    } else if (kind === 'thorns') {
+      this.tone('sawtooth', 392, 587, 0.09, 0.16, 0);
+      this.tone('triangle', 587, 880, 0.1, 0.2, 0.05);
+      this.tone('triangle', 880, 1175, 0.16, 0.22, 0.11);
     } else {
       this.tone('square', 330, 330, 0.07, 0.12, 0);
       this.tone('square', 495, 495, 0.1, 0.14, 0.06);
     }
+  }
+
+  playThorns(): void {
+    if (!this.ready() || !this.throttle('thorns', 65)) return;
+    this.tone('square', 980, 420, 0.09, 0.18);
+    this.tone('triangle', 1420, 680, 0.08, 0.16, 0.02);
+    this.noise(0.06, 'highpass', 2200, 1.0, 0.14);
   }
 
   playUnlock(): void {
@@ -272,6 +287,9 @@ export class SoundEngine {
         case 'pdeath':
         case 'pdown':
           this.playPlayerHurt();
+          break;
+        case 'thorns':
+          this.playThorns();
           break;
         case 'pickup':
           this.playPickup(e.kind);

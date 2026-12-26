@@ -73,6 +73,8 @@ export class HudView {
         this.showBanner(e.boss ? t('hud.bossIncoming') : t('hud.wave', { n: e.n }), e.boss ? 3.2 : 2.0);
       } else if (e.t === 'waveClear') {
         this.showBanner(t('hud.waveClear', { n: e.n }), 2.2);
+      } else if (e.t === 'pickup' && (e.kind === 'armor' || e.kind === 'thorns')) {
+        this.showBanner(t(e.kind === 'thorns' ? 'hud.pickupThorns' : 'hud.pickupArmor'), 1.6);
       }
     }
   }
@@ -130,6 +132,15 @@ export class HudView {
 
     const hpPct = Math.max(0, Math.min(100, (p.hp / Math.max(1, p.maxHp)) * 100));
     const hpClass = p.downed ? 'down' : hpPct <= 30 ? 'low' : '';
+    const armorPct = p.armor > 0 ? Math.max(0, Math.min(100, (p.armor / Math.max(1, p.maxArmor)) * 100)) : 0;
+    const isThorns = p.armorKind === 'thorns';
+    const armorHtml =
+      p.armor > 0
+        ? `<div class="armor-row">
+            <div class="armor-track"><div class="armor-fill ${isThorns ? 'thorns' : ''}" style="width:${armorPct.toFixed(0)}%"></div></div>
+            <span class="armor-tag ${isThorns ? 'thorns' : ''}">${t(isThorns ? 'hud.thorns' : 'hud.armor')} ${Math.ceil(p.armor)}</span>
+          </div>`
+        : '';
     const wIdx = WEAPON_ORDER.indexOf(p.weapon);
     const ammo = p.ammo[wIdx];
     const ammoTxt = ammo < 0 ? '∞' : String(ammo);
@@ -170,6 +181,7 @@ export class HudView {
         <span style="font-weight:700">${rightStat}</span>
       </div>
       <div class="hp-track"><div class="hp-fill ${hpClass}" style="width:${hpPct.toFixed(0)}%"></div></div>
+      ${armorHtml}
       ${chargeHtml}
       ${statusLine}
       <div class="row-between">

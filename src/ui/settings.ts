@@ -1,5 +1,5 @@
 import { t } from '../i18n';
-import type { Lang, QualityLevel, UserPrefs } from '../storage';
+import type { Lang, QualityLevel, TouchControlsMode, UserPrefs } from '../storage';
 
 export interface SettingsActions {
   prefs: UserPrefs;
@@ -41,6 +41,14 @@ export function renderSettings(root: HTMLElement, actions: SettingsActions): voi
             <select data-ctl="aimAssist">
               <option value="on" ${p.aimAssist ? 'selected' : ''}>${t('opt.on')}</option>
               <option value="off" ${!p.aimAssist ? 'selected' : ''}>${t('opt.off')}</option>
+            </select>
+          </div>
+          <div class="row-between">
+            <label>${t('settings.touchControls')}</label>
+            <select data-ctl="touchControls">
+              <option value="auto" ${p.touchControls === 'auto' ? 'selected' : ''}>${t('settings.touchControls.auto')}</option>
+              <option value="on" ${p.touchControls === 'on' ? 'selected' : ''}>${t('settings.touchControls.on')}</option>
+              <option value="off" ${p.touchControls === 'off' ? 'selected' : ''}>${t('settings.touchControls.off')}</option>
             </select>
           </div>
         </div>
@@ -100,6 +108,9 @@ export function renderSettings(root: HTMLElement, actions: SettingsActions): voi
   });
   root.querySelector<HTMLSelectElement>('[data-ctl="aimAssist"]')?.addEventListener('change', (e) => {
     actions.onChange({ aimAssist: (e.target as HTMLSelectElement).value === 'on' });
+  });
+  root.querySelector<HTMLSelectElement>('[data-ctl="touchControls"]')?.addEventListener('change', (e) => {
+    actions.onChange({ touchControls: (e.target as HTMLSelectElement).value as TouchControlsMode });
   });
 
   const bindText = (ctl: string, key: keyof UserPrefs) => {

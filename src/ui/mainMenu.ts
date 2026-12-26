@@ -38,6 +38,7 @@ export function renderMainMenu(root: HTMLElement, actions: MainMenuActions): voi
         <div>${t('controls.splitL')}</div>
         <div>${t('controls.splitR')}</div>
         <div>${t('controls.gamepad')}</div>
+        <div>${t('controls.touch')}</div>
       </div>
     </div>
   `;

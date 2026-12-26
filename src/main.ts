@@ -11,6 +11,7 @@ import { getLang, onLangChange, setLang, t } from './i18n';
 import { InputManager } from './input/InputManager';
 import { MenuNavigator } from './input/menuNav';
 import { deviceNeedsAimAssist, type DeviceId } from './input/types';
+import { VirtualGamepad, detectTouchDevice, shouldShowTouchControls } from './input/virtualGamepad';
 import { BroadcastTransport } from './net/BroadcastTransport';
 import { PeerTransport } from './net/PeerTransport';
 import { PROTOCOL_VERSION, type LobbySnapshot, type LocalPlayerOffer } from './net/protocol';
@@ -78,6 +79,7 @@ function boot(): void {
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
   const worldLabels = document.getElementById('world-labels') as HTMLElement;
   const hudRoot = document.getElementById('hud') as HTMLElement;
+  const touchRoot = document.getElementById('touch-controls') as HTMLElement;
   const uiRoot = document.getElementById('ui') as HTMLElement;
   const toastRoot = document.getElementById('toast') as HTMLElement;
   const debugRoot = document.getElementById('debug-overlay') as HTMLElement;
@@ -136,11 +138,13 @@ function boot(): void {
     window.setTimeout(() => el.remove(), durationMs);
   };
 
+  const isTouchActive = (): boolean => shouldShowTouchControls(prefs.touchControls, detectTouchDevice());
+
   const makeLocalOffers = (): LocalPlayerOffer[] =>
     localEntries.map((e) => ({
       localIndex: e.localIndex,
       name: e.name,
-      aimAssist: deviceNeedsAimAssist(e.device),
+      aimAssist: deviceNeedsAimAssist(e.device) || isTouchActive(),
       appearance: e.appearance,
     }));
 
@@ -204,7 +208,28 @@ function boot(): void {
     renderCurrentScreen();
   };
 
+  const virtualGamepad = new VirtualGamepad(touchRoot, {
+    onPause: () => {
+      if (screen === 'playing') openPause(false);
+    },
+  });
+
+  const updateTouchVisibility = (): void => {
+    const touchOn = isTouchActive();
+    hud.setTouchActive(touchOn);
+    const hasKbmLocal = !session || localEntries.some((e) => e.device === 'kbm');
+    virtualGamepad.setVisible(screen === 'playing' && touchOn && hasKbmLocal);
+  };
+
+  try {
+    const coarseMq = window.matchMedia('(pointer: coarse)');
+    coarseMq.addEventListener?.('change', () => updateTouchVisibility());
+  } catch {
+    // ignore unsupported matchMedia
+  }
+
   const inputManager = new InputManager(canvas, {
+    virtualGamepad,
     onPause: () => {
       if (screen === 'playing') {
         openPause(false);
@@ -252,6 +277,7 @@ function boot(): void {
     gameOverHandled = false;
     gameOverDelay = 0;
     hud.setVisible(false);
+    updateTouchVisibility();
     renderer.clearDynamicEntities();
     if (!keepNet) cleanupNetwork();
   };
@@ -280,12 +306,13 @@ function boot(): void {
 
   const startLocalGame = (): void => {
     if (localEntries.length === 0) return;
+    const touchOn = isTouchActive();
     const specs: PlayerSpec[] = localEntries.map((e, idx) => ({
       id: idx + 1,
       slot: idx,
       name: e.name,
       group: 0,
-      aimAssist: deviceNeedsAimAssist(e.device),
+      aimAssist: deviceNeedsAimAssist(e.device) || (touchOn && e.device === 'kbm'),
       appearance: e.appearance,
     }));
     const gameSettings: GameSettings = { ...settings, aimAssist: prefs.aimAssist };
@@ -300,7 +327,7 @@ function boot(): void {
     localEntries = [{ localIndex: 0, device: 'kbm', name: 'P1', appearance: savedAppearanceFor(0) }];
     nextLocalIdx = 1;
     const specs: PlayerSpec[] = [
-      { id: 1, slot: 0, name: 'P1', group: 0, aimAssist: false, appearance: localEntries[0].appearance },
+      { id: 1, slot: 0, name: 'P1', group: 0, aimAssist: isTouchActive(), appearance: localEntries[0].appearance },
     ];
     const gameSettings: GameSettings = {
       ...DEFAULT_SETTINGS,
@@ -326,6 +353,7 @@ function boot(): void {
     if (screen !== 'playing' && screen !== 'paused') return;
     sfx.stopLoops();
     screen = 'test-panel';
+    updateTouchVisibility();
     loop.setPaused(true);
     renderCurrentScreen();
   };
@@ -350,6 +378,7 @@ function boot(): void {
     lastView = session?.getViewState(0) ?? null;
     uiRoot.innerHTML = '';
     hud.setVisible(true);
+    updateTouchVisibility();
     menuNav.setActive(false);
     inputManager.setLobbyJoinListening(false);
     loop.setPaused(false);
@@ -360,6 +389,7 @@ function boot(): void {
     if (screen !== 'playing' || !session) return;
     sfx.stopLoops();
     screen = 'paused';
+    updateTouchVisibility();
     autoFocusPause = fromBlur;
     if (session.kind === 'local') loop.setPaused(true);
     renderCurrentScreen();
@@ -370,6 +400,7 @@ function boot(): void {
     screen = 'playing';
     autoFocusPause = false;
     uiRoot.innerHTML = '';
+    updateTouchVisibility();
     menuNav.setActive(false);
     loop.setPaused(false);
     canvas.focus?.();
@@ -380,6 +411,7 @@ function boot(): void {
     sfx.stopLoops();
     stopSession(false);
     screen = 'menu';
+    updateTouchVisibility();
     loop.setPaused(false);
     if (window.location.hash.startsWith('#join=')) {
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
@@ -768,6 +800,10 @@ function boot(): void {
           if (patch.quality) renderer.setQuality(patch.quality);
           if (patch.volume !== undefined) sfx.setVolume(patch.volume);
           if (patch.aimAssist !== undefined) settings.aimAssist = patch.aimAssist;
+          if (patch.touchControls !== undefined) {
+            updateTouchVisibility();
+            syncOnlineLocalOffers();
+          }
         },
         onBack: () => {
           screen = settingsReturn;
@@ -787,6 +823,7 @@ function boot(): void {
   };
 
   onLangChange(() => {
+    virtualGamepad.refreshLabels();
     if (screen !== 'playing') renderCurrentScreen();
   });
 
@@ -861,6 +898,12 @@ function boot(): void {
           lastView = view;
           renderer.render(view, session.getAlpha(alpha), session.localPlayerIds, dt);
           hud.update(view, dt, session.localPlayerIds);
+          if (screen === 'playing' && virtualGamepad.isVisible()) {
+            const kbmIdx = localEntries.findIndex((e) => e.device === 'kbm');
+            const touchPid = kbmIdx >= 0 ? session.localPlayerIds[kbmIdx] : session.localPlayerIds[0];
+            const tp = touchPid !== undefined ? view.players.find((p) => p.id === touchPid) : view.players[0];
+            virtualGamepad.updatePlayerState(tp);
+          }
           if (view.gameOver && !gameOverHandled && screen !== 'gameover') {
             // Brief dramatic delay so the player's death collapse animation plays before showing Game Over
             gameOverDelay += dt;
@@ -868,6 +911,7 @@ function boot(): void {
               gameOverHandled = true;
               sfx.stopLoops();
               screen = 'gameover';
+              updateTouchVisibility();
               renderCurrentScreen();
             }
           }
@@ -923,6 +967,7 @@ function boot(): void {
   };
 
   renderCurrentScreen();
+  updateTouchVisibility();
   loop.start();
 
   // Check invite hash `#join=ABC234`

@@ -4,12 +4,14 @@ import { GamepadPoller } from './gamepad';
 import { KeyboardMouseState } from './keyboardMouse';
 import { KeyboardSplitState } from './keyboardSplit';
 import { gamepadIndexOf, isGamepadDevice, type DeviceId } from './types';
+import { mergeTouchInput, type VirtualGamepad } from './virtualGamepad';
 
 export interface InputManagerHooks {
   onPause?: () => boolean | void;
   onGamepadConnect?: (index: number) => void;
   onGamepadDisconnect?: (index: number) => void;
   onLobbyJoin?: (device: DeviceId) => void;
+  virtualGamepad?: VirtualGamepad;
 }
 
 const LEFT_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyE']);
@@ -19,12 +21,14 @@ export class InputManager {
   readonly kbm: KeyboardMouseState;
   readonly split: KeyboardSplitState;
   readonly gamepads: GamepadPoller;
+  readonly virtualGamepad?: VirtualGamepad;
   private bindings = new Map<number, DeviceId>(); // playerId -> DeviceId
   private lobbyJoinActive = false;
   private hooks: InputManagerHooks;
 
   constructor(canvas: HTMLCanvasElement, hooks: InputManagerHooks = {}) {
     this.hooks = hooks;
+    this.virtualGamepad = hooks.virtualGamepad;
     this.kbm = new KeyboardMouseState(canvas, {
       onPause: () => this.hooks.onPause?.(),
       onAnyKey: (code) => {
@@ -72,6 +76,8 @@ export class InputManager {
   ): Map<number, PlayerInput> {
     const out = new Map<number, PlayerInput>();
     let pauseTriggered = false;
+    let touchApplied = false;
+    const touchSample = this.virtualGamepad?.isVisible() ? this.virtualGamepad.sample() : null;
 
     for (const [pid, dev] of this.bindings) {
       const p = players.find((x) => x.id === pid);
@@ -79,7 +85,12 @@ export class InputManager {
       const py = p?.y ?? 0;
 
       if (dev === 'kbm') {
-        out.set(pid, this.kbm.sample(px, py, (cx, cy) => resolveWorld(pid, cx, cy)));
+        let inp = this.kbm.sample(px, py, (cx, cy) => resolveWorld(pid, cx, cy));
+        if (touchSample && !touchApplied) {
+          inp = mergeTouchInput(inp, touchSample);
+          touchApplied = true;
+        }
+        out.set(pid, inp);
       } else if (dev === 'kbLeft') {
         out.set(pid, this.split.sample('left', this.kbm.keys));
       } else if (dev === 'kbRight') {
@@ -115,5 +126,6 @@ export class InputManager {
   dispose(): void {
     this.kbm.dispose();
     this.gamepads.dispose();
+    this.virtualGamepad?.dispose();
   }
 }

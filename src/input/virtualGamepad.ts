@@ -1,0 +1,528 @@
+import { t } from '../i18n';
+import { WEAPON_ORDER, type Player, type PlayerInput, type WeaponId } from '../sim/types';
+import type { TouchControlsMode } from '../storage';
+
+export const STICK_DEADZONE = 0.14;
+export const AIM_FIRE_THRESHOLD = 0.28;
+
+export interface StickVector {
+  /** Scaled analog x (-1..1), 0 inside deadzone. */
+  x: number;
+  /** Scaled analog y (-1..1), 0 inside deadzone. */
+  y: number;
+  /** Unit aim vector x (0 when inside deadzone). */
+  aimX: number;
+  /** Unit aim vector y (0 when inside deadzone). */
+  aimY: number;
+  /** Raw normalized magnitude clamped to 0..1 before deadzone remap. */
+  mag: number;
+  /** True when displacement passes the auto-fire threshold. */
+  firing: boolean;
+  /** Visual thumb knob offset X in px, clamped to maxRadius. */
+  knobX: number;
+  /** Visual thumb knob offset Y in px, clamped to maxRadius. */
+  knobY: number;
+}
+
+export interface TouchInputSample {
+  moveX: number;
+  moveY: number;
+  aimX: number;
+  aimY: number;
+  fire: boolean;
+  place: boolean;
+  weaponNext: boolean;
+  weaponPrev: boolean;
+  weaponSlot: number;
+}
+
+export interface TouchEnvLike {
+  matchMedia?: (query: string) => { matches: boolean };
+  navigator?: { maxTouchPoints?: number };
+  hasTouchEvent?: boolean;
+}
+
+/** Compute analog stick output with radial deadzone, unit aim vector, fire threshold, and clamped knob offset. */
+export function computeStickVector(
+  dx: number,
+  dy: number,
+  maxRadius: number,
+  deadzone = STICK_DEADZONE,
+  fireThreshold = AIM_FIRE_THRESHOLD,
+): StickVector {
+  const safeMax = Math.max(1, maxRadius);
+  const dist = Math.hypot(dx, dy);
+  if (dist < 1e-6) {
+    return { x: 0, y: 0, aimX: 0, aimY: 0, mag: 0, firing: false, knobX: 0, knobY: 0 };
+  }
+
+  const clampedDist = Math.min(safeMax, dist);
+  const nx = dx / dist;
+  const ny = dy / dist;
+  const mag = clampedDist / safeMax;
+  const knobX = nx * clampedDist;
+  const knobY = ny * clampedDist;
+
+  if (mag < deadzone) {
+    return { x: 0, y: 0, aimX: 0, aimY: 0, mag, firing: false, knobX, knobY };
+  }
+
+  const scaled = Math.min(1, (mag - deadzone) / Math.max(1e-6, 1 - deadzone));
+  return {
+    x: nx * scaled,
+    y: ny * scaled,
+    aimX: nx,
+    aimY: ny,
+    mag,
+    firing: mag >= fireThreshold,
+    knobX,
+    knobY,
+  };
+}
+
+/** Detect touch-primary / mobile device safely across browsers and headless environments. */
+export function detectTouchDevice(env?: TouchEnvLike): boolean {
+  const hasWin = typeof window !== 'undefined';
+  const matchMedia = env ? env.matchMedia : hasWin ? window.matchMedia?.bind(window) : undefined;
+  const nav = env ? env.navigator : typeof navigator !== 'undefined' ? navigator : undefined;
+  const hasTouchEvent = env
+    ? Boolean(env.hasTouchEvent)
+    : hasWin && 'ontouchstart' in window;
+
+  if (matchMedia) {
+    try {
+      if (matchMedia('(pointer: coarse)').matches) return true;
+    } catch {
+      // ignore unsupported media query
+    }
+  }
+  if ((nav?.maxTouchPoints ?? 0) > 0) return true;
+  return hasTouchEvent;
+}
+
+export function shouldShowTouchControls(mode: TouchControlsMode, isTouchDevice: boolean): boolean {
+  if (mode === 'on') return true;
+  if (mode === 'off') return false;
+  return isTouchDevice;
+}
+
+/** Overlay virtual gamepad input onto a base (kbm) input without breaking keyboard/mouse fallback. */
+export function mergeTouchInput(base: PlayerInput, touch: TouchInputSample): PlayerInput {
+  const hasTouchMove = touch.moveX !== 0 || touch.moveY !== 0;
+  const hasTouchAim = touch.aimX !== 0 || touch.aimY !== 0;
+  return {
+    moveX: hasTouchMove ? touch.moveX : base.moveX,
+    moveY: hasTouchMove ? touch.moveY : base.moveY,
+    aimX: hasTouchAim ? touch.aimX : base.aimX,
+    aimY: hasTouchAim ? touch.aimY : base.aimY,
+    fire: base.fire || touch.fire,
+    place: base.place || touch.place,
+    weaponNext: base.weaponNext || touch.weaponNext,
+    weaponPrev: base.weaponPrev || touch.weaponPrev,
+    weaponSlot: touch.weaponSlot >= 0 ? touch.weaponSlot : base.weaponSlot,
+    strafe: base.strafe,
+  };
+}
+
+interface StickState {
+  pointerId: number | null;
+  originX: number;
+  originY: number;
+  maxRadius: number;
+  vec: StickVector;
+  zone: HTMLDivElement;
+  base: HTMLDivElement;
+  knob: HTMLDivElement;
+}
+
+function zeroStickVec(): StickVector {
+  return { x: 0, y: 0, aimX: 0, aimY: 0, mag: 0, firing: false, knobX: 0, knobY: 0 };
+}
+
+function haptic(ms = 10): void {
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(ms);
+    }
+  } catch {
+    // ignore unsupported vibration API
+  }
+}
+
+const PLACEABLE_ORDER: readonly WeaponId[] = ['barricade', 'barrel', 'mine'];
+
+/**
+ * Multi-touch twin-stick virtual gamepad for mobile/tablet browsers:
+ * - Left floating stick: movement
+ * - Right floating stick: aim + auto-fire when dragged past AIM_FIRE_THRESHOLD
+ * - Right-side buttons: Place (with live remaining ammo badge) and Prev/Next weapon
+ * - Bottom tappable weapon strip (diff-updated, never rebuilt per frame)
+ * - Top-right Pause button (triggers on pointerup to avoid ghost clicks onto pause menu)
+ */
+export class VirtualGamepad {
+  private readonly root: HTMLElement;
+  private readonly onPause?: () => void;
+  private readonly moveStick: StickState;
+  private readonly aimStick: StickState;
+  private readonly placeBtn: HTMLButtonElement;
+  private readonly placeLabel: HTMLSpanElement;
+  private readonly placeCount: HTMLSpanElement;
+  private readonly prevBtn: HTMLButtonElement;
+  private readonly nextBtn: HTMLButtonElement;
+  private readonly pauseBtn: HTMLButtonElement;
+  private readonly slotButtons: HTMLButtonElement[] = [];
+
+  private visible = false;
+  private pendingPlace = false;
+  private pendingPrev = false;
+  private pendingNext = false;
+  private pendingSlot = -1;
+  private pausePointerId: number | null = null;
+  private lastHudSig = '';
+  private disposed = false;
+
+  constructor(root: HTMLElement, hooks: { onPause?: () => void } = {}) {
+    this.root = root;
+    this.onPause = hooks.onPause;
+
+    this.root.innerHTML = `
+      <button type="button" class="vg-pause-btn" data-vg="pause" aria-label="Pause">⏸</button>
+      <div class="vg-zone vg-zone-move" data-vg-zone="move">
+        <div class="vg-stick-base vg-base-move">
+          <div class="vg-stick-knob"></div>
+        </div>
+      </div>
+      <div class="vg-zone vg-zone-aim" data-vg-zone="aim">
+        <div class="vg-stick-base vg-base-aim">
+          <div class="vg-stick-knob"><span class="vg-crosshair"></span></div>
+        </div>
+      </div>
+      <div class="vg-actions">
+        <button type="button" class="vg-btn vg-btn-small" data-vg="prev" aria-label="Previous weapon">◀</button>
+        <button type="button" class="vg-btn vg-btn-place" data-vg="place">
+          <span class="vg-place-label"></span>
+          <span class="vg-place-count">0</span>
+        </button>
+        <button type="button" class="vg-btn vg-btn-small" data-vg="next" aria-label="Next weapon">▶</button>
+      </div>
+      <div class="vg-weapons" data-vg="weapons"></div>
+    `;
+
+    const moveZone = this.root.querySelector('[data-vg-zone="move"]') as HTMLDivElement;
+    const moveBase = moveZone.querySelector('.vg-stick-base') as HTMLDivElement;
+    const moveKnob = moveBase.querySelector('.vg-stick-knob') as HTMLDivElement;
+
+    const aimZone = this.root.querySelector('[data-vg-zone="aim"]') as HTMLDivElement;
+    const aimBase = aimZone.querySelector('.vg-stick-base') as HTMLDivElement;
+    const aimKnob = aimBase.querySelector('.vg-stick-knob') as HTMLDivElement;
+
+    this.moveStick = {
+      pointerId: null,
+      originX: 0,
+      originY: 0,
+      maxRadius: 48,
+      vec: zeroStickVec(),
+      zone: moveZone,
+      base: moveBase,
+      knob: moveKnob,
+    };
+
+    this.aimStick = {
+      pointerId: null,
+      originX: 0,
+      originY: 0,
+      maxRadius: 48,
+      vec: zeroStickVec(),
+      zone: aimZone,
+      base: aimBase,
+      knob: aimKnob,
+    };
+
+    this.pauseBtn = this.root.querySelector('[data-vg="pause"]') as HTMLButtonElement;
+    this.placeBtn = this.root.querySelector('[data-vg="place"]') as HTMLButtonElement;
+    this.placeLabel = this.placeBtn.querySelector('.vg-place-label') as HTMLSpanElement;
+    this.placeCount = this.placeBtn.querySelector('.vg-place-count') as HTMLSpanElement;
+    this.prevBtn = this.root.querySelector('[data-vg="prev"]') as HTMLButtonElement;
+    this.nextBtn = this.root.querySelector('[data-vg="next"]') as HTMLButtonElement;
+
+    const strip = this.root.querySelector('[data-vg="weapons"]') as HTMLDivElement;
+    for (let i = 0; i < WEAPON_ORDER.length; i++) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'vg-wslot';
+      btn.dataset.slot = String(i);
+      btn.textContent = i === 9 ? '0' : String(i + 1);
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!btn.classList.contains('unlocked') || btn.classList.contains('empty')) return;
+        this.pendingSlot = i;
+        haptic(8);
+      });
+      strip.appendChild(btn);
+      this.slotButtons.push(btn);
+    }
+
+    this.bindStick(this.moveStick, false);
+    this.bindStick(this.aimStick, true);
+    this.bindActionButtons();
+    this.refreshLabels();
+
+    window.addEventListener('blur', this.handleReset);
+    document.addEventListener('visibilitychange', this.handleVisibility);
+  }
+
+  refreshLabels(): void {
+    this.placeLabel.textContent = t('touch.place');
+    this.pauseBtn.setAttribute('aria-label', t('touch.pause'));
+  }
+
+  isVisible(): boolean {
+    return this.visible;
+  }
+
+  setVisible(visible: boolean): void {
+    if (this.visible === visible) return;
+    this.visible = visible;
+    this.root.classList.toggle('show', visible);
+    if (!visible) this.reset();
+    else this.lastHudSig = '';
+  }
+
+  /** Consume current analog axes and one-shot edge buttons for one simulation tick. */
+  sample(): TouchInputSample {
+    const out: TouchInputSample = {
+      moveX: this.moveStick.vec.x,
+      moveY: this.moveStick.vec.y,
+      aimX: this.aimStick.vec.aimX,
+      aimY: this.aimStick.vec.aimY,
+      fire: this.aimStick.vec.firing,
+      place: this.pendingPlace,
+      weaponNext: this.pendingNext,
+      weaponPrev: this.pendingPrev,
+      weaponSlot: this.pendingSlot,
+    };
+    this.pendingPlace = false;
+    this.pendingNext = false;
+    this.pendingPrev = false;
+    this.pendingSlot = -1;
+    return out;
+  }
+
+  /** Diff-updated weapon slot bar & placeable count badge (avoids 60Hz DOM recreation). */
+  updatePlayerState(p: Player | undefined): void {
+    if (!this.visible || !p) return;
+
+    let placeAmmo = 0;
+    let preferredPlace: WeaponId | null = p.placeItem;
+    if (!preferredPlace || p.ammo[WEAPON_ORDER.indexOf(preferredPlace)] === 0) {
+      preferredPlace = null;
+      for (const w of PLACEABLE_ORDER) {
+        const idx = WEAPON_ORDER.indexOf(w);
+        if ((p.unlocked & (1 << idx)) !== 0 && p.ammo[idx] !== 0) {
+          preferredPlace = w;
+          break;
+        }
+      }
+    }
+    if (preferredPlace) {
+      const idx = WEAPON_ORDER.indexOf(preferredPlace);
+      const a = p.ammo[idx];
+      placeAmmo = a < 0 ? 99 : a;
+    }
+
+    const sig = `${p.weapon}|${p.unlocked}|${p.ammo.join(',')}|${preferredPlace ?? ''}|${placeAmmo}`;
+    if (sig === this.lastHudSig) return;
+    this.lastHudSig = sig;
+
+    for (let i = 0; i < WEAPON_ORDER.length; i++) {
+      const btn = this.slotButtons[i];
+      const w = WEAPON_ORDER[i];
+      const unlocked = (p.unlocked & (1 << i)) !== 0;
+      const active = p.weapon === w;
+      const empty = unlocked && p.ammo[i] === 0;
+      btn.classList.toggle('unlocked', unlocked);
+      btn.classList.toggle('active', active);
+      btn.classList.toggle('empty', empty);
+    }
+
+    const canPlace = preferredPlace !== null && placeAmmo !== 0;
+    this.placeBtn.classList.toggle('disabled', !canPlace);
+    this.placeCount.textContent = canPlace ? (placeAmmo >= 99 ? '∞' : String(placeAmmo)) : '0';
+  }
+
+  reset(): void {
+    this.releaseStick(this.moveStick, false);
+    this.releaseStick(this.aimStick, true);
+    this.pausePointerId = null;
+    this.pendingPlace = false;
+    this.pendingNext = false;
+    this.pendingPrev = false;
+    this.pendingSlot = -1;
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.reset();
+    window.removeEventListener('blur', this.handleReset);
+    document.removeEventListener('visibilitychange', this.handleVisibility);
+    this.root.innerHTML = '';
+    this.root.classList.remove('show');
+  }
+
+  private handleReset = (): void => {
+    this.reset();
+  };
+
+  private handleVisibility = (): void => {
+    if (document.hidden) this.reset();
+  };
+
+  private bindStick(stick: StickState, isAim: boolean): void {
+    const updateVisual = () => {
+      stick.knob.style.transform = `translate(${stick.vec.knobX.toFixed(1)}px, ${stick.vec.knobY.toFixed(1)}px)`;
+      if (isAim) {
+        stick.base.classList.toggle('firing', stick.vec.firing);
+      }
+    };
+
+    const onDown = (e: PointerEvent) => {
+      if (!this.visible || stick.pointerId !== null) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      stick.pointerId = e.pointerId;
+      try {
+        stick.zone.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore capture errors in synthetic events
+      }
+
+      const zr = stick.zone.getBoundingClientRect();
+      const baseHalf = Math.max(36, stick.base.offsetWidth / 2 || 56);
+      stick.maxRadius = Math.max(30, baseHalf * 0.82);
+
+      // Anchor floating stick base near the touch point, clamped comfortably inside the zone
+      const minX = Math.min(zr.width / 2, baseHalf + 6);
+      const maxX = Math.max(zr.width / 2, zr.width - baseHalf - 6);
+      const minY = Math.min(zr.height / 2, baseHalf + 6);
+      const maxY = Math.max(zr.height / 2, zr.height - baseHalf - 6);
+      const lx = Math.max(minX, Math.min(maxX, e.clientX - zr.left));
+      const ly = Math.max(minY, Math.min(maxY, e.clientY - zr.top));
+
+      stick.originX = zr.left + lx;
+      stick.originY = zr.top + ly;
+      stick.base.style.left = `${lx}px`;
+      stick.base.style.top = `${ly}px`;
+      stick.base.style.right = 'auto';
+      stick.base.style.bottom = 'auto';
+      stick.base.style.transform = 'translate(-50%, -50%)';
+      stick.base.classList.add('active');
+
+      stick.vec = computeStickVector(e.clientX - stick.originX, e.clientY - stick.originY, stick.maxRadius);
+      updateVisual();
+    };
+
+    const onMove = (e: PointerEvent) => {
+      if (stick.pointerId !== e.pointerId) return;
+      e.preventDefault();
+      e.stopPropagation();
+      stick.vec = computeStickVector(e.clientX - stick.originX, e.clientY - stick.originY, stick.maxRadius);
+      updateVisual();
+    };
+
+    const onUp = (e: PointerEvent) => {
+      if (stick.pointerId !== e.pointerId) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.releaseStick(stick, isAim);
+    };
+
+    stick.zone.addEventListener('pointerdown', onDown);
+    stick.zone.addEventListener('pointermove', onMove);
+    stick.zone.addEventListener('pointerup', onUp);
+    stick.zone.addEventListener('pointercancel', onUp);
+    stick.zone.addEventListener('lostpointercapture', onUp);
+  }
+
+  private releaseStick(stick: StickState, isAim: boolean): void {
+    stick.pointerId = null;
+    stick.vec = zeroStickVec();
+    stick.base.classList.remove('active');
+    if (isAim) stick.base.classList.remove('firing');
+    // Snap back to CSS default resting position
+    stick.base.style.left = '';
+    stick.base.style.top = '';
+    stick.base.style.right = '';
+    stick.base.style.bottom = '';
+    stick.base.style.transform = '';
+    stick.knob.style.transform = 'translate(0px, 0px)';
+  }
+
+  private bindActionButtons(): void {
+    this.placeBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.pendingPlace = true;
+      this.placeBtn.classList.add('pressed');
+      haptic(12);
+    });
+    const clearPlace = () => this.placeBtn.classList.remove('pressed');
+    this.placeBtn.addEventListener('pointerup', clearPlace);
+    this.placeBtn.addEventListener('pointercancel', clearPlace);
+    this.placeBtn.addEventListener('pointerleave', clearPlace);
+
+    this.prevBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.pendingPrev = true;
+      this.prevBtn.classList.add('pressed');
+      haptic(8);
+    });
+    const clearPrev = () => this.prevBtn.classList.remove('pressed');
+    this.prevBtn.addEventListener('pointerup', clearPrev);
+    this.prevBtn.addEventListener('pointercancel', clearPrev);
+    this.prevBtn.addEventListener('pointerleave', clearPrev);
+
+    this.nextBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.pendingNext = true;
+      this.nextBtn.classList.add('pressed');
+      haptic(8);
+    });
+    const clearNext = () => this.nextBtn.classList.remove('pressed');
+    this.nextBtn.addEventListener('pointerup', clearNext);
+    this.nextBtn.addEventListener('pointercancel', clearNext);
+    this.nextBtn.addEventListener('pointerleave', clearNext);
+
+    // Pause fires on pointerup (with preventDefault) so synthetic click doesn't bounce into Resume
+    this.pauseBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.pausePointerId = e.pointerId;
+      this.pauseBtn.classList.add('pressed');
+    });
+    this.pauseBtn.addEventListener('pointerup', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.pauseBtn.classList.remove('pressed');
+      if (this.pausePointerId === e.pointerId && this.visible) {
+        this.pausePointerId = null;
+        haptic(10);
+        this.onPause?.();
+      }
+    });
+    const clearPause = () => {
+      this.pausePointerId = null;
+      this.pauseBtn.classList.remove('pressed');
+    };
+    this.pauseBtn.addEventListener('pointercancel', clearPause);
+    this.pauseBtn.addEventListener('pointerleave', clearPause);
+    this.pauseBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+  }
+}

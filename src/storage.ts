@@ -6,12 +6,14 @@ import {
 
 export type QualityLevel = 'low' | 'medium' | 'high';
 export type Lang = 'zh' | 'en';
+export type TouchControlsMode = 'auto' | 'on' | 'off';
 
 export interface UserPrefs {
   lang: Lang;
   quality: QualityLevel;
   volume: number;
   aimAssist: boolean;
+  touchControls: TouchControlsMode;
   appearances: PlayerAppearance[];
   peerHost: string;
   peerPort: string;
@@ -50,6 +52,7 @@ export function defaultPrefs(): UserPrefs {
     quality: 'high',
     volume: 0.65,
     aimAssist: true,
+    touchControls: 'auto',
     appearances: defaultAppearances(),
     peerHost: '',
     peerPort: '',
@@ -76,6 +79,10 @@ export function loadPrefs(): UserPrefs {
       quality: parsed.quality === 'low' || parsed.quality === 'medium' || parsed.quality === 'high' ? parsed.quality : def.quality,
       volume: typeof parsed.volume === 'number' ? Math.max(0, Math.min(1, parsed.volume)) : def.volume,
       aimAssist: typeof parsed.aimAssist === 'boolean' ? parsed.aimAssist : def.aimAssist,
+      touchControls:
+        parsed.touchControls === 'auto' || parsed.touchControls === 'on' || parsed.touchControls === 'off'
+          ? parsed.touchControls
+          : def.touchControls,
       appearances,
     };
   } catch {

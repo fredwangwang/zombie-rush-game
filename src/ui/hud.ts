@@ -68,6 +68,10 @@ export class HudView {
     }
   }
 
+  setTouchActive(active: boolean): void {
+    this.root.classList.toggle('touch-active', active);
+  }
+
   showBanner(text: string, duration = 2.4): void {
     this.bannerEl.textContent = text;
     this.bannerEl.classList.add('show');

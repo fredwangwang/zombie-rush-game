@@ -1,6 +1,7 @@
 import { t } from '../i18n';
 import { PLAYER_HEX } from '../render/models/boxPerson';
 import type { ViewState } from '../sim/types';
+import { escapeHtml } from './escapeHtml';
 
 export interface GameOverActions {
   state: ViewState;
@@ -29,7 +30,7 @@ export function renderGameOver(root: HTMLElement, actions: GameOverActions): voi
   } else if (state.mode.kind === 'deathmatch') {
     const winPlayer = state.players.find((p) => p.id === (state.mode.kind === 'deathmatch' ? state.mode.winner : -1));
     headerSub = `<div style="text-align:center;font-size:18px;font-weight:800;color:#fde047;margin-bottom:10px">${
-      winPlayer ? t('over.winner', { name: winPlayer.name }) : t('over.draw')
+      winPlayer ? escapeHtml(t('over.winner', { name: winPlayer.name })) : t('over.draw')
     }</div>`;
   }
 
@@ -38,7 +39,7 @@ export function renderGameOver(root: HTMLElement, actions: GameOverActions): voi
       const col = PLAYER_HEX[p.slot % PLAYER_HEX.length];
       return `
         <tr>
-          <td><span class="player-dot" style="background:${col};margin-right:6px"></span><strong>${p.name}</strong></td>
+          <td><span class="player-dot" style="background:${col};margin-right:6px"></span><strong>${escapeHtml(p.name)}</strong></td>
           <td>${p.kills}</td>
           <td>${p.deaths}</td>
           <td>${p.bestCombo}x</td>

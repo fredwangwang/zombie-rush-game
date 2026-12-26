@@ -1,6 +1,7 @@
 import { sanitizeAppearance, type PlayerAppearance } from '../config/appearance';
 import { getMap } from '../config/maps';
 import { SnapshotEncoder } from '../net/codec';
+import { sanitizePlayerName } from '../net/names';
 import {
   MSG_EVENTS,
   MSG_HELLO,
@@ -170,7 +171,7 @@ export class HostSession implements GameSession {
         slot,
         peerId,
         localIndex: off.localIndex,
-        name: off.name || `P${slot + 1}`,
+        name: sanitizePlayerName(off.name, `P${slot + 1}`),
         aimAssist: off.aimAssist,
         group,
         appearance: sanitizeAppearance(off.appearance ?? reuse?.appearance, slot),

@@ -178,10 +178,12 @@ function createCornerView(idx: number): CornerView {
   const header = document.createElement('div');
   header.className = 'row-between';
   const nameEl = document.createElement('strong');
+  nameEl.className = 'hud-player-name';
   const rightWrap = document.createElement('div');
   rightWrap.className = 'row';
   rightWrap.style.gap = '6px';
   rightWrap.style.flexWrap = 'nowrap';
+  rightWrap.style.flexShrink = '0';
   const comboBadge = createComboBadge('combo-chip');
   const statEl = document.createElement('span');
   statEl.style.fontWeight = '700';

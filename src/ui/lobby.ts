@@ -2,9 +2,11 @@ import { appearanceHexColor, appearancesEqual, type PlayerAppearance } from '../
 import { mapsForMode } from '../config/maps';
 import { t, type TranslationKey } from '../i18n';
 import { gamepadIndexOf, isGamepadDevice, type DeviceId } from '../input/types';
+import { MAX_PLAYER_NAME_LENGTH } from '../net/names';
 import type { LobbyPlayerInfo, LobbySnapshot } from '../net/protocol';
 import type { GameMode, GameSettings } from '../sim/types';
 import { loadRecords } from '../storage';
+import { escapeHtml } from './escapeHtml';
 
 export type LobbyVariant = 'single' | 'local' | 'host' | 'client';
 
@@ -29,6 +31,8 @@ export interface LobbyViewProps {
   onAddDevice: (device: DeviceId) => void;
   onRemoveLocal: (localIndex: number) => void;
   onCustomizeLocal?: (localIndex: number) => void;
+  /** Rename one of this device's local players (its own online roster row edits this too). */
+  onRenameLocal?: (localIndex: number, name: string) => void;
   onStart: () => void;
   onCopyInvite?: () => void;
   onBack: () => void;
@@ -96,7 +100,7 @@ export function updateLobbyPings(root: HTMLElement, players: readonly Pick<Lobby
   }
 }
 
-const FOCUS_ATTRS = ['data-btn', 'data-ctl', 'data-add', 'data-remove', 'data-customize'] as const;
+const FOCUS_ATTRS = ['data-btn', 'data-ctl', 'data-add', 'data-remove', 'data-customize', 'data-name'] as const;
 
 function focusSelector(root: HTMLElement, el: Element | null): string | null {
   if (!(el instanceof HTMLElement) || !root.contains(el)) return null;
@@ -225,11 +229,15 @@ export function renderLobby(root: HTMLElement, props: LobbyViewProps): void {
           localIndex !== undefined && props.onCustomizeLocal
             ? `<button class="small secondary" data-customize="${localIndex}">${t('char.customize')}</button>`
             : '';
+        const nameHtml =
+          localIndex !== undefined && props.onRenameLocal
+            ? `<input class="lobby-name-input" type="text" data-name="${localIndex}" maxlength="${MAX_PLAYER_NAME_LENGTH}" value="${escapeHtml(p.name)}" placeholder="${escapeHtml(t('lobby.namePlaceholder'))}" aria-label="${escapeHtml(t('lobby.nameLabel'))}" autocomplete="off" spellcheck="false" />`
+            : `<strong>${escapeHtml(p.name)}</strong>`;
         return `
           <div class="player-row">
             <div class="row">
               <span class="player-dot" style="background:${col}"></span>
-              <strong>${p.name}</strong>
+              ${nameHtml}
               ${hostBadge}
             </div>
             <div class="row">${customBtn}${pingBadge}</div>
@@ -248,11 +256,14 @@ export function renderLobby(root: HTMLElement, props: LobbyViewProps): void {
           variant !== 'single' && props.localEntries.length > 0
             ? `<button class="small" data-remove="${entry.localIndex}">${t('lobby.remove')}</button>`
             : '';
+        const nameHtml = props.onRenameLocal
+          ? `<input class="lobby-name-input" type="text" data-name="${entry.localIndex}" maxlength="${MAX_PLAYER_NAME_LENGTH}" value="${escapeHtml(entry.name)}" placeholder="${escapeHtml(t('lobby.namePlaceholder'))}" aria-label="${escapeHtml(t('lobby.nameLabel'))}" autocomplete="off" spellcheck="false" />`
+          : `<strong>${escapeHtml(entry.name)}</strong>`;
         return `
           <div class="player-row">
             <div class="row">
               <span class="player-dot" style="background:${col}"></span>
-              <strong>${entry.name}</strong>
+              ${nameHtml}
               <span class="badge cyan">${deviceLabel(entry.device)}</span>
             </div>
             <div class="lobby-char-actions">${customBtn}${removeBtn}</div>
@@ -278,7 +289,7 @@ export function renderLobby(root: HTMLElement, props: LobbyViewProps): void {
               ${props.localEntries
                 .map(
                   (e, i) =>
-                    `<span class="badge cyan" style="display:inline-flex;align-items:center;gap:5px"><span class="player-dot" style="width:9px;height:9px;background:${appearanceHexColor(e.appearance, i)}"></span>${e.name}: ${deviceLabel(e.device)} ${
+                    `<span class="badge cyan" style="display:inline-flex;align-items:center;gap:5px"><span class="player-dot" style="width:9px;height:9px;background:${appearanceHexColor(e.appearance, i)}"></span>${escapeHtml(e.name)}: ${deviceLabel(e.device)} ${
                       props.onCustomizeLocal
                         ? `<button class="small" style="padding:1px 6px" data-customize="${e.localIndex}">${t('char.customize')}</button>`
                         : ''
@@ -386,6 +397,26 @@ export function renderLobby(root: HTMLElement, props: LobbyViewProps): void {
   });
   root.querySelectorAll<HTMLButtonElement>('[data-customize]').forEach((btn) => {
     btn.addEventListener('click', () => props.onCustomizeLocal?.(Number(btn.dataset.customize)));
+  });
+
+  // Player names commit on blur / Enter (change), so a host-driven lobby rebuild never yanks
+  // focus or drops keystrokes mid-edit. Escape cancels the edit instead of leaving the lobby.
+  root.querySelectorAll<HTMLInputElement>('[data-name]').forEach((input) => {
+    const initialValue = input.value;
+    input.addEventListener('change', () => {
+      props.onRenameLocal?.(Number(input.dataset.name), input.value);
+    });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        input.blur();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        input.value = initialValue;
+        input.blur();
+      }
+    });
   });
 
   const panelEl = root.querySelector<HTMLElement>('.lobby-panel');

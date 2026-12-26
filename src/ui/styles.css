@@ -1151,6 +1151,23 @@ input[type='range'] {
   gap: 6px;
 }
 
+.lobby-name-input {
+  flex: 1 1 120px;
+  width: auto;
+  min-width: 0;
+  max-width: 220px;
+  padding: 5px 9px;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.hud-player-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 /* Title row right-side action buttons */
 .title-actions {
   display: inline-flex;

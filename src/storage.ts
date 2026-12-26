@@ -3,6 +3,7 @@ import {
   sanitizeAppearance,
   type PlayerAppearance,
 } from './config/appearance';
+import { cleanPlayerName } from './net/names';
 
 export type QualityLevel = 'low' | 'medium' | 'high';
 export type Lang = 'zh' | 'en';
@@ -15,6 +16,8 @@ export interface UserPrefs {
   aimAssist: boolean;
   touchControls: TouchControlsMode;
   appearances: PlayerAppearance[];
+  /** Per-slot custom player names ('' = use the default `P1`..`P4`); synced in online lobbies. */
+  names: string[];
   peerHost: string;
   peerPort: string;
   peerPath: string;
@@ -54,6 +57,7 @@ export function defaultPrefs(): UserPrefs {
     aimAssist: true,
     touchControls: 'auto',
     appearances: defaultAppearances(),
+    names: ['', '', '', ''],
     peerHost: '',
     peerPort: '',
     peerPath: '',
@@ -72,6 +76,9 @@ export function loadPrefs(): UserPrefs {
     const appearances = Array.isArray(parsed.appearances)
       ? [0, 1, 2, 3].map((s) => sanitizeAppearance(parsed.appearances?.[s], s))
       : def.appearances;
+    const names = [0, 1, 2, 3].map((s) =>
+      cleanPlayerName(Array.isArray(parsed.names) ? parsed.names[s] : ''),
+    );
     return {
       ...def,
       ...parsed,
@@ -84,6 +91,7 @@ export function loadPrefs(): UserPrefs {
           ? parsed.touchControls
           : def.touchControls,
       appearances,
+      names,
     };
   } catch {
     return def;

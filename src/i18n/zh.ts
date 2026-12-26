@@ -62,6 +62,8 @@ export const zh = {
   'lobby.ping': '{ms}ms',
   'lobby.hostTag': '房主',
   'lobby.localTag': '本地',
+  'lobby.nameLabel': '玩家昵称',
+  'lobby.namePlaceholder': '输入昵称',
 
   'device.kbm': '键鼠',
   'device.kbLeft': '左键盘 (WASD)',

@@ -170,6 +170,18 @@ test.describe('Zombie Rush browser smoke tests', () => {
     // Both pages should now show 2 players in the online lobby
     await expect(hostPage.locator('.player-row')).toHaveCount(2);
     await expect(clientPage.locator('.player-row')).toHaveCount(2);
+
+    // Joined players can pick their own display name (instead of being stuck as "Guest").
+    // Special characters must show literally and be HTML-escaped, not injected as markup.
+    const customName = 'Rook<3 & "Co"';
+    const clientNameInput = clientPage.locator('.player-row input[data-name="0"]');
+    await expect(clientNameInput).toHaveCount(1);
+    await clientNameInput.fill(customName);
+    await clientNameInput.press('Enter');
+    await expect.poll(async () => hostPage.locator('.player-row').nth(1).locator('strong').textContent()).toBe(customName);
+    await expect(clientPage.locator('.player-row input[data-name="0"]')).toHaveValue(customName);
+    await expect(hostPage.locator('.player-row').nth(1).locator('strong')).toHaveText(customName);
+
     await hostPage.screenshot({ path: path.join(SHOTS_DIR, '04-online-lobby.png') });
 
     // Host starts the match
@@ -182,6 +194,14 @@ test.describe('Zombie Rush browser smoke tests', () => {
     await expect
       .poll(async () => clientPage.evaluate(() => window.__debug?.getState()?.zombies ?? 0), { timeout: 12_000 })
       .toBeGreaterThan(0);
+
+    // The custom lobby name becomes the in-game player name on every peer.
+    await expect
+      .poll(async () => clientPage.evaluate(() => window.__debug?.getState()?.players.map((p) => p.name) ?? []))
+      .toContain(customName);
+    await expect
+      .poll(async () => hostPage.evaluate(() => window.__debug?.getState()?.players.map((p) => p.name) ?? []))
+      .toContain(customName);
 
     const clientState = await clientPage.evaluate(() => window.__debug?.getState());
     expect(clientState!.players.length).toBe(2);

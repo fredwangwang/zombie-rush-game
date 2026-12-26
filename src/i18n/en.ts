@@ -43,7 +43,7 @@ export const en: Record<TranslationKey, string> = {
   'lobby.title.local': 'Local Multiplayer Lobby',
   'lobby.title.single': 'Single Player Setup',
   'lobby.title.host': 'Online Room (Host)',
-  'lobby.title.client': 'Online Room (Guest)',
+  'lobby.title.client': 'Online Room (Joined)',
   'lobby.players': 'Players ({count}/4)',
   'lobby.pressToJoin': 'Press any Keyboard / Gamepad button to join, or click below',
   'lobby.addKbMouse': '+ Keyboard & Mouse',
@@ -64,6 +64,8 @@ export const en: Record<TranslationKey, string> = {
   'lobby.ping': '{ms}ms',
   'lobby.hostTag': 'Host',
   'lobby.localTag': 'Local',
+  'lobby.nameLabel': 'Player name',
+  'lobby.namePlaceholder': 'Enter a name',
 
   'device.kbm': 'KB + Mouse',
   'device.kbLeft': 'Split Left (WASD)',

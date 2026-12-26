@@ -13,6 +13,7 @@ import { MenuNavigator } from './input/menuNav';
 import { deviceNeedsAimAssist, type DeviceId } from './input/types';
 import { VirtualGamepad, detectTouchDevice, shouldShowTouchControls } from './input/virtualGamepad';
 import { BroadcastTransport } from './net/BroadcastTransport';
+import { sanitizePlayerName } from './net/names';
 import { PeerConnectError, PeerTransport } from './net/PeerTransport';
 import { PROTOCOL_VERSION, type LobbySnapshot, type LocalPlayerOffer } from './net/protocol';
 import { generateRoomCode, normalizeRoomCode, type Transport } from './net/Transport';
@@ -124,9 +125,14 @@ function boot(): void {
   let testMapId: string = DEFAULT_SETTINGS.mapId;
   const savedAppearanceFor = (slot: number) =>
     sanitizeAppearance(prefs.appearances[slot] ?? defaultAppearanceForSlot(slot), slot);
-  let localEntries: LocalRosterEntry[] = [
-    { localIndex: 0, device: 'kbm', name: 'P1', appearance: savedAppearanceFor(0) },
-  ];
+  const savedNameForSlot = (slot: number): string => sanitizePlayerName(prefs.names[slot], `P${slot + 1}`);
+  const newLocalEntry = (localIndex: number, device: DeviceId, slot: number): LocalRosterEntry => ({
+    localIndex,
+    device,
+    name: savedNameForSlot(slot),
+    appearance: savedAppearanceFor(slot),
+  });
+  let localEntries: LocalRosterEntry[] = [newLocalEntry(0, 'kbm', 0)];
   let nextLocalIdx = 1;
 
   let session: GameSession | null = null;
@@ -183,6 +189,35 @@ function boot(): void {
     }
   };
 
+  /**
+   * Rename one of this device's local players (from its lobby row). The name is saved per
+   * appearance slot and pushed to the host as part of the local roster offer, so every peer
+   * (and the in-game HUD) sees it. Blank input keeps the previous name.
+   */
+  const renameLocalEntry = (localIndex: number, rawName: string): void => {
+    const entryIdx = localEntries.findIndex((e) => e.localIndex === localIndex);
+    const entry = localEntries[entryIdx];
+    if (!entry) return;
+    const nextName = sanitizePlayerName(rawName, entry.name);
+    if (nextName === entry.name) {
+      // Normalize the field's displayed value (e.g. trimmed whitespace) after change/blur.
+      renderCurrentScreen();
+      return;
+    }
+    entry.name = nextName;
+    const updatedNames = [0, 1, 2, 3].map((slot) => prefs.names[slot] ?? '');
+    updatedNames[entryIdx % 4] = nextName;
+    prefs = { ...prefs, names: updatedNames };
+    savePrefs(prefs);
+    if (hostSession || clientSession) {
+      // Online: the host's authoritative roster echo rebuilds the lobby with the new name
+      // (host updates arrive synchronously via onLobbyChange).
+      syncOnlineLocalOffers();
+    } else {
+      renderCurrentScreen();
+    }
+  };
+
   const addLocalDevice = (device: DeviceId): boolean => {
     const totalNow = activeLobby ? activeLobby.players.length : localEntries.length;
     if (localEntries.some((e) => e.device === device)) return false;
@@ -190,7 +225,7 @@ function boot(): void {
     if (screen === 'lobby-single') {
       // Single player: allow switching P1 to a pressed gamepad
       if (device.startsWith('gamepad:')) {
-        localEntries = [{ localIndex: 0, device, name: 'P1', appearance: savedAppearanceFor(0) }];
+        localEntries = [newLocalEntry(0, device, 0)];
         renderCurrentScreen();
         return true;
       }
@@ -215,13 +250,7 @@ function boot(): void {
     }
 
     const slotIdx = activeLobby ? activeLobby.players.length : localEntries.length;
-    const num = slotIdx + 1;
-    localEntries.push({
-      localIndex: nextLocalIdx++,
-      device,
-      name: `P${num}`,
-      appearance: savedAppearanceFor(slotIdx),
-    });
+    localEntries.push(newLocalEntry(nextLocalIdx++, device, slotIdx));
     syncOnlineLocalOffers();
     renderCurrentScreen();
     return true;
@@ -351,7 +380,7 @@ function boot(): void {
   };
 
   const startTestGame = (): void => {
-    localEntries = [{ localIndex: 0, device: 'kbm', name: 'P1', appearance: savedAppearanceFor(0) }];
+    localEntries = [newLocalEntry(0, 'kbm', 0)];
     nextLocalIdx = 1;
     const specs: PlayerSpec[] = [
       { id: 1, slot: 0, name: 'P1', group: 0, aimAssist: isTouchActive(), appearance: localEntries[0].appearance },
@@ -449,7 +478,7 @@ function boot(): void {
 
   const openHostLobby = async (): Promise<void> => {
     cleanupNetwork();
-    localEntries = [{ localIndex: 0, device: 'kbm', name: 'P1', appearance: savedAppearanceFor(0) }];
+    localEntries = [newLocalEntry(0, 'kbm', 0)];
     nextLocalIdx = 1;
     roomCode = generateRoomCode();
     connecting = true;
@@ -496,7 +525,7 @@ function boot(): void {
     const clean = normalizeRoomCode(rawCode);
     if (clean.length < 4) return;
     cleanupNetwork();
-    localEntries = [{ localIndex: 0, device: 'kbm', name: 'Guest', appearance: savedAppearanceFor(0) }];
+    localEntries = [newLocalEntry(0, 'kbm', 0)];
     nextLocalIdx = 1;
     roomCode = clean;
     joinError = '';
@@ -610,13 +639,13 @@ function boot(): void {
       renderMainMenu(uiRoot, {
         onSinglePlayer: () => {
           settings = { ...settings, mode: 'survival', mapId: mapsForMode('survival').some((m) => m.id === settings.mapId) ? settings.mapId : 'warehouse' };
-          localEntries = [{ localIndex: 0, device: 'kbm', name: 'P1', appearance: savedAppearanceFor(0) }];
+          localEntries = [newLocalEntry(0, 'kbm', 0)];
           nextLocalIdx = 1;
           screen = 'lobby-single';
           renderCurrentScreen();
         },
         onLocalCoop: () => {
-          localEntries = [{ localIndex: 0, device: 'kbm', name: 'P1', appearance: savedAppearanceFor(0) }];
+          localEntries = [newLocalEntry(0, 'kbm', 0)];
           nextLocalIdx = 1;
           screen = 'lobby-local';
           renderCurrentScreen();
@@ -697,6 +726,7 @@ function boot(): void {
           screen = 'char-editor';
           renderCurrentScreen();
         },
+        onRenameLocal: renameLocalEntry,
         onStart: () => {
           if (variant === 'host') startHostGame();
           else startLocalGame();

@@ -171,6 +171,13 @@ test.describe('Zombie Rush browser smoke tests', () => {
     await expect(hostPage.locator('.player-row')).toHaveCount(2);
     await expect(clientPage.locator('.player-row')).toHaveCount(2);
 
+    // Default names follow the player's real room slot: host is P1, the first joiner is P2.
+    // (Every device starting its local roster at P1 must not leak into the online lobby.)
+    await expect(hostPage.locator('.player-row input[data-name="0"]')).toHaveValue('P1');
+    await expect(clientPage.locator('.player-row input[data-name="0"]')).toHaveValue('P2');
+    await expect(hostPage.locator('.player-row').nth(1).locator('strong')).toHaveText('P2');
+    await expect(clientPage.locator('.player-row').nth(0).locator('strong')).toHaveText('P1');
+
     // Joined players can pick their own display name (instead of being stuck as "Guest").
     // Special characters must show literally and be HTML-escaped, not injected as markup.
     const customName = 'Rook<3 & "Co"';

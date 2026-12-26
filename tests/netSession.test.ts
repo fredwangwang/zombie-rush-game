@@ -292,4 +292,52 @@ describe('network HostSession + ClientSession over LoopbackTransport', () => {
     client.dispose();
     host.dispose();
   });
+
+  it('assigns slot-based default names to blank offers so joiners become P2/P3 instead of all P1', () => {
+    const hub = new LoopbackHub();
+    const host = new HostSession(hub.createEndpoint('host'), 'NM2345', { ...DEFAULT_SETTINGS });
+    host.setHostLocalPlayers([{ localIndex: 0, name: '', aimAssist: false }]);
+
+    const c1 = new ClientSession(hub.createEndpoint('c1'), [{ localIndex: 0, name: '', aimAssist: false }], {});
+    const c2 = new ClientSession(hub.createEndpoint('c2'), [{ localIndex: 0, name: '', aimAssist: false }], {});
+    hub.connect('host', 'c1');
+    hub.flush();
+    hub.connect('host', 'c2');
+    hub.flush();
+
+    // The host's own blank offer is P1, then joiners get the default for their real room slot.
+    expect(host.getLobby().players.map((p) => `${p.slot}:${p.name}`)).toEqual(['0:P1', '1:P2', '2:P3']);
+    expect(c1.getLobby()?.players.map((p) => p.name)).toEqual(['P1', 'P2', 'P3']);
+    expect(c2.getLobby()?.players.map((p) => p.name)).toEqual(['P1', 'P2', 'P3']);
+
+    // An explicit custom name is kept instead of receiving the slot default.
+    c2.updateLocalPlayers([{ localIndex: 0, name: 'Rook', aimAssist: false }]);
+    hub.flush();
+    expect(host.getLobby().players.map((p) => p.name)).toEqual(['P1', 'P2', 'Rook']);
+
+    // An auto-named client that later updates (e.g. appearance) still sends a blank name and keeps P2.
+    c1.updateLocalPlayers([
+      {
+        localIndex: 0,
+        name: '',
+        aimAssist: false,
+        appearance: { color: 3, hat: 0, hatColor: 0, face: 0, skin: 0, gear: 0 },
+      },
+    ]);
+    hub.flush();
+    expect(host.getLobby().players.map((p) => p.name)).toEqual(['P1', 'P2', 'Rook']);
+
+    // When P2 leaves, the next blank joiner takes the freed slot 1 and becomes P2 again.
+    hub.disconnect('host', 'c1');
+    hub.flush();
+    const c3 = new ClientSession(hub.createEndpoint('c3'), [{ localIndex: 0, name: '', aimAssist: false }], {});
+    hub.connect('host', 'c3');
+    hub.flush();
+    expect(host.getLobby().players.map((p) => `${p.slot}:${p.name}`)).toEqual(['0:P1', '1:P2', '2:Rook']);
+
+    c1.dispose();
+    c2.dispose();
+    c3.dispose();
+    host.dispose();
+  });
 });

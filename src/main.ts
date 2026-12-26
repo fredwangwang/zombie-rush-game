@@ -13,7 +13,7 @@ import { MenuNavigator } from './input/menuNav';
 import { deviceNeedsAimAssist, type DeviceId } from './input/types';
 import { VirtualGamepad, detectTouchDevice, shouldShowTouchControls } from './input/virtualGamepad';
 import { BroadcastTransport } from './net/BroadcastTransport';
-import { sanitizePlayerName } from './net/names';
+import { cleanPlayerName, sanitizePlayerName } from './net/names';
 import { PeerConnectError, PeerTransport } from './net/PeerTransport';
 import { PROTOCOL_VERSION, type LobbySnapshot, type LocalPlayerOffer } from './net/protocol';
 import { generateRoomCode, normalizeRoomCode, type Transport } from './net/Transport';
@@ -145,13 +145,16 @@ function boot(): void {
   let testMapId: string = DEFAULT_SETTINGS.mapId;
   const savedAppearanceFor = (slot: number) =>
     sanitizeAppearance(prefs.appearances[slot] ?? defaultAppearanceForSlot(slot), slot);
-  const savedNameForSlot = (slot: number): string => sanitizePlayerName(prefs.names[slot], `P${slot + 1}`);
-  const newLocalEntry = (localIndex: number, device: DeviceId, slot: number): LocalRosterEntry => ({
-    localIndex,
-    device,
-    name: savedNameForSlot(slot),
-    appearance: savedAppearanceFor(slot),
-  });
+  const newLocalEntry = (localIndex: number, device: DeviceId, slot: number): LocalRosterEntry => {
+    const customName = cleanPlayerName(prefs.names[slot]);
+    return {
+      localIndex,
+      device,
+      name: customName || `P${slot + 1}`,
+      autoName: !customName,
+      appearance: savedAppearanceFor(slot),
+    };
+  };
   let localEntries: LocalRosterEntry[] = [newLocalEntry(0, 'kbm', 0)];
   let nextLocalIdx = 1;
 
@@ -197,15 +200,31 @@ function boot(): void {
   const makeLocalOffers = (): LocalPlayerOffer[] =>
     localEntries.map((e) => ({
       localIndex: e.localIndex,
-      name: e.name,
+      // Auto names are sent blank so the host fills in P{slot+1} from the assigned room slot.
+      // Otherwise every device's first player would join as "P1".
+      name: e.autoName ? '' : e.name,
       aimAssist: deviceNeedsAimAssist(e.device) || isTouchActive(),
       appearance: e.appearance,
     }));
+
+  /** Copy host-assigned default names (P1/P2/...) back into this device's auto-named entries. */
+  const syncLocalAutoNames = (): void => {
+    if (!activeLobby) return;
+    const ids = hostSession ? hostSession.localPlayerIds : clientSession ? clientSession.localPlayerIds : null;
+    if (!ids || ids.length === 0) return;
+    const ownIds = new Set(ids);
+    for (const entry of localEntries) {
+      if (!entry.autoName) continue;
+      const p = activeLobby.players.find((pl) => ownIds.has(pl.id) && pl.localIndex === entry.localIndex);
+      if (p && p.name) entry.name = p.name;
+    }
+  };
 
   const syncOnlineLocalOffers = (): void => {
     if (hostSession) {
       hostSession.setHostLocalPlayers(makeLocalOffers());
       activeLobby = hostSession.getLobby();
+      syncLocalAutoNames();
     } else if (clientSession) {
       clientSession.updateLocalPlayers(makeLocalOffers());
     }
@@ -227,6 +246,7 @@ function boot(): void {
       return;
     }
     entry.name = nextName;
+    entry.autoName = false;
     const updatedNames = [0, 1, 2, 3].map((slot) => prefs.names[slot] ?? '');
     updatedNames[entryIdx % 4] = nextName;
     prefs = { ...prefs, names: updatedNames };
@@ -559,6 +579,7 @@ function boot(): void {
       hostSession = new HostSession(tr, roomCode, settings, {
         onLobbyChange: (lobby) => {
           activeLobby = lobby;
+          syncLocalAutoNames();
           if (screen !== 'lobby-host') return;
           // Ping RTT snapshots arrive every ~1.5s. Patch those badges in place instead of
           // rebuilding the lobby panel (which would reset its scroll position and drop taps).
@@ -570,6 +591,7 @@ function boot(): void {
       });
       hostSession.setHostLocalPlayers(makeLocalOffers());
       activeLobby = hostSession.getLobby();
+      syncLocalAutoNames();
       renderCurrentScreen();
     } catch (err) {
       connecting = false;
@@ -637,6 +659,7 @@ function boot(): void {
           }
           if (msg.lobby) {
             activeLobby = msg.lobby;
+            syncLocalAutoNames();
             settings = { ...msg.lobby.settings };
             renderer.loadMap(getMap(settings.mapId));
           }
@@ -645,6 +668,7 @@ function boot(): void {
         },
         onLobbyChange: (lobby) => {
           activeLobby = lobby;
+          syncLocalAutoNames();
           if (lobby.settings.mapId !== settings.mapId) {
             renderer.loadMap(getMap(lobby.settings.mapId));
           }

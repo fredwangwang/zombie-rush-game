@@ -14,6 +14,12 @@ export interface LocalRosterEntry {
   localIndex: number;
   device: DeviceId;
   name: string;
+  /**
+   * True while `name` is only the placeholder `P1`..`P4` for this device's local roster
+   * position. Online offers send '' for auto names so the host can assign `P{slot+1}` from the
+   * player's real room slot (host P1, first joiner P2, ...). A user-typed name clears this.
+   */
+  autoName: boolean;
   appearance: PlayerAppearance;
 }
 

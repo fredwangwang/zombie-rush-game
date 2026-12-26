@@ -257,14 +257,16 @@ export const en: Record<TranslationKey, string> = {
   'help.rule.armor.body': 'Adds +{amount} armor (max {max}), absorbing {absorb}% damage. Picking it up while wearing Thorns repairs durability without downgrading.',
   'help.rule.thorns.title': 'Thorns Armor (Purple / Spiked)',
   'help.rule.thorns.body': 'Adds +{amount} armor, absorbs {absorb}% damage, and reflects {zMult}x raw melee damage + knockback to zombies ({pMult}x vs players). Every {bossEvery} waves the Boss always drops Thorns, a Medkit, and 2 Ammo Crates.',
+  'help.rule.revive.title': 'Revive Kit (Emerald / Yellow Cross, Rare Co-op)',
+  'help.rule.revive.body': 'Only drops in Co-op Survival while a teammate is downed or dead ({pct}% chance from zombies; guaranteed from Boss). Randomly revives one downed/dead teammate at 50% HP with 2s invulnerability (dead teammates respawn at your position).',
 
   'help.section.mechanics': 'Core Mechanics',
   'help.rule.combo.title': 'Combo, Unlocks & Upgrades',
-  'help.rule.combo.body': 'Kill within {window}s to keep your combo multiplier. Reaching unlock thresholds grants new weapons; every +{step} combo upgrades a weapon up to Lv.{maxLv}, boosting stats, max ammo, and ammo per crate.',
+  'help.rule.combo.body': 'Kill within {window}s to keep your combo multiplier. Reaching unlock thresholds grants new weapons; every +{step} combo upgrades a weapon up to Lv.{maxLv}, boosting stats, max ammo, and ammo per crate. In Co-op lobbies you can toggle Share Combo (team combo kept while any teammate stands) and Share Weapon Unlocks/Upgrades.',
   'help.rule.place.title': 'Placeables & Blasts',
   'help.rule.place.body': 'Barricades block zombies and bullets until destroyed. Barrels chain-detonate from explosions. Mines arm and detonate on a short fuse when stepped on (never chain-detonate). All blasts damage players inside the radius ({selfPct}% self / co-op FF off, {fullPct}% DM / FF on).',
   'help.rule.coop.title': 'Downed & Revive',
-  'help.rule.coop.body': 'In Co-op Survival, reaching 0 HP puts you in a {down}s downed state; a teammate can stand nearby for {revive}s to revive you. Dead players respawn next wave.',
+  'help.rule.coop.body': 'In Co-op Survival, reaching 0 HP puts you in a {down}s downed state; a teammate can stand nearby for {revive}s to revive you, or pick up a rare Revive Kit to revive a random teammate immediately. Dead players respawn next wave.',
 
   'help.weapons.note': 'Stats scale from Lv.1 to Lv.4 (every +{step} combo above unlock). "Crate" shows the fixed ammo added per ammo crate.',
   'help.col.weapon': 'Weapon',

@@ -73,6 +73,12 @@ function renderRulesTab(): string {
             bossEvery: SURVIVAL.bossEvery,
           })}</div>
         </div>
+        <div class="help-card">
+          <div class="help-card-title"><span class="help-dot" style="background:#34d399"></span>${t('help.rule.revive.title')}</div>
+          <div class="help-card-body">${t('help.rule.revive.body', {
+            pct: formatPct(DROPS.revive),
+          })}</div>
+        </div>
       </div>
     </div>
 

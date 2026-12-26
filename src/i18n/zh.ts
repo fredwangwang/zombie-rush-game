@@ -255,14 +255,16 @@ export const zh = {
   'help.rule.armor.body': '补充 +{amount} 护甲耐久（上限 {max}），吸收 {absorb}% 伤害。穿着反伤甲时拾取只会修补耐久，不会降级为防弹衣。',
   'help.rule.thorns.title': '反伤甲（紫/尖刺）',
   'help.rule.thorns.body': '补充 +{amount} 护甲耐久，吸收 {absorb}% 伤害，并向近战僵尸反弹 {zMult}x 原始伤害 + 击退（对玩家反伤 {pMult}x）。每 {bossEvery} 波屠夫 BOSS 必掉反伤甲、医疗包和 2 个弹药箱。',
+  'help.rule.revive.title': '复活包（翡翠绿/黄十字，合作稀有）',
+  'help.rule.revive.body': '仅在合作生存且有队友倒地或阵亡时掉落（普通僵尸 {pct}% 概率，BOSS 必掉）。拾取后随机救起一名倒地/阵亡队友，恢复 50% 血量并获得 2s 无敌（阵亡队友会在拾取者位置复活）。',
 
   'help.section.mechanics': '核心机制',
   'help.rule.combo.title': '连击、解锁与升级',
-  'help.rule.combo.body': '击杀后 {window}s 内继续击杀可维持连击倍率；达到对应连击解锁新武器，之后每增加 {step} 连击升一级（最高 Lv.{maxLv}），提升伤害、射速、弹药上限与每箱补给量。',
+  'help.rule.combo.body': '击杀后 {window}s 内继续击杀可维持连击倍率；达到对应连击解锁新武器，之后每增加 {step} 连击升一级（最高 Lv.{maxLv}），提升伤害、射速、弹药上限与每箱补给量。合作大厅可开启“共享连击”（全队共用顶部连击，只要有队友存活即不中断）和“共享武器解锁/升级”。',
   'help.rule.place.title': '放置物与爆炸伤害',
   'help.rule.place.body': '路障可阻挡僵尸与子弹，但会被啃食或炸毁；炸药桶会被爆炸连锁引爆；地雷踩踏后延时引爆，不会被其他爆炸连锁引爆。所有爆炸都会伤及范围内的玩家（自身/无友伤合作模式 {selfPct}%，对战/开启友伤 {fullPct}%）。',
   'help.rule.coop.title': '倒地与救援',
-  'help.rule.coop.body': '合作生存中血量归零会进入 {down}s 倒地状态，队友靠近停留 {revive}s 可救起；阵亡后将于下一波自动复活。',
+  'help.rule.coop.body': '合作生存中血量归零会进入 {down}s 倒地状态，队友靠近停留 {revive}s 可救起；也可以通过稀有“复活包”直接远程拉起随机队友。阵亡后将于下一波自动复活。',
 
   'help.weapons.note': 'Lv.1 → Lv.4 数值随连击自动升级（每 +{step} 连击升一级）；“每箱”指一个弹药箱为该武器补充的数量。',
   'help.col.weapon': '武器',

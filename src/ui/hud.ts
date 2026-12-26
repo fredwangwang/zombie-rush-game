@@ -86,6 +86,8 @@ export class HudView {
         this.showBanner(t('hud.waveClear', { n: e.n }), 2.2);
       } else if (e.t === 'pickup' && (e.kind === 'armor' || e.kind === 'thorns')) {
         this.showBanner(t(e.kind === 'thorns' ? 'hud.pickupThorns' : 'hud.pickupArmor'), 1.6);
+      } else if (e.t === 'pickup' && e.kind === 'revive') {
+        this.showBanner(t('hud.pickupRevive'), 2.4);
       }
     }
   }

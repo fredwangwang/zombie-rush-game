@@ -331,6 +331,26 @@ export function createPickupMesh(pk: Pickup): THREE.Group {
     );
     ring.position.y = 0.03;
     g.add(ring);
+  } else if (pk.kind === 'revive') {
+    // Rare Co-op Revive Kit / Defibrillator Beacon
+    const box = new THREE.Mesh(medGeo, new THREE.MeshLambertMaterial({ color: 0x059669 }));
+    const lid = new THREE.Mesh(ammoLidGeo, new THREE.MeshLambertMaterial({ color: 0xfacc15 }));
+    lid.position.y = 0.145;
+    lid.scale.set(0.92, 0.7, 1.1);
+    const handle = new THREE.Mesh(medHandleGeo, new THREE.MeshLambertMaterial({ color: 0x1e293b }));
+    handle.position.set(0, 0.2, -0.17);
+    const crossMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+    const ca = new THREE.Mesh(crossAGeo, crossMat);
+    const cb = new THREE.Mesh(crossBGeo, crossMat);
+    ca.position.y = 0.175;
+    cb.position.y = 0.175;
+    spin.add(box, lid, handle, ca, cb);
+    const ring = new THREE.Mesh(
+      beaconRingGeo,
+      new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.9, depthWrite: false }),
+    );
+    ring.position.y = 0.03;
+    g.add(ring);
   } else {
     const box = new THREE.Mesh(weaponCrateGeo, new THREE.MeshLambertMaterial({ color: 0x0284c7 }));
     const trimTop = new THREE.Mesh(weaponTrimGeo, new THREE.MeshLambertMaterial({ color: 0x1e293b }));

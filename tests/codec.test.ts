@@ -46,6 +46,7 @@ describe('snapshot binary codec', () => {
     w.spawnPickup('weapon', 11.25, 13.75, 'rocket', -1, 0);
     w.spawnPickup('armor', 12.5, 14.0, null, 20);
     w.spawnPickup('thorns', 13.5, 14.0, null, 20);
+    w.spawnPickup('revive', 14.5, 14.0, null, 20);
     w.hazards.push({ id: w.newId(), kind: 'acid', x: 19.5, y: 16.5, radius: 1.35, life: 4, maxLife: 5.5 });
 
     const bytes = encodeSnapshot(w, null);
@@ -79,10 +80,11 @@ describe('snapshot binary codec', () => {
     expect(snap.placeables.length).toBe(1);
     expect(snap.placeables[0].kind).toBe('barrel');
     expect(snap.placeables[0].fuse).toBe(true);
-    expect(snap.pickups.length).toBe(3);
+    expect(snap.pickups.length).toBe(4);
     expect(snap.pickups[0].weapon).toBe('rocket');
     expect(snap.pickups[1].kind).toBe('armor');
     expect(snap.pickups[2].kind).toBe('thorns');
+    expect(snap.pickups[3].kind).toBe('revive');
     expect(snap.hazards.length).toBe(1);
   });
 

@@ -99,4 +99,79 @@ describe('survival & deathmatch modes', () => {
     expect(w.gameOver).toBe(true);
     expect(w.mode.kind === 'deathmatch' && w.mode.winner).toBe(1);
   });
+
+  it('revive pickup stays uncollected when everyone is alive, then revives a random downed/dead teammate', () => {
+    const w = new World({
+      map: warehouse,
+      settings: { ...DEFAULT_SETTINGS, mode: 'survival' },
+      players: [
+        { id: 1, slot: 0, name: 'P1', group: 0, aimAssist: false },
+        { id: 2, slot: 1, name: 'P2', group: 0, aimAssist: false },
+        { id: 3, slot: 2, name: 'P3', group: 0, aimAssist: false },
+      ],
+      seed: 123,
+    });
+    const [p1, p2, p3] = w.players;
+    p1.x = p1.prevX = 14.5;
+    p1.y = p1.prevY = 14.5;
+    p2.x = p2.prevX = 20.5;
+    p2.y = p2.prevY = 14.5;
+    p3.x = p3.prevX = 22.5;
+    p3.y = p3.prevY = 14.5;
+
+    // Healthy team: pickup must NOT be consumed
+    w.spawnPickup('revive', 14.5, 14.5, null, 20);
+    w.step(new Map());
+    expect(w.pickups.some((pk) => pk.kind === 'revive' && pk.life > 0)).toBe(true);
+
+    // One downed, one dead: picking up revive brings exactly one back
+    p2.downed = true;
+    p2.downTimer = 15;
+    p2.hp = 1;
+    p3.alive = false;
+    p3.downed = false;
+    p3.hp = 0;
+
+    const evs = w.step(new Map());
+    expect(evs.some((e) => e.t === 'pickup' && e.kind === 'revive' && e.pid === 1)).toBe(true);
+    const revEv = evs.find((e) => e.t === 'revive' && e.by === 1);
+    expect(revEv).toBeTruthy();
+
+    const revivedPlayer = revEv && revEv.t === 'revive' ? w.players.find((p) => p.id === revEv.pid)! : null;
+    expect(revivedPlayer).not.toBeNull();
+    expect(revivedPlayer!.alive).toBe(true);
+    expect(revivedPlayer!.downed).toBe(false);
+    expect(revivedPlayer!.hp).toBe(revivedPlayer!.maxHp * 0.5);
+    expect(revivedPlayer!.invuln).toBe(2);
+    // If the dead teammate was revived, they spawn at the savior's location
+    if (revivedPlayer!.id === p3.id) {
+      expect(p3.x).toBe(p1.x);
+      expect(p3.y).toBe(p1.y);
+    }
+    // Pickup is consumed
+    expect(w.pickups.some((pk) => pk.kind === 'revive' && pk.life > 0)).toBe(false);
+    // Exactly one teammate remains needing revive
+    const stillNeeding = [p2, p3].filter((p) => !p.alive || p.downed);
+    expect(stillNeeding.length).toBe(1);
+  });
+
+  it('drops revive pickup from boss in co-op only when a teammate is downed or dead', () => {
+    const w = new World({
+      map: warehouse,
+      settings: { ...DEFAULT_SETTINGS, mode: 'survival' },
+      players: [
+        { id: 1, slot: 0, name: 'P1', group: 0, aimAssist: false },
+        { id: 2, slot: 1, name: 'P2', group: 0, aimAssist: false },
+      ],
+      seed: 55,
+    });
+    const b1 = w.spawnZombie('boss', 15, 15);
+    w.killZombie(b1, 1);
+    expect(w.pickups.some((pk) => pk.kind === 'revive')).toBe(false);
+
+    w.players[1].downed = true;
+    const b2 = w.spawnZombie('boss', 16, 15);
+    w.killZombie(b2, 1);
+    expect(w.pickups.some((pk) => pk.kind === 'revive')).toBe(true);
+  });
 });

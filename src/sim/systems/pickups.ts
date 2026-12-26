@@ -6,11 +6,15 @@ import { hasWeapon, switchWeapon } from './playerSystem';
 
 export function maybeDrop(world: World, z: Zombie): void {
   if (world.settings.mode !== 'survival') return;
+  const hasDownOrDead = world.players.length >= 2 && world.players.some((p) => !p.alive || p.downed);
   if (z.kind === 'boss') {
     world.spawnPickup('ammo', z.x - 0.5, z.y, null, DROPS.pickupLife);
     world.spawnPickup('ammo', z.x + 0.5, z.y, null, DROPS.pickupLife);
     world.spawnPickup('health', z.x, z.y + 0.5, null, DROPS.pickupLife);
     world.spawnPickup('thorns', z.x, z.y - 0.5, null, DROPS.pickupLife);
+    if (hasDownOrDead) {
+      world.spawnPickup('revive', z.x + 0.5, z.y - 0.5, null, DROPS.pickupLife);
+    }
     return;
   }
   const r = world.rng.next();
@@ -22,6 +26,8 @@ export function maybeDrop(world: World, z: Zombie): void {
     world.spawnPickup('armor', z.x, z.y, null, DROPS.pickupLife);
   } else if (r < DROPS.ammo + DROPS.health + DROPS.armor + DROPS.thorns) {
     world.spawnPickup('thorns', z.x, z.y, null, DROPS.pickupLife);
+  } else if (hasDownOrDead && r < DROPS.ammo + DROPS.health + DROPS.armor + DROPS.thorns + DROPS.revive) {
+    world.spawnPickup('revive', z.x, z.y, null, DROPS.pickupLife);
   }
 }
 
@@ -61,6 +67,28 @@ export function updatePickups(world: World, dt: number): void {
         p.armorKind = 'thorns';
         pk.life = 0;
         world.emit({ t: 'pickup', pid: p.id, kind: 'thorns', w: null });
+        break;
+      }
+
+      if (pk.kind === 'revive') {
+        const candidates = world.players.filter((o) => o.id !== p.id && (!o.alive || o.downed));
+        if (candidates.length === 0) continue;
+        const target = world.rng.pick(candidates);
+        const wasDead = !target.alive;
+        target.alive = true;
+        target.downed = false;
+        target.downTimer = 0;
+        target.reviveProgress = 0;
+        target.hp = target.maxHp * 0.5;
+        target.invuln = 2;
+        target.burn = 0;
+        if (wasDead) {
+          target.x = target.prevX = p.x;
+          target.y = target.prevY = p.y;
+        }
+        pk.life = 0;
+        world.emit({ t: 'pickup', pid: p.id, kind: 'revive', w: null });
+        world.emit({ t: 'revive', pid: target.id, by: p.id });
         break;
       }
 

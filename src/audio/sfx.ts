@@ -356,6 +356,11 @@ export class SoundEngine {
       this.tone('sawtooth', 392, 587, 0.09, 0.16, 0);
       this.tone('triangle', 587, 880, 0.1, 0.2, 0.05);
       this.tone('triangle', 880, 1175, 0.16, 0.22, 0.11);
+    } else if (kind === 'revive') {
+      this.tone('triangle', 523, 523, 0.1, 0.22, 0);
+      this.tone('triangle', 659, 659, 0.1, 0.22, 0.06);
+      this.tone('triangle', 784, 784, 0.1, 0.22, 0.12);
+      this.tone('sine', 988, 1046, 0.24, 0.24, 0.18);
     } else {
       this.tone('square', 330, 330, 0.07, 0.12, 0);
       this.tone('square', 495, 495, 0.1, 0.14, 0.06);

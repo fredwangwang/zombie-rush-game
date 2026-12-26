@@ -40,6 +40,7 @@ export const DROPS = {
   health: 0.045,
   armor: 0.032,
   thorns: 0.015,
+  revive: 0.012,
   pickupLife: 22,
   healthAmount: 35,
   armorAmount: 60,

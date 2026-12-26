@@ -86,6 +86,7 @@ export const zh = {
   'hud.thorns': '反伤甲',
   'hud.pickupArmor': '拾取防弹衣！',
   'hud.pickupThorns': '拾取反伤甲！',
+  'hud.pickupRevive': '拾取复活道具！随机复活一名队友！',
   'hud.testStats': '场上 {alive} · 击杀 {kills}',
   'hud.invincible': '无敌',
 

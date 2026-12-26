@@ -185,7 +185,7 @@ export interface Placeable {
   fuseOwner: number;
 }
 
-export type PickupKind = 'ammo' | 'health' | 'weapon' | 'armor' | 'thorns';
+export type PickupKind = 'ammo' | 'health' | 'weapon' | 'armor' | 'thorns' | 'revive';
 
 export interface Pickup {
   id: number;

@@ -88,6 +88,7 @@ export const en: Record<TranslationKey, string> = {
   'hud.thorns': 'THORNS',
   'hud.pickupArmor': 'KEVLAR ARMOR EQUIPPED!',
   'hud.pickupThorns': 'THORNS ARMOR EQUIPPED!',
+  'hud.pickupRevive': 'REVIVE KIT! Revived a teammate!',
   'hud.testStats': 'Alive {alive} · Kills {kills}',
   'hud.invincible': 'GOD MODE',
 

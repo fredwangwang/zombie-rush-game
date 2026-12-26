@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { appearanceHexColor } from '../config/appearance';
 import type { MapDef } from '../config/maps/types';
 import type { SimEvent, ViewState } from '../sim/types';
 import type { QualityLevel } from '../storage';
@@ -6,7 +7,6 @@ import { GameCamera, type ShakeTarget } from './camera';
 import { EffectsManager } from './effects';
 import { buildMapMesh, type MapMeshHandle } from './mapMesh';
 import {
-  PLAYER_HEX,
   ZombieBatchRenderer,
   createPlayerRig,
   updatePlayerRig,
@@ -79,6 +79,7 @@ export class GameRenderer {
   private pickupMeshes = new Map<number, THREE.Group>();
   private projectileMeshes = new Map<number, THREE.Group>();
   private hazardMeshes = new Map<number, THREE.Mesh>();
+  private flamerTimers = new Map<number, number>();
   private labelEls = new Map<string, HTMLDivElement>();
   private quality: QualityLevel = 'high';
   private time = 0;
@@ -213,9 +214,15 @@ export class GameRenderer {
     this.hazardMeshes.clear();
     for (const el of this.labelEls.values()) el.remove();
     this.labelEls.clear();
+    this.flamerTimers.clear();
   }
 
   consumeEvents(events: readonly SimEvent[]): void {
+    for (const e of events) {
+      if (e.t === 'flame') {
+        this.flamerTimers.set(e.pid, 0.16);
+      }
+    }
     this.effects.consume(events, this.shakeSink);
   }
 
@@ -253,17 +260,24 @@ export class GameRenderer {
     this.effects.update(dt);
     this.activeLocalIds = localIds.slice(0, 4);
 
+    // Decay per-player flamethrower active timers
+    for (const [pid, rem] of this.flamerTimers) {
+      if (rem <= dt) this.flamerTimers.delete(pid);
+      else this.flamerTimers.set(pid, rem - dt);
+    }
+
     // Players (keep dead rigs visible while their death animation plays)
     const seenPlayers = new Set<number>();
     for (const p of state.players) {
       seenPlayers.add(p.id);
       let rig = this.playerRigs.get(p.id);
       if (!rig) {
-        rig = createPlayerRig(p.slot);
+        rig = createPlayerRig(p.slot, p.appearance);
         this.scene.add(rig.group);
         this.playerRigs.set(p.id, rig);
       }
-      updatePlayerRig(rig, p, alpha, this.time, dt);
+      const flameHeld = (this.flamerTimers.get(p.id) ?? 0) > 0;
+      updatePlayerRig(rig, p, alpha, this.time, dt, flameHeld);
     }
     for (const [id, rig] of this.playerRigs) {
       if (!seenPlayers.has(id)) {
@@ -423,7 +437,7 @@ export class GameRenderer {
         const sy = vp.y + (-this.projVec.y * 0.5 + 0.5) * vp.h;
         el.style.display = 'block';
         el.style.transform = `translate(${sx.toFixed(0)}px, ${sy.toFixed(0)}px) translate(-50%, -100%)`;
-        el.style.borderColor = PLAYER_HEX[p.slot % PLAYER_HEX.length];
+        el.style.borderColor = appearanceHexColor(p.appearance, p.slot);
         if (p.downed) {
           el.classList.add('downed');
           const pct = Math.round(p.reviveProgress * 100);

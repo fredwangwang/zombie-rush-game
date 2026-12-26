@@ -865,3 +865,115 @@ input[type='range'] {
   font-size: 13px;
   font-weight: 700;
 }
+
+/* Character Customizer */
+.char-editor-grid {
+  display: grid;
+  grid-template-columns: 270px 1fr;
+  gap: 14px;
+  align-items: start;
+}
+
+@media (max-width: 720px) {
+  .char-editor-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.char-preview-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.char-preview-canvas {
+  width: 240px;
+  height: 260px;
+  border-radius: 10px;
+  background: radial-gradient(circle at 50% 40%, rgba(56, 189, 248, 0.16), rgba(15, 23, 42, 0.72));
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  cursor: grab;
+  touch-action: none;
+}
+
+.char-preview-canvas:active {
+  cursor: grabbing;
+}
+
+.char-section-label {
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin-bottom: 6px;
+  align-self: flex-start;
+}
+
+.char-preset-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  width: 100%;
+}
+
+.char-preset {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  padding: 6px 8px;
+  font-size: 12px;
+}
+
+.char-part-box {
+  padding: 10px 12px;
+}
+
+.char-swatch-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.char-swatch {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 7px;
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 900;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.char-swatch.active {
+  border-color: var(--accent-2);
+  box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.45);
+  transform: scale(1.08);
+}
+
+.char-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.char-chip.active,
+.char-preset.active {
+  background: rgba(250, 204, 21, 0.22);
+  border-color: var(--accent-2);
+  color: #fef08a;
+}
+
+.lobby-char-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+

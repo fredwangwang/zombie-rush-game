@@ -1,4 +1,5 @@
 // Core simulation types. Pure data: no three.js / DOM imports allowed anywhere in src/sim or src/config.
+import type { PlayerAppearance } from '../config/appearance';
 
 export type WeaponId =
   | 'pistol'
@@ -76,8 +77,9 @@ export type ArmorKind = 'none' | 'kevlar' | 'thorns';
 
 export interface Player {
   id: number;
-  slot: number; // colour index 0..7
+  slot: number; // slot index 0..7
   name: string;
+  appearance: PlayerAppearance;
   x: number;
   y: number;
   prevX: number;
@@ -266,6 +268,8 @@ export interface PlayerSpec {
   group: number;
   /** Gamepads/keyboard-only players get light aim assist. */
   aimAssist: boolean;
+  /** Optional custom character model appearance. */
+  appearance?: PlayerAppearance;
 }
 
 // ---- events -------------------------------------------------------------

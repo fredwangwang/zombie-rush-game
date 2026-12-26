@@ -122,6 +122,7 @@ export class SnapshotInterpolator {
         id: fresh.id,
         slot: fresh.slot,
         name: this.playerNames.get(fresh.id) ?? `P${fresh.slot + 1}`,
+        appearance: fresh.appearance,
         x,
         y,
         prevX: x,

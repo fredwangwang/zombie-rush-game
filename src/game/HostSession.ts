@@ -1,3 +1,4 @@
+import { sanitizeAppearance, type PlayerAppearance } from '../config/appearance';
 import { getMap } from '../config/maps';
 import { SnapshotEncoder } from '../net/codec';
 import {
@@ -39,6 +40,7 @@ interface ManagedSlot {
   name: string;
   aimAssist: boolean;
   group: number;
+  appearance: PlayerAppearance;
 }
 
 interface RemoteInputState {
@@ -100,6 +102,7 @@ export class HostSession implements GameSession {
       peerId: s.peerId,
       isHost: s.peerId === 'host',
       pingMs: s.peerId === 'host' ? 0 : (this.peerPings.get(s.peerId) ?? 0),
+      appearance: s.appearance,
     }));
     return {
       code: this.code,
@@ -161,6 +164,7 @@ export class HostSession implements GameSession {
         name: off.name || `P${slot + 1}`,
         aimAssist: off.aimAssist,
         group,
+        appearance: sanitizeAppearance(off.appearance ?? reuse?.appearance, slot),
       });
     }
 
@@ -287,6 +291,7 @@ export class HostSession implements GameSession {
       name: s.name,
       group: s.group,
       aimAssist: s.aimAssist,
+      appearance: s.appearance,
     }));
     this.world = new World({
       map: getMap(this.settings.mapId),

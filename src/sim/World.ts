@@ -1,4 +1,5 @@
 import { DT, PLAYER } from '../config/balance';
+import { sanitizeAppearance } from '../config/appearance';
 import type { MapDef } from '../config/maps/types';
 import { WEAPONS } from '../config/weapons';
 import { ZOMBIES } from '../config/zombies';
@@ -48,6 +49,7 @@ export function createPlayer(spec: PlayerSpec, x: number, y: number): Player {
   const ammo = WEAPON_ORDER.map((w) => (WEAPONS[w].maxAmmo < 0 ? -1 : 0));
   return {
     id: spec.id, slot: spec.slot, name: spec.name,
+    appearance: sanitizeAppearance(spec.appearance, spec.slot),
     x, y, prevX: x, prevY: y, angle: -Math.PI / 2, radius: PLAYER.radius,
     hp: PLAYER.maxHp, maxHp: PLAYER.maxHp, armor: 0, maxArmor: PLAYER.maxArmor, armorKind: 'none',
     alive: true, downed: false, downTimer: 0, reviveProgress: 0,

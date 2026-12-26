@@ -16,6 +16,7 @@ import { PeerTransport } from './net/PeerTransport';
 import { PROTOCOL_VERSION, type LobbySnapshot, type LocalPlayerOffer } from './net/protocol';
 import { generateRoomCode, normalizeRoomCode, type Transport } from './net/Transport';
 import { GameRenderer } from './render/Renderer';
+import { defaultAppearanceForSlot, sanitizeAppearance } from './config/appearance';
 import {
   applyTestConfigLive,
   clearTestZombies,
@@ -25,6 +26,7 @@ import {
 } from './sim/modes/testMode';
 import { DEFAULT_SETTINGS, type GameSettings, type PlayerSpec, type TestModeConfig, type ViewState } from './sim/types';
 import { loadPrefs, saveMapRecord, savePrefs, type UserPrefs } from './storage';
+import { disposeCharacterEditorPreview, renderCharacterEditor } from './ui/characterEditor';
 import { renderGameOver } from './ui/gameOver';
 import { HudView } from './ui/hud';
 import { renderJoinPrompt, renderLobby, type LocalRosterEntry } from './ui/lobby';
@@ -41,6 +43,7 @@ type Screen =
   | 'lobby-test'
   | 'join-prompt'
   | 'lobby-client'
+  | 'char-editor'
   | 'playing'
   | 'paused'
   | 'test-panel'
@@ -96,10 +99,16 @@ function boot(): void {
 
   let screen: Screen = 'menu';
   let settingsReturn: Screen = 'menu';
+  let charEditorReturn: Screen = 'lobby-single';
+  let charEditorLocalIdx = 0;
   let settings: GameSettings = { ...DEFAULT_SETTINGS, aimAssist: prefs.aimAssist };
   let testConfig: TestModeConfig = defaultTestConfig();
   let testMapId: string = DEFAULT_SETTINGS.mapId;
-  let localEntries: LocalRosterEntry[] = [{ localIndex: 0, device: 'kbm', name: 'P1' }];
+  const savedAppearanceFor = (slot: number) =>
+    sanitizeAppearance(prefs.appearances[slot] ?? defaultAppearanceForSlot(slot), slot);
+  let localEntries: LocalRosterEntry[] = [
+    { localIndex: 0, device: 'kbm', name: 'P1', appearance: savedAppearanceFor(0) },
+  ];
   let nextLocalIdx = 1;
 
   let session: GameSession | null = null;
@@ -129,6 +138,7 @@ function boot(): void {
       localIndex: e.localIndex,
       name: e.name,
       aimAssist: deviceNeedsAimAssist(e.device),
+      appearance: e.appearance,
     }));
 
   const syncOnlineLocalOffers = (): void => {
@@ -147,7 +157,7 @@ function boot(): void {
     if (screen === 'lobby-single') {
       // Single player: allow switching P1 to a pressed gamepad
       if (device.startsWith('gamepad:')) {
-        localEntries = [{ localIndex: 0, device, name: 'P1' }];
+        localEntries = [{ localIndex: 0, device, name: 'P1', appearance: savedAppearanceFor(0) }];
         renderCurrentScreen();
         return true;
       }
@@ -171,8 +181,14 @@ function boot(): void {
       if (localEntries.some((e) => e.device === 'kbLeft')) return false;
     }
 
-    const num = (activeLobby ? activeLobby.players.length : localEntries.length) + 1;
-    localEntries.push({ localIndex: nextLocalIdx++, device, name: `P${num}` });
+    const slotIdx = activeLobby ? activeLobby.players.length : localEntries.length;
+    const num = slotIdx + 1;
+    localEntries.push({
+      localIndex: nextLocalIdx++,
+      device,
+      name: `P${num}`,
+      appearance: savedAppearanceFor(slotIdx),
+    });
     syncOnlineLocalOffers();
     renderCurrentScreen();
     return true;
@@ -267,6 +283,7 @@ function boot(): void {
       name: e.name,
       group: 0,
       aimAssist: deviceNeedsAimAssist(e.device),
+      appearance: e.appearance,
     }));
     const gameSettings: GameSettings = { ...settings, aimAssist: prefs.aimAssist };
     renderer.loadMap(getMap(gameSettings.mapId));
@@ -277,10 +294,10 @@ function boot(): void {
   };
 
   const startTestGame = (): void => {
-    localEntries = [{ localIndex: 0, device: 'kbm', name: 'P1' }];
+    localEntries = [{ localIndex: 0, device: 'kbm', name: 'P1', appearance: savedAppearanceFor(0) }];
     nextLocalIdx = 1;
     const specs: PlayerSpec[] = [
-      { id: 1, slot: 0, name: 'P1', group: 0, aimAssist: false },
+      { id: 1, slot: 0, name: 'P1', group: 0, aimAssist: false, appearance: localEntries[0].appearance },
     ];
     const gameSettings: GameSettings = {
       ...DEFAULT_SETTINGS,
@@ -304,6 +321,7 @@ function boot(): void {
   const openTestPanel = (): void => {
     if (!getActiveTestSession()) return;
     if (screen !== 'playing' && screen !== 'paused') return;
+    sfx.stopLoops();
     screen = 'test-panel';
     loop.setPaused(true);
     renderCurrentScreen();
@@ -320,6 +338,7 @@ function boot(): void {
   };
 
   const enterPlaying = (): void => {
+    disposeCharacterEditorPreview();
     sfx.unlock();
     screen = 'playing';
     gameOverHandled = false;
@@ -336,6 +355,7 @@ function boot(): void {
 
   const openPause = (fromBlur: boolean): void => {
     if (screen !== 'playing' || !session) return;
+    sfx.stopLoops();
     screen = 'paused';
     autoFocusPause = fromBlur;
     if (session.kind === 'local') loop.setPaused(true);
@@ -353,6 +373,8 @@ function boot(): void {
   };
 
   const openMenu = (): void => {
+    disposeCharacterEditorPreview();
+    sfx.stopLoops();
     stopSession(false);
     screen = 'menu';
     loop.setPaused(false);
@@ -364,7 +386,7 @@ function boot(): void {
 
   const openHostLobby = async (): Promise<void> => {
     cleanupNetwork();
-    localEntries = [{ localIndex: 0, device: 'kbm', name: 'P1' }];
+    localEntries = [{ localIndex: 0, device: 'kbm', name: 'P1', appearance: savedAppearanceFor(0) }];
     nextLocalIdx = 1;
     roomCode = generateRoomCode();
     connecting = true;
@@ -408,7 +430,7 @@ function boot(): void {
     const clean = normalizeRoomCode(rawCode);
     if (clean.length < 4) return;
     cleanupNetwork();
-    localEntries = [{ localIndex: 0, device: 'kbm', name: 'Guest' }];
+    localEntries = [{ localIndex: 0, device: 'kbm', name: 'Guest', appearance: savedAppearanceFor(0) }];
     nextLocalIdx = 1;
     roomCode = clean;
     joinError = '';
@@ -508,6 +530,7 @@ function boot(): void {
   const renderCurrentScreen = (): void => {
     const inLobby = screen === 'lobby-single' || screen === 'lobby-local' || screen === 'lobby-host' || screen === 'lobby-client';
     inputManager.setLobbyJoinListening(inLobby);
+    if (screen !== 'char-editor') disposeCharacterEditorPreview();
 
     if (screen === 'playing') {
       uiRoot.innerHTML = '';
@@ -519,13 +542,13 @@ function boot(): void {
       renderMainMenu(uiRoot, {
         onSinglePlayer: () => {
           settings = { ...settings, mode: 'survival', mapId: mapsForMode('survival').some((m) => m.id === settings.mapId) ? settings.mapId : 'warehouse' };
-          localEntries = [{ localIndex: 0, device: 'kbm', name: 'P1' }];
+          localEntries = [{ localIndex: 0, device: 'kbm', name: 'P1', appearance: savedAppearanceFor(0) }];
           nextLocalIdx = 1;
           screen = 'lobby-single';
           renderCurrentScreen();
         },
         onLocalCoop: () => {
-          localEntries = [{ localIndex: 0, device: 'kbm', name: 'P1' }];
+          localEntries = [{ localIndex: 0, device: 'kbm', name: 'P1', appearance: savedAppearanceFor(0) }];
           nextLocalIdx = 1;
           screen = 'lobby-local';
           renderCurrentScreen();
@@ -577,6 +600,12 @@ function boot(): void {
           addLocalDevice(d);
         },
         onRemoveLocal: removeLocalEntry,
+        onCustomizeLocal: (localIndex) => {
+          charEditorReturn = screen;
+          charEditorLocalIdx = localIndex;
+          screen = 'char-editor';
+          renderCurrentScreen();
+        },
         onStart: () => {
           if (variant === 'host') startHostGame();
           else startLocalGame();
@@ -587,6 +616,32 @@ function boot(): void {
         },
         onBack: () => {
           openMenu();
+        },
+      });
+    } else if (screen === 'char-editor') {
+      const entryIdx = Math.max(0, localEntries.findIndex((e) => e.localIndex === charEditorLocalIdx));
+      const entry = localEntries[entryIdx];
+      if (!entry) {
+        screen = charEditorReturn;
+        renderCurrentScreen();
+        return;
+      }
+      renderCharacterEditor(uiRoot, {
+        title: t('char.title', { name: entry.name }),
+        slot: entryIdx,
+        appearance: entry.appearance,
+        onChange: (next) => {
+          entry.appearance = next;
+          const updatedApps = [...prefs.appearances];
+          while (updatedApps.length < 4) updatedApps.push(defaultAppearanceForSlot(updatedApps.length));
+          updatedApps[entryIdx % 4] = next;
+          prefs = { ...prefs, appearances: updatedApps };
+          savePrefs(prefs);
+          syncOnlineLocalOffers();
+        },
+        onDone: () => {
+          screen = charEditorReturn;
+          renderCurrentScreen();
         },
       });
     } else if (screen === 'join-prompt') {
@@ -763,6 +818,7 @@ function boot(): void {
     },
     (alpha, dt) => {
       const now = performance.now();
+      sfx.update();
 
       // Poll network pings & lobby gamepad joins
       hostSession?.pollPing(dt);
@@ -790,6 +846,7 @@ function boot(): void {
             gameOverDelay += dt;
             if (gameOverDelay >= 1.15) {
               gameOverHandled = true;
+              sfx.stopLoops();
               screen = 'gameover';
               renderCurrentScreen();
             }

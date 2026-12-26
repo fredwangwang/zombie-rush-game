@@ -1,32 +1,39 @@
 import * as THREE from 'three';
+import {
+  APPEARANCE_COLORS,
+  APPEARANCE_FACES,
+  APPEARANCE_GEARS,
+  APPEARANCE_HATS,
+  APPEARANCE_SKINS,
+  appearanceHatColorNum,
+  appearancesEqual,
+  defaultAppearanceForSlot,
+  sanitizeAppearance,
+  type FaceStyle,
+  type GearStyle,
+  type HatStyle,
+  type PlayerAppearance,
+} from '../../config/appearance';
 import { BOSS_ABILITIES, ZOMBIES } from '../../config/zombies';
 import { ZOMBIE_ATTACK_ANIM, ZOMBIE_SPIT_ANIM } from '../../sim/systems/zombieAI';
 import { ZOMBIE_KINDS, type Player, type WeaponId, type Zombie, type ZombieKind } from '../../sim/types';
 import { createFlamerBackpack, createWeaponArsenal, type WeaponRigEntry } from './weapons';
 
-export const PLAYER_COLORS = [
-  0x3b82f6, // P1 Blue
-  0xef4444, // P2 Red
-  0x22c55e, // P3 Green
-  0xeab308, // P4 Yellow
-  0xa855f7,
-  0x06b6d4,
-  0xf97316,
-  0xec4899,
-] as const;
-
-export const PLAYER_HEX = [
-  '#3b82f6',
-  '#ef4444',
-  '#22c55e',
-  '#eab308',
-  '#a855f7',
-  '#06b6d4',
-  '#f97316',
-  '#ec4899',
-] as const;
+export const PLAYER_COLORS = APPEARANCE_COLORS.map((c) => c.num);
+export const PLAYER_HEX = APPEARANCE_COLORS.map((c) => c.hex);
 
 export const PLAYER_DEATH_ANIM = 0.65;
+
+interface AppearanceMats {
+  torsoIdx: number;
+  armIdx: number;
+  vestIdx: number;
+  legIdx: number;
+  headIdx: number;
+  hatIdx: number;
+  browIdx: number;
+  ringMat: THREE.MeshBasicMaterial;
+}
 
 export interface PlayerRig {
   group: THREE.Group;
@@ -40,11 +47,17 @@ export interface PlayerRig {
   flamerPack: THREE.Group;
   kevlarGear: THREE.Group;
   thornsGear: THREE.Group;
+  hatGroups: Record<HatStyle, THREE.Group>;
+  faceGroups: Record<FaceStyle, THREE.Group>;
+  gearGroups: Record<GearStyle, THREE.Group>;
+  appearanceMats: AppearanceMats;
+  appliedAppearance: PlayerAppearance;
   ring: THREE.Mesh;
   chargeGlow: THREE.Mesh;
   materials: THREE.MeshLambertMaterial[];
   baseColors: THREE.Color[];
   currentWeapon: WeaponId;
+  flamerBlend: number;
   wasAlive: boolean;
   deathAnim: number;
   deathX: number;
@@ -125,7 +138,6 @@ function mergeBoxParts(parts: PartBox[]): THREE.BufferGeometry {
   return geo;
 }
 
-const skinColor = 0xf2c9a0;
 const legGeo = new THREE.BoxGeometry(0.16, 0.3, 0.16);
 const bootGeo = new THREE.BoxGeometry(0.21, 0.13, 0.17);
 const torsoGeo = new THREE.BoxGeometry(0.28, 0.44, 0.4);
@@ -138,17 +150,343 @@ const armorCollarGeo = new THREE.BoxGeometry(0.32, 0.09, 0.45);
 const armorPauldronGeo = new THREE.BoxGeometry(0.25, 0.13, 0.18);
 const rigSpikeGeo = new THREE.ConeGeometry(0.045, 0.16, 5);
 const headGeo = new THREE.BoxGeometry(0.36, 0.36, 0.36);
-const hairCapGeo = new THREE.BoxGeometry(0.39, 0.11, 0.39);
-const visorGeo = new THREE.BoxGeometry(0.13, 0.04, 0.34);
 const armGeo = new THREE.BoxGeometry(0.14, 0.28, 0.14);
 const gloveGeo = new THREE.BoxGeometry(0.13, 0.12, 0.13);
-const eyeGeo = new THREE.BoxGeometry(0.045, 0.065, 0.065);
-const browGeo = new THREE.BoxGeometry(0.05, 0.03, 0.085);
 const ringGeo = new THREE.RingGeometry(0.39, 0.5, 24);
 ringGeo.rotateX(-Math.PI / 2);
 
-export function createPlayerRig(slot: number): PlayerRig {
-  const color = PLAYER_COLORS[slot % PLAYER_COLORS.length];
+// Hat & hair geometries (cached)
+const hairCapGeo = new THREE.BoxGeometry(0.39, 0.11, 0.39);
+const visorGeo = new THREE.BoxGeometry(0.15, 0.04, 0.34);
+const capButtonGeo = new THREE.BoxGeometry(0.06, 0.035, 0.06);
+const hairQuiffGeo = new THREE.BoxGeometry(0.16, 0.08, 0.3);
+const hairNapeGeo = new THREE.BoxGeometry(0.09, 0.15, 0.36);
+const helmetDomeGeo = new THREE.BoxGeometry(0.43, 0.13, 0.43);
+const helmetRimGeo = new THREE.BoxGeometry(0.45, 0.045, 0.45);
+const helmetCrestGeo = new THREE.BoxGeometry(0.08, 0.05, 0.16);
+const beanieCuffGeo = new THREE.BoxGeometry(0.41, 0.075, 0.41);
+const beanieTopGeo = new THREE.BoxGeometry(0.37, 0.12, 0.37);
+const beaniePomGeo = new THREE.BoxGeometry(0.1, 0.1, 0.1);
+const bandanaGeo = new THREE.BoxGeometry(0.39, 0.075, 0.39);
+const bandanaKnotGeo = new THREE.BoxGeometry(0.09, 0.08, 0.12);
+const bandanaTailGeo = new THREE.BoxGeometry(0.16, 0.05, 0.055);
+const mohawkFrontGeo = new THREE.BoxGeometry(0.12, 0.19, 0.095);
+const mohawkMidGeo = new THREE.BoxGeometry(0.14, 0.22, 0.095);
+const mohawkBackGeo = new THREE.BoxGeometry(0.12, 0.16, 0.095);
+const cowboyBrimGeo = new THREE.BoxGeometry(0.56, 0.04, 0.58);
+const cowboyBrimEdgeGeo = new THREE.BoxGeometry(0.5, 0.055, 0.045);
+const cowboyCrownGeo = new THREE.BoxGeometry(0.33, 0.16, 0.31);
+const cowboyBandGeo = new THREE.BoxGeometry(0.35, 0.05, 0.33);
+
+// Face geometries (cached)
+const eyeGeo = new THREE.BoxGeometry(0.045, 0.065, 0.065);
+const browGeo = new THREE.BoxGeometry(0.05, 0.03, 0.085);
+const shadesGeo = new THREE.BoxGeometry(0.055, 0.095, 0.34);
+const shadesGlintGeo = new THREE.BoxGeometry(0.06, 0.022, 0.075);
+const cyberFrameGeo = new THREE.BoxGeometry(0.05, 0.1, 0.37);
+const cyberLensGeo = new THREE.BoxGeometry(0.056, 0.062, 0.33);
+const goggleStrapGeo = new THREE.BoxGeometry(0.38, 0.045, 0.38);
+const goggleRimGeo = new THREE.BoxGeometry(0.065, 0.1, 0.115);
+const goggleLensGeo = new THREE.BoxGeometry(0.072, 0.072, 0.085);
+const maskBodyGeo = new THREE.BoxGeometry(0.075, 0.14, 0.28);
+const maskFilterGeo = new THREE.CylinderGeometry(0.05, 0.05, 0.06, 6);
+maskFilterGeo.rotateZ(Math.PI / 2);
+const mouthBarGeo = new THREE.BoxGeometry(0.03, 0.04, 0.14);
+const patchGeo = new THREE.BoxGeometry(0.055, 0.08, 0.09);
+const patchStrapGeo = new THREE.BoxGeometry(0.38, 0.03, 0.38);
+const cheekGeo = new THREE.BoxGeometry(0.03, 0.035, 0.055);
+
+// Gear accent geometries (cached)
+const crossHGeo = new THREE.BoxGeometry(0.35, 0.055, 0.16);
+const crossVGeo = new THREE.BoxGeometry(0.35, 0.16, 0.055);
+const hazardBandGeo = new THREE.BoxGeometry(0.345, 0.05, 0.45);
+const hazardStripeVGeo = new THREE.BoxGeometry(0.345, 0.24, 0.055);
+const fieldPocketGeo = new THREE.BoxGeometry(0.345, 0.11, 0.11);
+
+const GEAR_STYLES: Record<GearStyle, { vest: number; leg: number }> = {
+  vest: { vest: 0x27303f, leg: 0x2d3340 },
+  jacket: { vest: 0x8a7355, leg: 0x252a33 },
+  medic: { vest: 0xe5e7eb, leg: 0x334155 },
+  hazard: { vest: 0x1e293b, leg: 0x18181b },
+};
+
+function buildHatGroups(hatMat: THREE.MeshLambertMaterial, darkTrimMat: THREE.MeshLambertMaterial): Record<HatStyle, THREE.Group> {
+  const cap = new THREE.Group();
+  const capCrown = new THREE.Mesh(hairCapGeo, hatMat);
+  capCrown.position.set(0, 0.16, 0);
+  capCrown.castShadow = true;
+  const capVisor = new THREE.Mesh(visorGeo, hatMat);
+  capVisor.position.set(0.19, 0.125, 0);
+  const capBtn = new THREE.Mesh(capButtonGeo, darkTrimMat);
+  capBtn.position.set(0, 0.22, 0);
+  cap.add(capCrown, capVisor, capBtn);
+
+  const hair = new THREE.Group();
+  const hairTop = new THREE.Mesh(hairCapGeo, hatMat);
+  hairTop.position.set(0, 0.16, 0);
+  hairTop.castShadow = true;
+  const hairQuiff = new THREE.Mesh(hairQuiffGeo, hatMat);
+  hairQuiff.position.set(0.08, 0.225, 0);
+  hairQuiff.rotation.z = -0.18;
+  const hairNape = new THREE.Mesh(hairNapeGeo, hatMat);
+  hairNape.position.set(-0.165, 0.06, 0);
+  hair.add(hairTop, hairQuiff, hairNape);
+
+  const helmet = new THREE.Group();
+  const hDome = new THREE.Mesh(helmetDomeGeo, hatMat);
+  hDome.position.set(0, 0.175, 0);
+  hDome.castShadow = true;
+  const hRim = new THREE.Mesh(helmetRimGeo, hatMat);
+  hRim.position.set(0.01, 0.115, 0);
+  const hCrest = new THREE.Mesh(helmetCrestGeo, darkTrimMat);
+  hCrest.position.set(0.205, 0.165, 0);
+  helmet.add(hDome, hRim, hCrest);
+
+  const beanie = new THREE.Group();
+  const bCuff = new THREE.Mesh(beanieCuffGeo, darkTrimMat);
+  bCuff.position.set(0, 0.135, 0);
+  bCuff.castShadow = true;
+  const bTop = new THREE.Mesh(beanieTopGeo, hatMat);
+  bTop.position.set(-0.01, 0.215, 0);
+  bTop.castShadow = true;
+  const bPom = new THREE.Mesh(beaniePomGeo, hatMat);
+  bPom.position.set(-0.02, 0.295, 0);
+  beanie.add(bCuff, bTop, bPom);
+
+  const bandana = new THREE.Group();
+  const bnBand = new THREE.Mesh(bandanaGeo, hatMat);
+  bnBand.position.set(0, 0.11, 0);
+  const bnKnot = new THREE.Mesh(bandanaKnotGeo, hatMat);
+  bnKnot.position.set(-0.205, 0.11, 0);
+  const bnTailL = new THREE.Mesh(bandanaTailGeo, hatMat);
+  bnTailL.position.set(-0.285, 0.08, -0.055);
+  bnTailL.rotation.set(0, -0.35, 0.35);
+  const bnTailR = new THREE.Mesh(bandanaTailGeo, hatMat);
+  bnTailR.position.set(-0.285, 0.065, 0.055);
+  bnTailR.rotation.set(0, 0.35, 0.5);
+  bandana.add(bnBand, bnKnot, bnTailL, bnTailR);
+
+  const mohawk = new THREE.Group();
+  const mFront = new THREE.Mesh(mohawkFrontGeo, hatMat);
+  mFront.position.set(0.11, 0.255, 0);
+  mFront.rotation.z = -0.18;
+  mFront.castShadow = true;
+  const mMid = new THREE.Mesh(mohawkMidGeo, hatMat);
+  mMid.position.set(-0.01, 0.285, 0);
+  mMid.castShadow = true;
+  const mBack = new THREE.Mesh(mohawkBackGeo, hatMat);
+  mBack.position.set(-0.13, 0.245, 0);
+  mBack.rotation.z = 0.22;
+  mBack.castShadow = true;
+  mohawk.add(mFront, mMid, mBack);
+
+  const cowboy = new THREE.Group();
+  const cBrim = new THREE.Mesh(cowboyBrimGeo, hatMat);
+  cBrim.position.set(0, 0.155, 0);
+  cBrim.castShadow = true;
+  const cEdgeL = new THREE.Mesh(cowboyBrimEdgeGeo, hatMat);
+  cEdgeL.position.set(0, 0.18, -0.275);
+  const cEdgeR = new THREE.Mesh(cowboyBrimEdgeGeo, hatMat);
+  cEdgeR.position.set(0, 0.18, 0.275);
+  const cCrown = new THREE.Mesh(cowboyCrownGeo, hatMat);
+  cCrown.position.set(0, 0.24, 0);
+  cCrown.castShadow = true;
+  const cBand = new THREE.Mesh(cowboyBandGeo, darkTrimMat);
+  cBand.position.set(0, 0.185, 0);
+  cowboy.add(cBrim, cEdgeL, cEdgeR, cCrown, cBand);
+
+  const none = new THREE.Group();
+
+  return { cap, hair, helmet, beanie, bandana, mohawk, cowboy, none };
+}
+
+function buildFaceGroups(browMat: THREE.MeshLambertMaterial): Record<FaceStyle, THREE.Group> {
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
+  const glintMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
+  const shadeMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+  const cyberMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
+  const brassMat = new THREE.MeshLambertMaterial({ color: 0xb4843e });
+  const goggleLensMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+  const maskMat = new THREE.MeshLambertMaterial({ color: 0x27272a });
+  const filterMat = new THREE.MeshLambertMaterial({ color: 0x52525b });
+  const teethMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+  const cheekMat = new THREE.MeshBasicMaterial({ color: 0xf87171 });
+
+  const stern = new THREE.Group();
+  const sEyeL = new THREE.Mesh(eyeGeo, eyeMat);
+  sEyeL.position.set(0.175, 0.015, -0.075);
+  const sEyeR = new THREE.Mesh(eyeGeo, eyeMat);
+  sEyeR.position.set(0.175, 0.015, 0.075);
+  const sBrowL = new THREE.Mesh(browGeo, browMat);
+  sBrowL.position.set(0.18, 0.068, -0.075);
+  sBrowL.rotation.x = 0.12;
+  const sBrowR = new THREE.Mesh(browGeo, browMat);
+  sBrowR.position.set(0.18, 0.068, 0.075);
+  sBrowR.rotation.x = -0.12;
+  stern.add(sEyeL, sEyeR, sBrowL, sBrowR);
+
+  const shades = new THREE.Group();
+  const shFrame = new THREE.Mesh(shadesGeo, shadeMat);
+  shFrame.position.set(0.18, 0.025, 0);
+  const shGlintL = new THREE.Mesh(shadesGlintGeo, glintMat);
+  shGlintL.position.set(0.19, 0.048, -0.085);
+  const shGlintR = new THREE.Mesh(shadesGlintGeo, glintMat);
+  shGlintR.position.set(0.19, 0.048, 0.085);
+  shades.add(shFrame, shGlintL, shGlintR);
+
+  const visor = new THREE.Group();
+  const vFrame = new THREE.Mesh(cyberFrameGeo, shadeMat);
+  vFrame.position.set(0.18, 0.02, 0);
+  const vLens = new THREE.Mesh(cyberLensGeo, cyberMat);
+  vLens.position.set(0.192, 0.02, 0);
+  visor.add(vFrame, vLens);
+
+  const goggles = new THREE.Group();
+  const gStrap = new THREE.Mesh(goggleStrapGeo, maskMat);
+  gStrap.position.set(0, 0.022, 0);
+  const gRimL = new THREE.Mesh(goggleRimGeo, brassMat);
+  gRimL.position.set(0.182, 0.022, -0.085);
+  const gRimR = new THREE.Mesh(goggleRimGeo, brassMat);
+  gRimR.position.set(0.182, 0.022, 0.085);
+  const gLensL = new THREE.Mesh(goggleLensGeo, goggleLensMat);
+  gLensL.position.set(0.192, 0.022, -0.085);
+  const gLensR = new THREE.Mesh(goggleLensGeo, goggleLensMat);
+  gLensR.position.set(0.192, 0.022, 0.085);
+  goggles.add(gStrap, gRimL, gRimR, gLensL, gLensR);
+
+  const mask = new THREE.Group();
+  const mEyeL = new THREE.Mesh(eyeGeo, eyeMat);
+  mEyeL.position.set(0.175, 0.032, -0.075);
+  const mEyeR = new THREE.Mesh(eyeGeo, eyeMat);
+  mEyeR.position.set(0.175, 0.032, 0.075);
+  const mBody = new THREE.Mesh(maskBodyGeo, maskMat);
+  mBody.position.set(0.175, -0.085, 0);
+  const mFilL = new THREE.Mesh(maskFilterGeo, filterMat);
+  mFilL.position.set(0.21, -0.095, -0.105);
+  mFilL.rotation.y = -0.35;
+  const mFilR = new THREE.Mesh(maskFilterGeo, filterMat);
+  mFilR.position.set(0.21, -0.095, 0.105);
+  mFilR.rotation.y = 0.35;
+  mask.add(mEyeL, mEyeR, mBody, mFilL, mFilR);
+
+  const angry = new THREE.Group();
+  const aEyeL = new THREE.Mesh(eyeGeo, eyeMat);
+  aEyeL.position.set(0.175, 0.02, -0.075);
+  const aEyeR = new THREE.Mesh(eyeGeo, eyeMat);
+  aEyeR.position.set(0.175, 0.02, 0.075);
+  const aBrowL = new THREE.Mesh(browGeo, browMat);
+  aBrowL.position.set(0.184, 0.068, -0.072);
+  aBrowL.rotation.x = 0.38;
+  const aBrowR = new THREE.Mesh(browGeo, browMat);
+  aBrowR.position.set(0.184, 0.068, 0.072);
+  aBrowR.rotation.x = -0.38;
+  const aTeeth = new THREE.Mesh(mouthBarGeo, teethMat);
+  aTeeth.position.set(0.175, -0.085, 0);
+  angry.add(aEyeL, aEyeR, aBrowL, aBrowR, aTeeth);
+
+  const cyclops = new THREE.Group();
+  const cEyeR = new THREE.Mesh(eyeGeo, eyeMat);
+  cEyeR.position.set(0.175, 0.015, 0.078);
+  const cBrowR = new THREE.Mesh(browGeo, browMat);
+  cBrowR.position.set(0.18, 0.068, 0.078);
+  cBrowR.rotation.x = -0.14;
+  const cPatch = new THREE.Mesh(patchGeo, shadeMat);
+  cPatch.position.set(0.182, 0.015, -0.078);
+  const cStrap = new THREE.Mesh(patchStrapGeo, shadeMat);
+  cStrap.position.set(0, 0.052, 0);
+  cStrap.rotation.x = -0.24;
+  cyclops.add(cEyeR, cBrowR, cPatch, cStrap);
+
+  const happy = new THREE.Group();
+  const hEyeL = new THREE.Mesh(eyeGeo, eyeMat);
+  hEyeL.position.set(0.175, 0.022, -0.078);
+  const hEyeR = new THREE.Mesh(eyeGeo, eyeMat);
+  hEyeR.position.set(0.175, 0.022, 0.078);
+  const hCheekL = new THREE.Mesh(cheekGeo, cheekMat);
+  hCheekL.position.set(0.174, -0.032, -0.125);
+  const hCheekR = new THREE.Mesh(cheekGeo, cheekMat);
+  hCheekR.position.set(0.174, -0.032, 0.125);
+  const hSmile = new THREE.Mesh(mouthBarGeo, teethMat);
+  hSmile.position.set(0.175, -0.075, 0);
+  happy.add(hEyeL, hEyeR, hCheekL, hCheekR, hSmile);
+
+  return { stern, shades, visor, goggles, mask, angry, cyclops, happy };
+}
+
+function buildGearGroups(): Record<GearStyle, THREE.Group> {
+  const redCrossMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+  const hazardMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+  const fieldMat = new THREE.MeshLambertMaterial({ color: 0x4b3f30 });
+
+  const vest = new THREE.Group();
+
+  const jacket = new THREE.Group();
+  const pL = new THREE.Mesh(fieldPocketGeo, fieldMat);
+  pL.position.set(0, 0.64, -0.1);
+  const pR = new THREE.Mesh(fieldPocketGeo, fieldMat);
+  pR.position.set(0, 0.64, 0.1);
+  jacket.add(pL, pR);
+
+  const medic = new THREE.Group();
+  const mH = new THREE.Mesh(crossHGeo, redCrossMat);
+  mH.position.set(0, 0.7, 0);
+  const mV = new THREE.Mesh(crossVGeo, redCrossMat);
+  mV.position.set(0, 0.7, 0);
+  medic.add(mH, mV);
+
+  const hazard = new THREE.Group();
+  const hBandTop = new THREE.Mesh(hazardBandGeo, hazardMat);
+  hBandTop.position.set(0, 0.78, 0);
+  const hBandBot = new THREE.Mesh(hazardBandGeo, hazardMat);
+  hBandBot.position.set(0, 0.59, 0);
+  const hStrL = new THREE.Mesh(hazardStripeVGeo, hazardMat);
+  hStrL.position.set(0, 0.69, -0.11);
+  const hStrR = new THREE.Mesh(hazardStripeVGeo, hazardMat);
+  hStrR.position.set(0, 0.69, 0.11);
+  hazard.add(hBandTop, hBandBot, hStrL, hStrR);
+
+  return { vest, jacket, medic, hazard };
+}
+
+export function applyPlayerAppearance(rig: PlayerRig, raw: PlayerAppearance | undefined, slot = 0): void {
+  const a = sanitizeAppearance(raw, slot);
+  rig.appliedAppearance = { ...a };
+
+  const outfitHex = APPEARANCE_COLORS[a.color].num;
+  const skinHex = APPEARANCE_SKINS[a.skin].num;
+  const hatHex = appearanceHatColorNum(a);
+  const gearKey = APPEARANCE_GEARS[a.gear];
+  const gearColors = GEAR_STYLES[gearKey];
+
+  const m = rig.appearanceMats;
+  rig.baseColors[m.torsoIdx].setHex(outfitHex);
+  rig.baseColors[m.armIdx].setHex(outfitHex);
+  rig.baseColors[m.vestIdx].setHex(gearColors.vest);
+  rig.baseColors[m.legIdx].setHex(gearColors.leg);
+  rig.baseColors[m.headIdx].setHex(skinHex);
+  rig.baseColors[m.hatIdx].setHex(hatHex);
+  rig.baseColors[m.browIdx].setHex(a.hatColor === 0 ? 0x2b221e : hatHex);
+  m.ringMat.color.setHex(outfitHex);
+
+  for (let i = 0; i < rig.materials.length; i++) {
+    rig.materials[i].color.copy(rig.baseColors[i]);
+  }
+
+  const activeHat = APPEARANCE_HATS[a.hat];
+  for (const h of APPEARANCE_HATS) {
+    rig.hatGroups[h].visible = h === activeHat;
+  }
+  const activeFace = APPEARANCE_FACES[a.face];
+  for (const f of APPEARANCE_FACES) {
+    rig.faceGroups[f].visible = f === activeFace;
+  }
+  for (const g of APPEARANCE_GEARS) {
+    rig.gearGroups[g].visible = g === gearKey;
+  }
+}
+
+export function createPlayerRig(slot: number, appearance?: PlayerAppearance): PlayerRig {
+  const initApp = sanitizeAppearance(appearance ?? defaultAppearanceForSlot(slot), slot);
   const group = new THREE.Group();
   const bodyRoot = new THREE.Group();
   group.add(bodyRoot);
@@ -156,28 +494,29 @@ export function createPlayerRig(slot: number): PlayerRig {
   const materials: THREE.MeshLambertMaterial[] = [];
   const baseColors: THREE.Color[] = [];
   const makeMat = (hex: number) => {
-    const m = new THREE.MeshLambertMaterial({ color: hex });
-    materials.push(m);
+    const mat = new THREE.MeshLambertMaterial({ color: hex });
+    const idx = materials.length;
+    materials.push(mat);
     baseColors.push(new THREE.Color(hex));
-    return m;
+    return { mat, idx };
   };
 
-  const torsoMat = makeMat(color);
-  const vestMat = makeMat(0x27303f);
-  const headMat = makeMat(skinColor);
-  const hairMat = makeMat(0x2b221e);
-  const legMat = makeMat(0x2d3340);
-  const bootMat = makeMat(0x18181b);
-  const armMat = makeMat(color);
-  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
+  const torsoEntry = makeMat(APPEARANCE_COLORS[initApp.color].num);
+  const vestEntry = makeMat(0x27303f);
+  const headEntry = makeMat(APPEARANCE_SKINS[initApp.skin].num);
+  const hatEntry = makeMat(appearanceHatColorNum(initApp));
+  const browEntry = makeMat(0x2b221e);
+  const legEntry = makeMat(0x2d3340);
+  const bootEntry = makeMat(0x18181b);
+  const armEntry = makeMat(APPEARANCE_COLORS[initApp.color].num);
 
   // Legs with combat boots
   const legL = new THREE.Group();
   legL.position.set(0, 0.42, -0.11);
-  const legLMesh = new THREE.Mesh(legGeo, legMat);
+  const legLMesh = new THREE.Mesh(legGeo, legEntry.mat);
   legLMesh.position.y = -0.15;
   legLMesh.castShadow = true;
-  const bootL = new THREE.Mesh(bootGeo, bootMat);
+  const bootL = new THREE.Mesh(bootGeo, bootEntry.mat);
   bootL.position.set(0.025, -0.35, 0);
   bootL.castShadow = true;
   legL.add(legLMesh, bootL);
@@ -185,33 +524,39 @@ export function createPlayerRig(slot: number): PlayerRig {
 
   const legR = new THREE.Group();
   legR.position.set(0, 0.42, 0.11);
-  const legRMesh = new THREE.Mesh(legGeo, legMat);
+  const legRMesh = new THREE.Mesh(legGeo, legEntry.mat);
   legRMesh.position.y = -0.15;
   legRMesh.castShadow = true;
-  const bootR = new THREE.Mesh(bootGeo, bootMat);
+  const bootR = new THREE.Mesh(bootGeo, bootEntry.mat);
   bootR.position.set(0.025, -0.35, 0);
   bootR.castShadow = true;
   legR.add(legRMesh, bootR);
   bodyRoot.add(legR);
 
   // Torso + tactical vest + belt + pouches + shoulder pads
-  const torso = new THREE.Mesh(torsoGeo, torsoMat);
+  const torso = new THREE.Mesh(torsoGeo, torsoEntry.mat);
   torso.position.y = 0.64;
   torso.castShadow = true;
-  const vest = new THREE.Mesh(vestGeo, vestMat);
+  const vest = new THREE.Mesh(vestGeo, vestEntry.mat);
   vest.position.y = 0.69;
   vest.castShadow = true;
-  const belt = new THREE.Mesh(beltGeo, bootMat);
+  const belt = new THREE.Mesh(beltGeo, bootEntry.mat);
   belt.position.y = 0.49;
-  const pouchL = new THREE.Mesh(pouchGeo, vestMat);
+  const pouchL = new THREE.Mesh(pouchGeo, vestEntry.mat);
   pouchL.position.set(0.08, 0.51, -0.22);
-  const pouchR = new THREE.Mesh(pouchGeo, vestMat);
+  const pouchR = new THREE.Mesh(pouchGeo, vestEntry.mat);
   pouchR.position.set(0.08, 0.51, 0.22);
-  const padL = new THREE.Mesh(shoulderPadGeo, torsoMat);
+  const padL = new THREE.Mesh(shoulderPadGeo, torsoEntry.mat);
   padL.position.set(0, 0.84, -0.22);
-  const padR = new THREE.Mesh(shoulderPadGeo, torsoMat);
+  const padR = new THREE.Mesh(shoulderPadGeo, torsoEntry.mat);
   padR.position.set(0, 0.84, 0.22);
   bodyRoot.add(torso, vest, belt, pouchL, pouchR, padL, padR);
+
+  const gearGroups = buildGearGroups();
+  for (const g of APPEARANCE_GEARS) {
+    gearGroups[g].visible = false;
+    bodyRoot.add(gearGroups[g]);
+  }
 
   // Flamer pressurized twin backpack (shown only when flamer equipped)
   const flamerPack = createFlamerBackpack();
@@ -269,35 +614,30 @@ export function createPlayerRig(slot: number): PlayerRig {
   thornsGear.visible = false;
   bodyRoot.add(thornsGear);
 
-  // Head + cap/hair + visor + eyes + brows facing +X
-  const head = new THREE.Mesh(headGeo, headMat);
+  // Head + modular hats + modular faces facing +X
+  const head = new THREE.Mesh(headGeo, headEntry.mat);
   head.position.y = 1.05;
   head.castShadow = true;
-  const cap = new THREE.Mesh(hairCapGeo, slot % 2 === 0 ? vestMat : hairMat);
-  cap.position.set(0, 0.16, 0);
-  cap.castShadow = true;
-  const visor = new THREE.Mesh(visorGeo, slot % 2 === 0 ? torsoMat : hairMat);
-  visor.position.set(0.18, 0.125, 0);
-  const eyeL = new THREE.Mesh(eyeGeo, eyeMat);
-  eyeL.position.set(0.175, 0.015, -0.075);
-  const eyeR = new THREE.Mesh(eyeGeo, eyeMat);
-  eyeR.position.set(0.175, 0.015, 0.075);
-  const browL = new THREE.Mesh(browGeo, hairMat);
-  browL.position.set(0.18, 0.068, -0.075);
-  browL.rotation.x = 0.12;
-  const browR = new THREE.Mesh(browGeo, hairMat);
-  browR.position.set(0.18, 0.068, 0.075);
-  browR.rotation.x = -0.12;
-  head.add(cap, visor, eyeL, eyeR, browL, browR);
+
+  const hatGroups = buildHatGroups(hatEntry.mat, bootEntry.mat);
+  for (const h of APPEARANCE_HATS) {
+    hatGroups[h].visible = false;
+    head.add(hatGroups[h]);
+  }
+  const faceGroups = buildFaceGroups(browEntry.mat);
+  for (const f of APPEARANCE_FACES) {
+    faceGroups[f].visible = false;
+    head.add(faceGroups[f]);
+  }
   bodyRoot.add(head);
 
   // Left arm with tactical glove
   const armL = new THREE.Group();
   armL.position.set(0.02, 0.8, -0.27);
-  const armLMesh = new THREE.Mesh(armGeo, armMat);
+  const armLMesh = new THREE.Mesh(armGeo, armEntry.mat);
   armLMesh.position.y = -0.12;
   armLMesh.castShadow = true;
-  const handL = new THREE.Mesh(gloveGeo, bootMat);
+  const handL = new THREE.Mesh(gloveGeo, bootEntry.mat);
   handL.position.y = -0.28;
   handL.castShadow = true;
   armL.add(armLMesh, handL);
@@ -306,11 +646,11 @@ export function createPlayerRig(slot: number): PlayerRig {
   // Right arm holding detailed multi-part weapon arsenal
   const armR = new THREE.Group();
   armR.position.set(0.06, 0.78, 0.25);
-  const armRMesh = new THREE.Mesh(armGeo, armMat);
+  const armRMesh = new THREE.Mesh(armGeo, armEntry.mat);
   armRMesh.rotation.z = Math.PI / 2;
   armRMesh.position.set(0.12, 0, 0);
   armRMesh.castShadow = true;
-  const handR = new THREE.Mesh(gloveGeo, bootMat);
+  const handR = new THREE.Mesh(gloveGeo, bootEntry.mat);
   handR.position.set(0.27, 0, 0);
   handR.castShadow = true;
   armR.add(armRMesh, handR);
@@ -333,12 +673,17 @@ export function createPlayerRig(slot: number): PlayerRig {
   bodyRoot.add(armR);
 
   // Identity ring on floor
-  const ringMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55, depthWrite: false });
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: APPEARANCE_COLORS[initApp.color].num,
+    transparent: true,
+    opacity: 0.55,
+    depthWrite: false,
+  });
   const ring = new THREE.Mesh(ringGeo, ringMat);
   ring.position.y = 0.025;
   group.add(ring);
 
-  return {
+  const rig: PlayerRig = {
     group,
     bodyRoot,
     head,
@@ -350,23 +695,52 @@ export function createPlayerRig(slot: number): PlayerRig {
     flamerPack,
     kevlarGear,
     thornsGear,
+    hatGroups,
+    faceGroups,
+    gearGroups,
+    appearanceMats: {
+      torsoIdx: torsoEntry.idx,
+      armIdx: armEntry.idx,
+      vestIdx: vestEntry.idx,
+      legIdx: legEntry.idx,
+      headIdx: headEntry.idx,
+      hatIdx: hatEntry.idx,
+      browIdx: browEntry.idx,
+      ringMat,
+    },
+    appliedAppearance: { ...initApp },
     ring,
     chargeGlow,
     materials,
     baseColors,
     currentWeapon: 'pistol',
+    flamerBlend: 0,
     wasAlive: true,
     deathAnim: -1,
     deathX: 0,
     deathY: 0,
     deathAngle: 0,
   };
+  applyPlayerAppearance(rig, initApp, slot);
+  return rig;
 }
 
 const DEAD_TINT = new THREE.Color(0x3a2024);
 
-export function updatePlayerRig(rig: PlayerRig, p: Player, alpha: number, time: number, dt = 1 / 60): void {
+export function updatePlayerRig(
+  rig: PlayerRig,
+  p: Player,
+  alpha: number,
+  time: number,
+  dt = 1 / 60,
+  flameHeld = false,
+): void {
+  if (p.appearance && !appearancesEqual(rig.appliedAppearance, p.appearance)) {
+    applyPlayerAppearance(rig, p.appearance, p.slot);
+  }
+
   if (!p.alive) {
+    rig.flamerBlend = 0;
     if (rig.wasAlive) {
       rig.wasAlive = false;
       rig.deathAnim = 0;
@@ -428,6 +802,7 @@ export function updatePlayerRig(rig: PlayerRig, p: Player, alpha: number, time: 
   if (!rig.wasAlive) {
     rig.wasAlive = true;
     rig.deathAnim = -1;
+    rig.flamerBlend = 0;
     rig.head.rotation.set(0, 0, 0);
     rig.armR.rotation.set(0, 0, 0);
     rig.legL.rotation.set(0, 0, 0);
@@ -445,6 +820,7 @@ export function updatePlayerRig(rig: PlayerRig, p: Player, alpha: number, time: 
     rig.currentWeapon = p.weapon;
     rig.weapons[p.weapon].group.visible = true;
     rig.flamerPack.visible = p.weapon === 'flamer';
+    rig.flamerBlend = 0;
   }
 
   const activeW = rig.weapons[rig.currentWeapon];
@@ -453,6 +829,7 @@ export function updatePlayerRig(rig: PlayerRig, p: Player, alpha: number, time: 
 
   // Downed posture: fallen sideways on the floor
   if (p.downed) {
+    rig.flamerBlend = 0;
     rig.bodyRoot.rotation.set(0, -p.angle, Math.PI * 0.45);
     rig.bodyRoot.position.y = 0.16;
     rig.legL.rotation.z = 0;
@@ -463,7 +840,14 @@ export function updatePlayerRig(rig: PlayerRig, p: Player, alpha: number, time: 
     rig.chargeGlow.visible = false;
     (rig.ring.material as THREE.MeshBasicMaterial).opacity = 0.35 + 0.35 * Math.sin(time * 8);
   } else {
-    const recoil = p.firing < 0.11 ? (1 - p.firing / 0.11) : 0;
+    const isFlamer = p.weapon === 'flamer';
+    if (isFlamer && (flameHeld || p.firing < 0.14)) {
+      rig.flamerBlend = Math.min(1, rig.flamerBlend + dt * 9.5);
+    } else {
+      rig.flamerBlend = Math.max(0, rig.flamerBlend - dt * 6);
+    }
+
+    const recoil = isFlamer ? 0 : p.firing < 0.11 ? 1 - p.firing / 0.11 : 0;
     const kickScale =
       p.weapon === 'shotgun' || p.weapon === 'rocket' || p.weapon === 'railgun'
         ? 1.5
@@ -471,7 +855,12 @@ export function updatePlayerRig(rig: PlayerRig, p: Player, alpha: number, time: 
           ? 0.65
           : 1.0;
 
-    rig.bodyRoot.rotation.set(0, -p.angle + recoil * 0.16 * kickScale, 0);
+    const fb = isFlamer ? rig.flamerBlend : 0;
+    const torsoKick = isFlamer
+      ? fb * 0.045 + Math.sin(time * 8) * 0.01 * fb
+      : recoil * 0.16 * kickScale;
+
+    rig.bodyRoot.rotation.set(0, -p.angle + torsoKick, 0);
     const swing = p.moving ? Math.sin(p.walkPhase) * 0.65 : 0;
     rig.bodyRoot.position.y = p.moving ? Math.abs(Math.sin(p.walkPhase)) * 0.06 : 0;
     rig.legL.rotation.z = swing;
@@ -480,15 +869,22 @@ export function updatePlayerRig(rig: PlayerRig, p: Player, alpha: number, time: 
     // Two-handed grip pose vs swinging left arm
     if (activeW.twoHanded) {
       rig.armL.rotation.set(0, -0.78, 1.35);
-      rig.armL.position.set(0.04, 0.78, -0.25);
+      rig.armL.position.set(0.04 - fb * 0.02, 0.78, -0.25);
     } else {
       rig.armL.rotation.set(0, 0, -swing * 0.7);
       rig.armL.position.set(0.02, 0.8, -0.27);
     }
 
-    rig.armR.position.x = 0.06 - recoil * 0.16 * kickScale;
-    rig.armR.position.y = activeW.shoulderMounted ? 0.86 : 0.78;
-    rig.armR.rotation.z = recoil * 0.22 * kickScale;
+    if (isFlamer) {
+      // Smooth continuous braced hold while streaming flame (no per-shot recoil jump)
+      rig.armR.position.x = 0.06 - fb * 0.055 + Math.sin(time * 24) * 0.005 * fb;
+      rig.armR.position.y = activeW.shoulderMounted ? 0.86 : 0.78;
+      rig.armR.rotation.z = fb * 0.055;
+    } else {
+      rig.armR.position.x = 0.06 - recoil * 0.16 * kickScale;
+      rig.armR.position.y = activeW.shoulderMounted ? 0.86 : 0.78;
+      rig.armR.rotation.z = recoil * 0.22 * kickScale;
+    }
 
     if (p.charge > 0.02 && p.weapon === 'railgun') {
       rig.chargeGlow.visible = true;

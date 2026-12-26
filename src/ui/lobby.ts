@@ -1,8 +1,8 @@
+import { appearanceHexColor, type PlayerAppearance } from '../config/appearance';
 import { mapsForMode } from '../config/maps';
 import { t, type TranslationKey } from '../i18n';
 import { gamepadIndexOf, isGamepadDevice, type DeviceId } from '../input/types';
 import type { LobbyPlayerInfo } from '../net/protocol';
-import { PLAYER_HEX } from '../render/models/boxPerson';
 import type { GameMode, GameSettings } from '../sim/types';
 import { loadRecords } from '../storage';
 
@@ -12,6 +12,7 @@ export interface LocalRosterEntry {
   localIndex: number;
   device: DeviceId;
   name: string;
+  appearance: PlayerAppearance;
 }
 
 export interface LobbyViewProps {
@@ -25,6 +26,7 @@ export interface LobbyViewProps {
   onUpdateSettings: (patch: Partial<GameSettings>) => void;
   onAddDevice: (device: DeviceId) => void;
   onRemoveLocal: (localIndex: number) => void;
+  onCustomizeLocal?: (localIndex: number) => void;
   onStart: () => void;
   onCopyInvite?: () => void;
   onBack: () => void;
@@ -128,7 +130,7 @@ export function renderLobby(root: HTMLElement, props: LobbyViewProps): void {
   if (props.onlinePlayers) {
     playersHtml = props.onlinePlayers
       .map((p) => {
-        const col = PLAYER_HEX[p.slot % PLAYER_HEX.length];
+        const col = appearanceHexColor(p.appearance, p.slot);
         const hostBadge = p.isHost ? `<span class="badge gold">${t('lobby.hostTag')}</span>` : '';
         const pingBadge = !p.isHost ? `<span class="badge">${t('lobby.ping', { ms: p.pingMs })}</span>` : '';
         return `
@@ -146,7 +148,10 @@ export function renderLobby(root: HTMLElement, props: LobbyViewProps): void {
   } else {
     playersHtml = props.localEntries
       .map((entry, idx) => {
-        const col = PLAYER_HEX[idx % PLAYER_HEX.length];
+        const col = appearanceHexColor(entry.appearance, idx);
+        const customBtn = props.onCustomizeLocal
+          ? `<button class="small secondary" data-customize="${entry.localIndex}">${t('char.customize')}</button>`
+          : '';
         const removeBtn =
           variant !== 'single' && props.localEntries.length > 0
             ? `<button class="small" data-remove="${entry.localIndex}">${t('lobby.remove')}</button>`
@@ -158,7 +163,7 @@ export function renderLobby(root: HTMLElement, props: LobbyViewProps): void {
               <strong>${entry.name}</strong>
               <span class="badge cyan">${deviceLabel(entry.device)}</span>
             </div>
-            ${removeBtn}
+            <div class="lobby-char-actions">${customBtn}${removeBtn}</div>
           </div>
         `;
       })
@@ -180,10 +185,14 @@ export function renderLobby(root: HTMLElement, props: LobbyViewProps): void {
           ? `<div class="row" style="margin-top:8px">
               ${props.localEntries
                 .map(
-                  (e) =>
-                    `<span class="badge cyan">${e.name}: ${deviceLabel(e.device)} ${
+                  (e, i) =>
+                    `<span class="badge cyan" style="display:inline-flex;align-items:center;gap:5px"><span class="player-dot" style="width:9px;height:9px;background:${appearanceHexColor(e.appearance, i)}"></span>${e.name}: ${deviceLabel(e.device)} ${
+                      props.onCustomizeLocal
+                        ? `<button class="small" style="padding:1px 6px" data-customize="${e.localIndex}">${t('char.customize')}</button>`
+                        : ''
+                    }${
                       props.localEntries.length > 1
-                        ? `<button class="small" style="padding:1px 6px;margin-left:4px" data-remove="${e.localIndex}">×</button>`
+                        ? `<button class="small" style="padding:1px 6px" data-remove="${e.localIndex}">×</button>`
                         : ''
                     }</span>`,
                 )
@@ -276,6 +285,9 @@ export function renderLobby(root: HTMLElement, props: LobbyViewProps): void {
   });
   root.querySelectorAll<HTMLButtonElement>('[data-remove]').forEach((btn) => {
     btn.addEventListener('click', () => props.onRemoveLocal(Number(btn.dataset.remove)));
+  });
+  root.querySelectorAll<HTMLButtonElement>('[data-customize]').forEach((btn) => {
+    btn.addEventListener('click', () => props.onCustomizeLocal?.(Number(btn.dataset.customize)));
   });
 }
 

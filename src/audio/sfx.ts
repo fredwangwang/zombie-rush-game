@@ -1,5 +1,13 @@
 import type { PickupKind, SimEvent, WeaponId } from '../sim/types';
 
+interface FlameLoop {
+  src: AudioBufferSourceNode;
+  lfo: OscillatorNode;
+  env: GainNode;
+  nodes: AudioNode[];
+  activeUntil: number;
+}
+
 /** Procedural WebAudio synthesizer: zero external audio assets. */
 export class SoundEngine {
   private ctx: AudioContext | null = null;
@@ -7,9 +15,11 @@ export class SoundEngine {
   private noiseBuf: AudioBuffer | null = null;
   private volume = 0.65;
   private lastPlayed = new Map<string, number>();
+  private flameLoop: FlameLoop | null = null;
 
   setVolume(v: number): void {
     this.volume = Math.max(0, Math.min(1, v));
+    if (this.volume <= 0.001) this.stopLoops();
     if (this.master && this.ctx) {
       this.master.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.01);
     }
@@ -58,6 +68,12 @@ export class SoundEngine {
     const buf = ctx.createBuffer(1, len, ctx.sampleRate);
     const data = buf.getChannelData(0);
     for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    // Crossfade end into start so looping noise has no seam click
+    const fade = Math.min(Math.floor(ctx.sampleRate * 0.025), Math.floor(len * 0.1));
+    for (let i = 0; i < fade; i++) {
+      const t = i / fade;
+      data[i] = data[i] * t + data[len - fade + i] * (1 - t);
+    }
     return buf;
   }
 
@@ -129,9 +145,133 @@ export class SoundEngine {
     }
   }
 
+  private ensureFlameLoop(): FlameLoop | null {
+    if (this.flameLoop) return this.flameLoop;
+    if (!this.ctx || !this.master || !this.noiseBuf) return null;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    src.loop = true;
+
+    // Layer 1: crisp high-mid "吃--- / 滋---" hiss/sizzle
+    const sizzleFilt = ctx.createBiquadFilter();
+    sizzleFilt.type = 'bandpass';
+    sizzleFilt.frequency.setValueAtTime(2550, now);
+    sizzleFilt.Q.value = 0.72;
+    const sizzleGain = ctx.createGain();
+    sizzleGain.gain.value = 0.18;
+
+    // Layer 2: mid gas-jet rush
+    const jetFilt = ctx.createBiquadFilter();
+    jetFilt.type = 'bandpass';
+    jetFilt.frequency.setValueAtTime(720, now);
+    jetFilt.Q.value = 0.52;
+    const jetGain = ctx.createGain();
+    jetGain.gain.value = 0.22;
+
+    // Layer 3: warm low flame body
+    const bodyFilt = ctx.createBiquadFilter();
+    bodyFilt.type = 'lowpass';
+    bodyFilt.frequency.setValueAtTime(260, now);
+    bodyFilt.Q.value = 0.6;
+    const bodyGain = ctx.createGain();
+    bodyGain.gain.value = 0.12;
+
+    // Subtle flicker LFO so sustained flame breathes organically
+    const lfo = ctx.createOscillator();
+    lfo.type = 'sine';
+    lfo.frequency.setValueAtTime(13.5, now);
+    const lfoDepth = ctx.createGain();
+    lfoDepth.gain.value = 380;
+    lfo.connect(lfoDepth);
+    lfoDepth.connect(sizzleFilt.frequency);
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, now);
+
+    src.connect(sizzleFilt);
+    sizzleFilt.connect(sizzleGain);
+    sizzleGain.connect(env);
+
+    src.connect(jetFilt);
+    jetFilt.connect(jetGain);
+    jetGain.connect(env);
+
+    src.connect(bodyFilt);
+    bodyFilt.connect(bodyGain);
+    bodyGain.connect(env);
+
+    env.connect(this.master);
+
+    src.start(now);
+    lfo.start(now);
+
+    const loop: FlameLoop = {
+      src,
+      lfo,
+      env,
+      nodes: [src, sizzleFilt, sizzleGain, jetFilt, jetGain, bodyFilt, bodyGain, lfo, lfoDepth, env],
+      activeUntil: now + 0.14,
+    };
+    this.flameLoop = loop;
+    return loop;
+  }
+
+  /** Continuous hissing/sizzling flame loop refreshed on every flame tick while held. */
   playFlame(): void {
-    if (!this.ready() || !this.throttle('flame', 75)) return;
-    this.noise(0.11, 'bandpass', 750, 0.7, 0.18, 350);
+    if (!this.ready() || !this.ctx) return;
+    const loop = this.ensureFlameLoop();
+    if (!loop) return;
+    const now = this.ctx.currentTime;
+    loop.activeUntil = now + 0.14;
+    const param = loop.env.gain;
+    const cur = Math.max(0.0001, param.value);
+    param.cancelScheduledValues(now);
+    param.setValueAtTime(cur, now);
+    param.setTargetAtTime(1.0, now, 0.025);
+    // Automatic graceful hiss-off if trigger is released and no further flame event arrives
+    param.setTargetAtTime(0.0001, now + 0.14, 0.045);
+  }
+
+  /** Call once per frame to dispose silent continuous loops cleanly. */
+  update(): void {
+    if (!this.flameLoop || !this.ctx) return;
+    if (this.ctx.currentTime > this.flameLoop.activeUntil + 0.35) {
+      this.stopLoops();
+    }
+  }
+
+  /** Immediately stop continuous looping SFX (pause, menu, game over, mute). */
+  stopLoops(): void {
+    const loop = this.flameLoop;
+    if (!loop) return;
+    this.flameLoop = null;
+    try {
+      if (this.ctx) {
+        const now = this.ctx.currentTime;
+        loop.env.gain.cancelScheduledValues(now);
+        loop.env.gain.setTargetAtTime(0.0001, now, 0.015);
+        loop.src.stop(now + 0.06);
+        loop.lfo.stop(now + 0.06);
+        window.setTimeout(() => {
+          for (const n of loop.nodes) {
+            try {
+              n.disconnect();
+            } catch {
+              // ignore
+            }
+          }
+        }, 90);
+      } else {
+        loop.src.stop();
+        loop.lfo.stop();
+        for (const n of loop.nodes) n.disconnect();
+      }
+    } catch {
+      // ignore stopped nodes
+    }
   }
 
   playCharge(): void {

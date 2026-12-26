@@ -30,6 +30,7 @@ describe('snapshot binary codec', () => {
     w.players[0].armor = 60;
     w.players[0].armorKind = 'kevlar';
     w.players[0].lastSeq = 1234;
+    w.players[0].appearance = { color: 5, hat: 6, hatColor: 2, face: 4, skin: 3, gear: 2 };
     w.players[1].armor = 85;
     w.players[1].armorKind = 'thorns';
 
@@ -61,6 +62,7 @@ describe('snapshot binary codec', () => {
     expect(snap.players[0].armor).toBe(60);
     expect(snap.players[0].armorKind).toBe('kevlar');
     expect(snap.players[0].lastSeq).toBe(1234);
+    expect(snap.players[0].appearance).toEqual({ color: 5, hat: 6, hatColor: 2, face: 4, skin: 3, gear: 2 });
     expect(snap.players[1].armor).toBe(85);
     expect(snap.players[1].armorKind).toBe('thorns');
 

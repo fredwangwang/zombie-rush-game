@@ -1,3 +1,9 @@
+import {
+  defaultAppearanceForSlot,
+  sanitizeAppearance,
+  type PlayerAppearance,
+} from './config/appearance';
+
 export type QualityLevel = 'low' | 'medium' | 'high';
 export type Lang = 'zh' | 'en';
 
@@ -6,6 +12,7 @@ export interface UserPrefs {
   quality: QualityLevel;
   volume: number;
   aimAssist: boolean;
+  appearances: PlayerAppearance[];
   peerHost: string;
   peerPort: string;
   peerPath: string;
@@ -33,12 +40,17 @@ function detectLang(): Lang {
   return 'en';
 }
 
+function defaultAppearances(): PlayerAppearance[] {
+  return [0, 1, 2, 3].map((s) => defaultAppearanceForSlot(s));
+}
+
 export function defaultPrefs(): UserPrefs {
   return {
     lang: detectLang(),
     quality: 'high',
     volume: 0.65,
     aimAssist: true,
+    appearances: defaultAppearances(),
     peerHost: '',
     peerPort: '',
     peerPath: '',
@@ -54,6 +66,9 @@ export function loadPrefs(): UserPrefs {
     const raw = localStorage.getItem(PREFS_KEY);
     if (!raw) return def;
     const parsed = JSON.parse(raw) as Partial<UserPrefs>;
+    const appearances = Array.isArray(parsed.appearances)
+      ? [0, 1, 2, 3].map((s) => sanitizeAppearance(parsed.appearances?.[s], s))
+      : def.appearances;
     return {
       ...def,
       ...parsed,
@@ -61,6 +76,7 @@ export function loadPrefs(): UserPrefs {
       quality: parsed.quality === 'low' || parsed.quality === 'medium' || parsed.quality === 'high' ? parsed.quality : def.quality,
       volume: typeof parsed.volume === 'number' ? Math.max(0, Math.min(1, parsed.volume)) : def.volume,
       aimAssist: typeof parsed.aimAssist === 'boolean' ? parsed.aimAssist : def.aimAssist,
+      appearances,
     };
   } catch {
     return def;

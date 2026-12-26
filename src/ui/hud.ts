@@ -1,6 +1,6 @@
 import { SURVIVAL } from '../config/balance';
+import { appearanceHexColor } from '../config/appearance';
 import { t, type TranslationKey } from '../i18n';
-import { PLAYER_HEX } from '../render/models/boxPerson';
 import { WEAPON_ORDER, type Player, type SimEvent, type ViewState } from '../sim/types';
 
 export class HudView {
@@ -169,7 +169,7 @@ export class HudView {
   }
 
   private renderPlayerCorner(el: HTMLDivElement, p: Player, isDm: boolean): void {
-    const col = PLAYER_HEX[p.slot % PLAYER_HEX.length];
+    const col = appearanceHexColor(p.appearance, p.slot);
     el.style.borderLeftColor = col;
 
     const hpPct = Math.max(0, Math.min(100, (p.hp / Math.max(1, p.maxHp)) * 100));

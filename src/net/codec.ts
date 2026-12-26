@@ -1,3 +1,8 @@
+import {
+  packAppearance,
+  unpackAppearance,
+  type PlayerAppearance,
+} from '../config/appearance';
 import { ZOMBIES } from '../config/zombies';
 import {
   WEAPON_ORDER,
@@ -38,6 +43,7 @@ export function dequantAngle(q: number): number {
 export interface SnapPlayer {
   id: number;
   slot: number;
+  appearance: PlayerAppearance;
   x: number;
   y: number;
   angle: number;
@@ -272,6 +278,7 @@ export function encodeSnapshot(state: ViewState, baseline: Map<number, ZombieBas
   for (const p of state.players) {
     w.u16(p.id);
     w.u8(p.slot);
+    w.u32(packAppearance(p.appearance));
     w.i16(quantCoord(p.x));
     w.i16(quantCoord(p.y));
     w.u8(quantAngle(p.angle));
@@ -462,6 +469,7 @@ export function decodeSnapshot(data: Uint8Array): DecodedSnapshot {
   for (let i = 0; i < pCount; i++) {
     const id = r.u16();
     const slot = r.u8();
+    const appearance = unpackAppearance(r.u32(), slot);
     const x = dequantCoord(r.i16());
     const y = dequantCoord(r.i16());
     const angle = dequantAngle(r.u8());
@@ -492,6 +500,7 @@ export function decodeSnapshot(data: Uint8Array): DecodedSnapshot {
     players.push({
       id,
       slot,
+      appearance,
       x,
       y,
       angle,

@@ -1,3 +1,4 @@
+import type { PlayerAppearance } from '../config/appearance';
 import type { GameSettings, PlayerInput, PlayerSpec, SimEvent } from '../sim/types';
 
 export const PROTOCOL_VERSION = 1;
@@ -18,6 +19,7 @@ export interface LocalPlayerOffer {
   localIndex: number;
   name: string;
   aimAssist: boolean;
+  appearance?: PlayerAppearance;
 }
 
 export interface LobbyPlayerInfo {
@@ -27,6 +29,7 @@ export interface LobbyPlayerInfo {
   peerId: string; // 'host' for host players
   isHost: boolean;
   pingMs: number;
+  appearance?: PlayerAppearance;
 }
 
 export interface LobbySnapshot {

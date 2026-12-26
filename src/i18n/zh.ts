@@ -16,6 +16,10 @@ export const zh = {
   'menu.controls': '操作说明',
   'menu.help': '规则说明',
   'menu.leaderboard': '排行榜',
+  'menu.community': '社区',
+  'menu.starGithub': '在 GitHub 点个 Star',
+  'menu.reportIssue': '问题反馈 (Issue)',
+  'menu.externalHint': '在新标签页打开 GitHub',
 
   'leaderboard.kicker': '本地战绩馆',
   'leaderboard.title': '本地排行榜',

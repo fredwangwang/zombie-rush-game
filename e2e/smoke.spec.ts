@@ -15,6 +15,15 @@ test.describe('Zombie Rush browser smoke tests', () => {
 
     await page.goto('/');
     await expect(page.locator('[data-btn="single"]')).toBeVisible();
+    const starLink = page.locator('[data-link="github"]');
+    const issueLink = page.locator('[data-link="issues"]');
+    await expect(starLink).toBeVisible();
+    await expect(starLink).toHaveAttribute('href', 'https://github.com/fredwangwang/zombie-rush-game');
+    await expect(starLink).toHaveAttribute('target', '_blank');
+    await expect(starLink).toHaveAttribute('rel', 'noopener noreferrer');
+    await expect(issueLink).toBeVisible();
+    await expect(issueLink).toHaveAttribute('href', 'https://github.com/fredwangwang/zombie-rush-game/issues');
+    await expect(issueLink).toHaveAttribute('target', '_blank');
     await page.screenshot({ path: path.join(SHOTS_DIR, '01-main-menu.png') });
 
     await page.click('[data-btn="single"]');

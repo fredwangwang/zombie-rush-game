@@ -18,6 +18,10 @@ export const en: Record<TranslationKey, string> = {
   'menu.controls': 'Controls',
   'menu.help': 'Rules & Help',
   'menu.leaderboard': 'Leaderboard',
+  'menu.community': 'Community',
+  'menu.starGithub': 'Star on GitHub',
+  'menu.reportIssue': 'Report an Issue',
+  'menu.externalHint': 'Opens GitHub in a new tab',
 
   'leaderboard.kicker': 'LOCAL HALL OF FAME',
   'leaderboard.title': 'Local Leaderboard',

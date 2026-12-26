@@ -507,6 +507,72 @@ body,
   background: var(--panel-bg);
 }
 
+.menu-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 20px;
+  margin-top: -12px;
+  padding: 0 2px;
+  pointer-events: auto;
+}
+
+.menu-ext-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  line-height: 1.1;
+  text-decoration: none;
+  transition: color 0.12s ease-out;
+}
+
+:root[data-theme='comic'] .menu-ext-link {
+  color: var(--ink);
+}
+
+.menu-ext-link:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+:root[data-theme='comic'] .menu-ext-link:hover {
+  color: var(--accent-dark);
+}
+
+.menu-ext-link:focus-visible {
+  outline: 2.5px solid var(--focus-ring);
+  outline-offset: 3px;
+  color: var(--ink);
+}
+
+.menu-ext-link .menu-ico {
+  width: 14px;
+  height: 14px;
+}
+
+.menu-ext-link[data-link='github'] .menu-ico {
+  color: var(--accent-2-ink);
+}
+
+.menu-ext-link .menu-ext-arrow {
+  width: 10px;
+  height: 10px;
+  flex-shrink: 0;
+  opacity: 0.6;
+  transition: opacity 0.12s ease-out;
+}
+
+.menu-ext-link:hover .menu-ext-arrow,
+.menu-ext-link:focus-visible .menu-ext-arrow {
+  opacity: 1;
+}
+
 @media (max-width: 600px) {
   .menu-stage {
     align-items: flex-end;
@@ -519,6 +585,10 @@ body,
   .menu-column {
     width: 100%;
     gap: 18px;
+  }
+  .menu-footer {
+    margin-top: -6px;
+    gap: 4px 16px;
   }
   .game-title {
     font-size: clamp(36px, 11vw, 48px);

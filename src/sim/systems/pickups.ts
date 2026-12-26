@@ -55,7 +55,7 @@ export function updatePickups(world: World, dt: number): void {
       if (pk.kind === 'armor') {
         if (p.armor >= p.maxArmor) continue;
         p.armor = Math.min(p.maxArmor, p.armor + DROPS.armorAmount);
-        if (p.armorKind === 'none') p.armorKind = 'kevlar';
+        p.armorKind = 'kevlar';
         pk.life = 0;
         world.emit({ t: 'pickup', pid: p.id, kind: 'armor', w: null });
         break;

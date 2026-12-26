@@ -422,7 +422,7 @@ describe('weapons and explosions', () => {
     expect(p.armor).toBeCloseTo(46, 3);
     expect(p.hp).toBeCloseTo(94, 3);
 
-    // Upgrade to Thorns armor; picking up another Kevlar later preserves Thorns
+    // Upgrade to Thorns armor; picking up regular Kevlar later downgrades Thorns to Kevlar
     w.spawnPickup('thorns', 14.5, 14.5, null, 20);
     w.step(new Map([[1, emptyInput()]]));
     expect(p.armorKind).toBe('thorns');
@@ -430,6 +430,13 @@ describe('weapons and explosions', () => {
 
     p.armor = 50;
     w.spawnPickup('armor', 14.5, 14.5, null, 20);
+    w.step(new Map([[1, emptyInput()]]));
+    expect(p.armorKind).toBe('kevlar');
+    expect(p.armor).toBe(100);
+
+    // Re-equip Thorns armor for reflection test
+    p.armor = 50;
+    w.spawnPickup('thorns', 14.5, 14.5, null, 20);
     w.step(new Map([[1, emptyInput()]]));
     expect(p.armorKind).toBe('thorns');
     expect(p.armor).toBe(100);

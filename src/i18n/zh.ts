@@ -163,6 +163,7 @@ export const zh = {
   'over.deaths': '死亡',
   'over.bestCombo': '最高连击',
   'over.score': '得分',
+  'over.retryWave': '从当局重试 (第 {wave} 波)',
 
   'settings.title': '设置',
   'settings.lang': '语言 / Language',

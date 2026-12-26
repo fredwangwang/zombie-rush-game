@@ -16,7 +16,7 @@ import {
 } from '../src/config/weapons';
 import { World } from '../src/sim/World';
 import { MINE_TRIGGER_DELAY } from '../src/sim/systems/explosions';
-import { ZOMBIE_ATTACK_ANIM, ZOMBIE_ATTACK_HIT_FRAC } from '../src/sim/systems/zombieAI';
+import { ZOMBIE_ATTACK_ANIM, ZOMBIE_ATTACK_HIT_FRAC, zombieAttackAnim, zombieAttackHitFrac } from '../src/sim/systems/zombieAI';
 import { DEFAULT_SETTINGS, WEAPON_ORDER, emptyInput, type PlayerInput, type WeaponId } from '../src/sim/types';
 
 function createArenaWorld(): World {
@@ -274,38 +274,56 @@ describe('weapons and explosions', () => {
     expect(walker.stateTimer).toBeGreaterThan(0);
     expect(p.hp).toBe(startHp);
 
-    // Step until the attack animation reaches its hit frame -> damage connects
-    const hitTick = Math.ceil((ZOMBIE_ATTACK_ANIM * ZOMBIE_ATTACK_HIT_FRAC) / DT) + 2;
+    // Step until the walker attack animation reaches its hit frame -> damage connects and knocks player back
+    const walkerAnim = zombieAttackAnim('walker');
+    const walkerHitFrac = zombieAttackHitFrac('walker');
+    const hitTick = Math.ceil((walkerAnim * walkerHitFrac) / DT) + 2;
+    const xBeforeHit = p.x;
     for (let i = 0; i < hitTick; i++) {
       w.step(new Map([[1, emptyInput()]]));
     }
     expect(p.hp).toBeLessThan(startHp);
+    expect(p.vx).toBeLessThan(-1);
+    for (let i = 0; i < 8; i++) {
+      walker.attackCd = 5;
+      w.step(new Map([[1, emptyInput()]]));
+    }
+    expect(p.x).toBeLessThan(xBeforeHit - 0.25);
 
     // Finish the rest of the animation and verify it returns to chase
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < 35; i++) {
       walker.attackCd = 5;
       w.step(new Map([[1, emptyInput()]]));
     }
     expect(walker.state).toBe('chase');
     expect(walker.stateTimer).toBe(0);
 
-    // Dodging away before the hit frame avoids damage completely
-    const hpBeforeDodge = p.hp;
+    // Bait a walker swing, wait ~0.18s reaction delay, then walk away normally -> avoids damage completely
+    const hpBeforeBait = p.hp;
+    p.x = p.prevX = 14.5;
+    p.y = p.prevY = 14.5;
+    p.vx = p.vy = 0;
     walker.attackCd = 0;
-    walker.x = walker.prevX = 15.1;
+    walker.x = walker.prevX = 15.32;
     walker.y = walker.prevY = 14.5;
     w.step(new Map([[1, emptyInput()]]));
     expect(walker.state).toBe('attack');
-    expect(p.hp).toBe(hpBeforeDodge);
-    // Player pulls far away before strike connects
-    p.x = p.prevX = 11.5;
-    for (let i = 0; i < hitTick + 5; i++) {
+    expect(p.hp).toBe(hpBeforeBait);
+    // Simulate human reaction time (~0.18s = 11 ticks) before walking away
+    for (let i = 0; i < 11; i++) {
       w.step(new Map([[1, emptyInput()]]));
     }
-    expect(p.hp).toBe(hpBeforeDodge);
+    expect(p.hp).toBe(hpBeforeBait);
+    // Walk away at normal player speed through the hit frame
+    const walkAway = { ...emptyInput(), moveX: -1 };
+    for (let i = 0; i < hitTick; i++) {
+      w.step(new Map([[1, walkAway]]));
+    }
+    expect(p.hp).toBe(hpBeforeBait);
 
     // Ranged spitter within sight triggers 'spit' animation state
     p.x = p.prevX = 14.5;
+    p.vx = p.vy = 0;
     const spitter = w.spawnZombie('spitter', 19.5, 14.5);
     spitter.rangedCd = 0;
     w.step(new Map([[1, emptyInput()]]));

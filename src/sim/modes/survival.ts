@@ -1,5 +1,5 @@
 import { PLAYER, SURVIVAL, hpScale, spawnInterval, speedScale, waveCount, waveWeights } from '../../config/balance';
-import type { Player, SurvivalState, Zombie, ZombieKind } from '../types';
+import { WEAPON_ORDER, type Player, type SurvivalCheckpoint, type SurvivalState, type Zombie, type ZombieKind } from '../types';
 import type { World } from '../World';
 
 export function initSurvival(_world: World): SurvivalState {
@@ -13,6 +13,83 @@ export function initSurvival(_world: World): SurvivalState {
     waveTotal: 0,
     killsThisWave: 0,
     totalKills: 0,
+    bossSpawned: false,
+  };
+}
+
+export function captureSurvivalCheckpoint(world: World, wave: number): SurvivalCheckpoint {
+  const totalKills = world.mode?.kind === 'survival' ? world.mode.totalKills : 0;
+  return {
+    wave: Math.max(1, wave),
+    totalKills,
+    players: world.players.map((p) => ({
+      id: p.id,
+      slot: p.slot,
+      weapon: p.weapon,
+      placeItem: p.placeItem,
+      ammo: [...p.ammo],
+      unlocked: p.unlocked,
+      levels: [...p.levels],
+      armor: p.armor,
+      armorKind: p.armorKind,
+      bestCombo: p.bestCombo,
+      kills: p.kills,
+      deaths: p.deaths,
+      score: p.score,
+    })),
+  };
+}
+
+export function cloneSurvivalCheckpoint(cp: SurvivalCheckpoint): SurvivalCheckpoint {
+  return {
+    wave: cp.wave,
+    totalKills: cp.totalKills,
+    players: cp.players.map((p) => ({
+      ...p,
+      ammo: [...p.ammo],
+      levels: [...p.levels],
+    })),
+  };
+}
+
+export function applySurvivalCheckpoint(world: World, cp: SurvivalCheckpoint): SurvivalState {
+  for (const p of world.players) {
+    const saved = cp.players.find((s) => s.id === p.id) ?? cp.players.find((s) => s.slot === p.slot);
+    if (!saved) continue;
+    p.unlocked = saved.unlocked | 1;
+    p.levels = WEAPON_ORDER.map((_, i) => Math.max(1, Math.min(4, saved.levels[i] ?? 1)));
+    p.ammo = WEAPON_ORDER.map((_, i) => (saved.ammo[i] !== undefined ? saved.ammo[i] : i === 0 ? -1 : 0));
+    const wIdx = WEAPON_ORDER.indexOf(saved.weapon);
+    const weaponValid = wIdx >= 0 && (p.unlocked & (1 << wIdx)) !== 0 && p.ammo[wIdx] !== 0;
+    p.weapon = weaponValid ? saved.weapon : 'pistol';
+    p.placeItem = saved.placeItem;
+    p.armor = Math.max(0, Math.min(p.maxArmor, saved.armor));
+    p.armorKind = p.armor > 0 ? saved.armorKind : 'none';
+    p.bestCombo = saved.bestCombo;
+    p.kills = saved.kills;
+    p.deaths = saved.deaths;
+    p.score = saved.score;
+    p.hp = p.maxHp;
+    p.alive = true;
+    p.downed = false;
+    p.invuln = PLAYER.spawnInvuln;
+    p.combo = 0;
+    p.comboTimer = 0;
+    p.vx = 0;
+    p.vy = 0;
+    p.burn = 0;
+    p.hurtFlash = 0;
+  }
+  return {
+    kind: 'survival',
+    wave: Math.max(0, cp.wave - 1),
+    phase: 'rest',
+    restTimer: 2,
+    toSpawn: 0,
+    spawnTimer: 0,
+    waveTotal: 0,
+    killsThisWave: 0,
+    totalKills: cp.totalKills,
     bossSpawned: false,
   };
 }
@@ -108,11 +185,15 @@ export function updateSurvival(world: World, m: SurvivalState, dt: number): void
           p.downed = false;
           p.hp = p.maxHp * 0.5;
           p.invuln = 2;
+          p.vx = 0;
+          p.vy = 0;
           p.x = p.prevX = s.x;
           p.y = p.prevY = s.y;
           world.emit({ t: 'respawn', pid: p.id });
         }
       }
+
+      world.survivalCheckpoint = captureSurvivalCheckpoint(world, m.wave);
 
       const isBoss = m.wave % SURVIVAL.bossEvery === 0;
       world.emit({ t: 'wave', n: m.wave, boss: isBoss });
@@ -147,6 +228,7 @@ export function updateSurvival(world: World, m: SurvivalState, dt: number): void
     for (const p of world.players) {
       if (p.alive && !p.downed) p.hp = Math.min(p.maxHp, p.hp + 15);
     }
+    world.survivalCheckpoint = captureSurvivalCheckpoint(world, m.wave + 1);
     world.emit({ t: 'waveClear', n: m.wave });
   }
 }

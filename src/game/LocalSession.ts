@@ -1,5 +1,5 @@
 import { getMap } from '../config/maps';
-import type { GameSettings, PlayerInput, PlayerSpec, SimEvent, ViewState } from '../sim/types';
+import type { GameSettings, PlayerInput, PlayerSpec, SimEvent, SurvivalCheckpoint, ViewState } from '../sim/types';
 import { World } from '../sim/World';
 import type { GameSession } from './Session';
 
@@ -8,12 +8,18 @@ export class LocalSession implements GameSession {
   readonly world: World;
   readonly localPlayerIds: number[];
 
-  constructor(settings: GameSettings, players: PlayerSpec[], seed = Date.now() >>> 0) {
+  constructor(
+    settings: GameSettings,
+    players: PlayerSpec[],
+    seed = Date.now() >>> 0,
+    survivalCheckpoint?: SurvivalCheckpoint,
+  ) {
     this.world = new World({
       map: getMap(settings.mapId),
       settings,
       players,
       seed,
+      survivalCheckpoint,
     });
     this.localPlayerIds = players.map((p) => p.id);
   }

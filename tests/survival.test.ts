@@ -174,4 +174,86 @@ describe('survival & deathmatch modes', () => {
     w.killZombie(b2, 1);
     expect(w.pickups.some((pk) => pk.kind === 'revive')).toBe(true);
   });
+
+  it('captures a wave-start checkpoint and retries the current wave with preserved gear and fair stats', () => {
+    const specs = [{ id: 1, slot: 0, name: 'P1', group: 0, aimAssist: false }];
+    const settings = { ...DEFAULT_SETTINGS, mode: 'survival' as const };
+    const w = new World({ map: warehouse, settings, players: specs, seed: 88 });
+
+    // Advance into Wave 1 so wave 1 starts, then simulate clearing Wave 1 and entering Wave 2 with upgraded gear
+    for (let i = 0; i < 200; i++) {
+      w.step(new Map());
+      if (w.mode.kind === 'survival' && w.mode.wave === 1 && w.mode.phase === 'active') break;
+    }
+    expect(w.survivalCheckpoint?.wave).toBe(1);
+
+    const p = w.players[0];
+    p.unlocked = 0b111; // pistol, uzi, shotgun
+    p.levels[1] = 3;
+    p.ammo[1] = 120;
+    p.ammo[2] = 28;
+    p.weapon = 'shotgun';
+    p.armor = 75;
+    p.armorKind = 'thorns';
+    p.score = 4200;
+    p.kills = 18;
+    p.bestCombo = 12;
+    if (w.mode.kind === 'survival') {
+      w.mode.toSpawn = 0;
+      w.mode.totalKills = 18;
+      w.zombies = [];
+    }
+    // Clear Wave 1 and advance through rest into Wave 2 active
+    for (let i = 0; i < 400; i++) {
+      w.step(new Map());
+      if (w.mode.kind === 'survival' && w.mode.wave === 2 && w.mode.phase === 'active') break;
+    }
+    expect(w.mode.kind === 'survival' && w.mode.wave).toBe(2);
+    expect(w.survivalCheckpoint?.wave).toBe(2);
+
+    // Spend ammo, lose armor, gain mid-wave score, then die on Wave 2
+    p.ammo[2] = 0;
+    p.armor = 0;
+    p.armorKind = 'none';
+    p.score = 6500;
+    p.kills = 25;
+    p.invuln = 0;
+    w.damagePlayer(p, 999, -1, false);
+    expect(w.gameOver).toBe(true);
+
+    // Retry from current wave using captured checkpoint
+    const retry = new World({
+      map: warehouse,
+      settings,
+      players: specs,
+      seed: 89,
+      survivalCheckpoint: w.survivalCheckpoint!,
+    });
+    const rp = retry.players[0];
+    expect(retry.gameOver).toBe(false);
+    expect(retry.mode.kind === 'survival' && retry.mode.wave).toBe(1);
+    expect(retry.mode.kind === 'survival' && retry.mode.phase).toBe('rest');
+    expect(retry.survivalCheckpoint?.wave).toBe(2);
+    expect(rp.hp).toBe(rp.maxHp);
+    expect(rp.alive).toBe(true);
+    expect(rp.unlocked).toBe(0b111);
+    expect(rp.levels[1]).toBe(3);
+    expect(rp.ammo[1]).toBe(120);
+    expect(rp.ammo[2]).toBe(28);
+    expect(rp.weapon).toBe('shotgun');
+    expect(rp.armor).toBe(75);
+    expect(rp.armorKind).toBe('thorns');
+    expect(rp.score).toBe(4200);
+    expect(rp.kills).toBe(18);
+    expect(rp.combo).toBe(0);
+
+    // Advance past short rest -> enters Wave 2 fresh
+    for (let i = 0; i < 150; i++) {
+      retry.step(new Map());
+      if (retry.mode.kind === 'survival' && retry.mode.wave === 2 && retry.mode.phase === 'active') break;
+    }
+    expect(retry.mode.kind === 'survival' && retry.mode.wave).toBe(2);
+    expect(retry.mode.kind === 'survival' && retry.mode.phase).toBe('active');
+    expect(retry.survivalCheckpoint?.wave).toBe(2);
+  });
 });

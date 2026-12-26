@@ -43,6 +43,8 @@ export class PlayerPredictor {
 
     this.state.x = auth.x;
     this.state.y = auth.y;
+    this.state.vx = auth.vx;
+    this.state.vy = auth.vy;
     this.state.alive = auth.alive;
     this.state.downed = auth.downed;
     if (!this.initialized) {

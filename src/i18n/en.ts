@@ -165,6 +165,7 @@ export const en: Record<TranslationKey, string> = {
   'over.deaths': 'Deaths',
   'over.bestCombo': 'Best Combo',
   'over.score': 'Score',
+  'over.retryWave': 'Retry Wave {wave}',
 
   'settings.title': 'Settings',
   'settings.lang': 'Language / 语言',

@@ -79,7 +79,10 @@ export function explodeNow(world: World, spec: ExplosionSpec): void {
     const maxR = r + p.radius;
     if (d >= maxR) continue;
     const falloff = Math.max(0.15, 1 - d / maxR);
-    world.damagePlayer(p, basePlayerDmg * falloff, by, true, undefined, false);
+    const nx = d > 1e-5 ? dx / d : 1;
+    const ny = d > 1e-5 ? dy / d : 0;
+    const pKnock = knock * falloff * 0.9;
+    world.damagePlayer(p, basePlayerDmg * falloff, by, true, undefined, false, nx * pKnock, ny * pKnock);
   }
 
   // Placeables (only barrels chain-detonate; mines only trigger when stepped on)

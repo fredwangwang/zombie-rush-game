@@ -15,7 +15,7 @@ import {
   type PlayerAppearance,
 } from '../../config/appearance';
 import { BOSS_ABILITIES, ZOMBIES } from '../../config/zombies';
-import { ZOMBIE_ATTACK_ANIM, ZOMBIE_SPIT_ANIM } from '../../sim/systems/zombieAI';
+import { ZOMBIE_SPIT_ANIM, zombieAttackAnim } from '../../sim/systems/zombieAI';
 import { ZOMBIE_KINDS, type Player, type WeaponId, type Zombie, type ZombieKind } from '../../sim/types';
 import { createFlamerBackpack, createWeaponArsenal, type WeaponRigEntry } from './weapons';
 
@@ -860,7 +860,8 @@ export function updatePlayerRig(
       ? fb * 0.045 + Math.sin(time * 8) * 0.01 * fb
       : recoil * 0.16 * kickScale;
 
-    rig.bodyRoot.rotation.set(0, -p.angle + torsoKick, 0);
+    const flinch = p.hurtFlash > 0 ? Math.min(1, p.hurtFlash / 0.2) : 0;
+    rig.bodyRoot.rotation.set(0, -p.angle + torsoKick, flinch * 0.2);
     const swing = p.moving ? Math.sin(p.walkPhase) * 0.65 : 0;
     rig.bodyRoot.position.y = p.moving ? Math.abs(Math.sin(p.walkPhase)) * 0.06 : 0;
     rig.legL.rotation.z = swing;
@@ -900,14 +901,12 @@ export function updatePlayerRig(
       p.invuln > 0 ? 0.35 + 0.55 * (Math.floor(time * 12) % 2) : 0.55;
   }
 
-  // Hurt flash / burn / invuln tint
-  const flash = p.hurtFlash > 0;
+  // Burn / invuln tint (no hurt highlight flash — hits convey feedback via knockback & flinch)
   const invulnPulse = p.invuln > 0 && Math.floor(time * 12) % 2 === 0;
   const burn = p.burn > 0;
   for (let i = 0; i < rig.materials.length; i++) {
     const m = rig.materials[i];
-    if (flash) m.color.setHex(0xffffff);
-    else if (invulnPulse) m.color.copy(rig.baseColors[i]).lerp(WHITE, 0.4);
+    if (invulnPulse) m.color.copy(rig.baseColors[i]).lerp(WHITE, 0.4);
     else if (burn) m.color.copy(rig.baseColors[i]).lerp(BURN_COLOR, 0.45);
     else m.color.copy(rig.baseColors[i]);
   }
@@ -1231,7 +1230,7 @@ export class ZombieBatchRenderer {
       let headRz = flinch ? 0.14 : 0;
 
       if (z.state === 'attack') {
-        const p = Math.max(0, Math.min(1, 1 - z.stateTimer / ZOMBIE_ATTACK_ANIM));
+        const p = Math.max(0, Math.min(1, 1 - z.stateTimer / zombieAttackAnim(z.kind)));
         if (z.kind === 'boss') {
           // Mighty overhead cleaver chop + torso twist
           if (p < 0.22) {
@@ -1300,6 +1299,40 @@ export class ZombieBatchRenderer {
             armLRy = -0.36 * r;
             armRRy = 0.36 * r;
             headRz -= 0.24 * r;
+          }
+        } else if (z.kind === 'walker') {
+          // Telegraphed walker windup (hits at p = 0.60) so players can bait and step back
+          if (p < 0.45) {
+            const u = p / 0.45;
+            const e = Math.sin(u * Math.PI * 0.5);
+            attackLeanZ = 0.22 * e;
+            armLRz = 0.15 + 1.25 * e;
+            armRRz = 0.15 + 1.15 * e;
+            armLRy = 0.42 * e;
+            armRRy = -0.42 * e;
+            headRz += 0.12 * e;
+          } else if (p < 0.68) {
+            const s = Math.sin(((p - 0.45) / 0.23) * Math.PI * 0.5);
+            lunge = 0.28 * s;
+            attackLeanZ = 0.22 - 0.58 * s;
+            armLX = 0.08 + 0.14 * s;
+            armRX = 0.08 + 0.14 * s;
+            armLRz = 1.4 - 2.25 * s;
+            armRRz = 1.3 - 2.2 * s;
+            armLRy = 0.42 - 0.94 * s;
+            armRRy = -0.42 + 0.94 * s;
+            headRz += 0.12 - 0.4 * s;
+          } else {
+            const r = 1 - (p - 0.68) / 0.32;
+            lunge = 0.28 * r;
+            attackLeanZ = -0.36 * r;
+            armLX = 0.08 + 0.14 * r;
+            armRX = 0.08 + 0.14 * r;
+            armLRz = -0.85 * r + (0.15 + swing * 0.25) * (1 - r);
+            armRRz = -0.9 * r + (0.15 - swing * 0.25) * (1 - r);
+            armLRy = -0.52 * r;
+            armRRy = 0.52 * r;
+            headRz -= 0.28 * r;
           }
         } else {
           // Standard melee lunge + double-arm claw/bite slash

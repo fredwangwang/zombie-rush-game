@@ -1,6 +1,6 @@
 import { PLAYER } from '../config/balance';
 import { BOSS_ABILITIES, ZOMBIES } from '../config/zombies';
-import { ZOMBIE_ATTACK_ANIM, ZOMBIE_SPIT_ANIM } from '../sim/systems/zombieAI';
+import { ZOMBIE_SPIT_ANIM, zombieAttackAnim } from '../sim/systems/zombieAI';
 import type { GameSettings, Hazard, ModeState, Pickup, Placeable, Player, Projectile, ViewState, Zombie, ZombieState } from '../sim/types';
 import type { DecodedSnapshot, SnapZombie } from './codec';
 
@@ -127,6 +127,8 @@ export class SnapshotInterpolator {
         y,
         prevX: x,
         prevY: y,
+        vx: fresh.vx,
+        vy: fresh.vy,
         angle,
         radius: PLAYER.radius,
         hp: fresh.hp,
@@ -179,7 +181,7 @@ export class SnapshotInterpolator {
       if (z1.state === 'attack' || z1.state === 'spit' || z1.state === 'slam' || z1.state === 'windup') {
         const dur =
           z1.state === 'attack'
-            ? ZOMBIE_ATTACK_ANIM
+            ? zombieAttackAnim(z1.kind)
             : z1.state === 'spit'
               ? ZOMBIE_SPIT_ANIM
               : z1.state === 'slam'

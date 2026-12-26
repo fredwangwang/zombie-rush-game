@@ -291,4 +291,27 @@ describe('zombie feedback, attack animations, and first-shot stability', () => {
     expect(lv4.endAvg).toBeGreaterThan(lv1.endAvg + 2.0);
     expect(lv4.endAvg).toBeGreaterThan(15.5);
   });
+
+  it('does not flash player materials white when hurt', () => {
+    const w = createWorld();
+    const p = w.players[0];
+    p.invuln = 0;
+    p.burn = 0;
+    p.hurtFlash = 0;
+
+    const rig = createPlayerRig(0, p.appearance);
+    updatePlayerRig(rig, p, 1, 0, 1 / 60);
+    const baseHexes = rig.materials.map((m) => m.color.getHex());
+
+    // Hit the player with knockback -> hurtFlash activates, but material colors must NOT flash white
+    w.damagePlayer(p, 15, -1, false, undefined, true, -6, 0);
+    expect(p.hurtFlash).toBeGreaterThan(0);
+    expect(p.vx).toBeLessThan(0);
+    updatePlayerRig(rig, p, 1, 0.02, 1 / 60);
+    for (let i = 0; i < rig.materials.length; i++) {
+      expect(rig.materials[i].color.getHex()).toBe(baseHexes[i]);
+    }
+    // Physical flinch lean is present instead of color flash
+    expect(rig.bodyRoot.rotation.z).toBeGreaterThan(0);
+  });
 });

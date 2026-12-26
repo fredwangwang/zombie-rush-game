@@ -6,7 +6,14 @@ import { ZOMBIES } from '../config/zombies';
 import { buildFlowField, createFlowField, type FlowField } from './flowfield';
 import { Grid } from './grid';
 import { initDeathmatch, onPlayerKilledDM, updateDeathmatch } from './modes/deathmatch';
-import { initSurvival, onPlayerKilledSurvival, onZombieKilledSurvival, updateSurvival } from './modes/survival';
+import {
+  applySurvivalCheckpoint,
+  cloneSurvivalCheckpoint,
+  initSurvival,
+  onPlayerKilledSurvival,
+  onZombieKilledSurvival,
+  updateSurvival,
+} from './modes/survival';
 import { initTestMode, onPlayerKilledTest, onZombieKilledTest, spawnInitialTestZombies, updateTestMode } from './modes/testMode';
 import { Rng } from './rng';
 import { SpatialHash } from './spatialHash';
@@ -30,6 +37,7 @@ import {
   type PlayerSpec,
   type Projectile,
   type SimEvent,
+  type SurvivalCheckpoint,
   type ViewState,
   type WeaponId,
   type Zombie,
@@ -41,6 +49,7 @@ export interface WorldOptions {
   settings: GameSettings;
   players: PlayerSpec[];
   seed: number;
+  survivalCheckpoint?: SurvivalCheckpoint;
 }
 
 const EMPTY = emptyInput();
@@ -50,7 +59,7 @@ export function createPlayer(spec: PlayerSpec, x: number, y: number): Player {
   return {
     id: spec.id, slot: spec.slot, name: spec.name,
     appearance: sanitizeAppearance(spec.appearance, spec.slot),
-    x, y, prevX: x, prevY: y, angle: -Math.PI / 2, radius: PLAYER.radius,
+    x, y, prevX: x, prevY: y, vx: 0, vy: 0, angle: -Math.PI / 2, radius: PLAYER.radius,
     hp: PLAYER.maxHp, maxHp: PLAYER.maxHp, armor: 0, maxArmor: PLAYER.maxArmor, armorKind: 'none',
     alive: true, downed: false, downTimer: 0, reviveProgress: 0,
     respawnTimer: 0, invuln: 1, weapon: 'pistol', placeItem: null, ammo, unlocked: 1,
@@ -79,6 +88,7 @@ export class World implements ViewState {
   mode: ModeState;
   gameOver = false;
   events: SimEvent[] = [];
+  survivalCheckpoint: SurvivalCheckpoint | null = null;
   readonly specs = new Map<number, PlayerSpec>();
   nextId = 1;
   flow: FlowField;
@@ -95,12 +105,16 @@ export class World implements ViewState {
     this.flow = createFlowField(this.grid.w, this.grid.h);
     this.hash = new SpatialHash(this.grid.w, this.grid.h, 1.5);
     for (const spec of opts.players) this.addPlayer(spec);
-    this.mode =
-      this.settings.mode === 'deathmatch'
-        ? initDeathmatch(this)
-        : this.settings.mode === 'test'
-          ? initTestMode(this)
-          : initSurvival(this);
+    if (this.settings.mode === 'deathmatch') {
+      this.mode = initDeathmatch(this);
+    } else if (this.settings.mode === 'test') {
+      this.mode = initTestMode(this);
+    } else if (opts.survivalCheckpoint) {
+      this.mode = applySurvivalCheckpoint(this, opts.survivalCheckpoint);
+      this.survivalCheckpoint = cloneSurvivalCheckpoint(opts.survivalCheckpoint);
+    } else {
+      this.mode = initSurvival(this);
+    }
     if (this.mode.kind === 'test') {
       spawnInitialTestZombies(this);
     }
@@ -328,7 +342,16 @@ export class World implements ViewState {
     return this.settings.mode === 'deathmatch' || this.settings.friendlyFire;
   }
 
-  damagePlayer(p: Player, dmg: number, by: number, explosive: boolean, attackerZombie?: Zombie, reflectable = true): void {
+  damagePlayer(
+    p: Player,
+    dmg: number,
+    by: number,
+    explosive: boolean,
+    attackerZombie?: Zombie,
+    reflectable = true,
+    kx = 0,
+    ky = 0,
+  ): void {
     if (this.mode.kind === 'test' && this.mode.invincible) return;
     if (!p.alive || p.downed || p.invuln > 0 || this.gameOver || dmg <= 0) return;
     const s = this.playerDamageScale(by, p, explosive);
@@ -357,6 +380,16 @@ export class World implements ViewState {
     if (p.hurtFlash <= 0) this.emit({ t: 'phurt', pid: p.id, dmg: Math.round(hpDmg) });
     p.hurtFlash = 0.2;
 
+    if (kx !== 0 || ky !== 0) {
+      p.vx += kx;
+      p.vy += ky;
+      const kSpd = Math.hypot(p.vx, p.vy);
+      if (kSpd > PLAYER.knockbackMaxSpeed) {
+        p.vx = (p.vx / kSpd) * PLAYER.knockbackMaxSpeed;
+        p.vy = (p.vy / kSpd) * PLAYER.knockbackMaxSpeed;
+      }
+    }
+
     if (reflected) {
       if (attackerZombie && attackerZombie.hp > 0) {
         const dx = attackerZombie.x - p.x;
@@ -381,6 +414,8 @@ export class World implements ViewState {
       p.hp = 0;
       p.armor = 0;
       p.armorKind = 'none';
+      p.vx = 0;
+      p.vy = 0;
       if (this.mode.kind === 'survival') onPlayerKilledSurvival(this, p, by);
       else if (this.mode.kind === 'deathmatch') onPlayerKilledDM(this, this.mode, p, by);
       else onPlayerKilledTest(this, p, by);

@@ -84,6 +84,8 @@ export interface Player {
   y: number;
   prevX: number;
   prevY: number;
+  vx: number; // knockback velocity
+  vy: number;
   angle: number; // facing, radians, 0 = +x, counter-clockwise towards +y
   radius: number;
   hp: number;
@@ -218,6 +220,28 @@ export interface SurvivalState {
   killsThisWave: number;
   totalKills: number;
   bossSpawned: boolean;
+}
+
+export interface SurvivalPlayerCheckpoint {
+  id: number;
+  slot: number;
+  weapon: WeaponId;
+  placeItem: WeaponId | null;
+  ammo: number[];
+  unlocked: number;
+  levels: number[];
+  armor: number;
+  armorKind: ArmorKind;
+  bestCombo: number;
+  kills: number;
+  deaths: number;
+  score: number;
+}
+
+export interface SurvivalCheckpoint {
+  wave: number;
+  totalKills: number;
+  players: SurvivalPlayerCheckpoint[];
 }
 
 export interface DeathmatchState {

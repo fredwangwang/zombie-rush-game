@@ -6,6 +6,8 @@ export interface GameOverActions {
   state: ViewState;
   newRecord: boolean;
   canRestart: boolean;
+  retryWave?: number;
+  onRetryWave?: () => void;
   onRestart: () => void;
   onQuit: () => void;
 }
@@ -46,6 +48,8 @@ export function renderGameOver(root: HTMLElement, actions: GameOverActions): voi
     })
     .join('');
 
+  const canRetryWave = Boolean(actions.canRestart && isSurv && actions.retryWave && actions.retryWave > 0 && actions.onRetryWave);
+
   root.innerHTML = `
     <div class="panel wide">
       <h2 style="text-align:center;font-size:28px;color:#f87171">${t(isSurv ? 'over.survival' : 'over.deathmatch')}</h2>
@@ -64,11 +68,21 @@ export function renderGameOver(root: HTMLElement, actions: GameOverActions): voi
       </table>
       <div class="row" style="justify-content:flex-end;margin-top:16px">
         <button data-btn="quit" data-back="true">${t('menu.quitToMenu')}</button>
-        ${actions.canRestart ? `<button class="primary" data-btn="restart" data-autofocus="true">${t('menu.restart')}</button>` : ''}
+        ${
+          actions.canRestart
+            ? `<button${canRetryWave ? '' : ' class="primary" data-autofocus="true"'} data-btn="restart">${t('menu.restart')}</button>`
+            : ''
+        }
+        ${
+          canRetryWave
+            ? `<button class="primary" data-btn="retry-wave" data-autofocus="true">${t('over.retryWave', { wave: actions.retryWave! })}</button>`
+            : ''
+        }
       </div>
     </div>
   `;
 
+  root.querySelector('[data-btn="retry-wave"]')?.addEventListener('click', () => actions.onRetryWave?.());
   root.querySelector('[data-btn="restart"]')?.addEventListener('click', actions.onRestart);
   root.querySelector('[data-btn="quit"]')?.addEventListener('click', actions.onQuit);
 }

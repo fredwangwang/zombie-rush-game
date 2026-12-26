@@ -26,7 +26,15 @@ import {
   type WelcomeMsg,
 } from '../net/protocol';
 import type { Transport } from '../net/Transport';
-import { emptyInput, type GameSettings, type PlayerInput, type PlayerSpec, type SimEvent, type ViewState } from '../sim/types';
+import {
+  emptyInput,
+  type GameSettings,
+  type PlayerInput,
+  type PlayerSpec,
+  type SimEvent,
+  type SurvivalCheckpoint,
+  type ViewState,
+} from '../sim/types';
 import { World } from '../sim/World';
 import type { GameSession } from './Session';
 
@@ -284,7 +292,7 @@ export class HostSession implements GameSession {
   }
 
   /** Start the authoritative World and broadcast MSG_START to all connected clients. */
-  startGame(seed = Date.now() >>> 0): World {
+  startGame(seed = Date.now() >>> 0, survivalCheckpoint?: SurvivalCheckpoint): World {
     const specs: PlayerSpec[] = this.slots.map((s) => ({
       id: s.id,
       slot: s.slot,
@@ -298,6 +306,7 @@ export class HostSession implements GameSession {
       settings: this.settings,
       players: specs,
       seed,
+      survivalCheckpoint,
     });
     this.remoteInputs.clear();
     this.encoder.reset();

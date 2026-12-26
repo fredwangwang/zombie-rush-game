@@ -25,7 +25,14 @@ import {
   defaultTestConfig,
   spawnTestZombies,
 } from './sim/modes/testMode';
-import { DEFAULT_SETTINGS, type GameSettings, type PlayerSpec, type TestModeConfig, type ViewState } from './sim/types';
+import {
+  DEFAULT_SETTINGS,
+  type GameSettings,
+  type PlayerSpec,
+  type SurvivalCheckpoint,
+  type TestModeConfig,
+  type ViewState,
+} from './sim/types';
 import { loadPrefs, saveMapRecord, savePrefs, type UserPrefs } from './storage';
 import { disposeCharacterEditorPreview, renderCharacterEditor } from './ui/characterEditor';
 import { renderGameOver } from './ui/gameOver';
@@ -304,7 +311,7 @@ function boot(): void {
     renderCurrentScreen();
   };
 
-  const startLocalGame = (): void => {
+  const startLocalGame = (survivalCheckpoint?: SurvivalCheckpoint): void => {
     if (localEntries.length === 0) return;
     const touchOn = isTouchActive();
     const specs: PlayerSpec[] = localEntries.map((e, idx) => ({
@@ -317,7 +324,7 @@ function boot(): void {
     }));
     const gameSettings: GameSettings = { ...settings, aimAssist: prefs.aimAssist };
     renderer.loadMap(getMap(gameSettings.mapId));
-    const local = new LocalSession(gameSettings, specs);
+    const local = new LocalSession(gameSettings, specs, Date.now() >>> 0, survivalCheckpoint);
     session = local;
     applyLocalBindings(local.localPlayerIds);
     enterPlaying();
@@ -358,11 +365,11 @@ function boot(): void {
     renderCurrentScreen();
   };
 
-  const startHostGame = (): void => {
+  const startHostGame = (survivalCheckpoint?: SurvivalCheckpoint): void => {
     if (!hostSession) return;
     hostSession.setSettings({ ...settings, aimAssist: prefs.aimAssist });
     renderer.loadMap(getMap(settings.mapId));
-    hostSession.startGame();
+    hostSession.startGame(Date.now() >>> 0, survivalCheckpoint);
     session = hostSession;
     applyLocalBindings(hostSession.localPlayerIds);
     enterPlaying();
@@ -780,10 +787,25 @@ function boot(): void {
           bestCombo,
         });
       }
+      const retryCp =
+        lastView.mode.kind === 'survival'
+          ? session instanceof LocalSession
+            ? session.world.survivalCheckpoint
+            : session instanceof HostSession
+              ? (session.world?.survivalCheckpoint ?? null)
+              : null
+          : null;
       renderGameOver(uiRoot, {
         state: lastView,
         newRecord: newRec,
         canRestart: session?.kind === 'local' || session?.kind === 'host',
+        retryWave: retryCp ? retryCp.wave : undefined,
+        onRetryWave: retryCp
+          ? () => {
+              if (session?.kind === 'host') startHostGame(retryCp);
+              else startLocalGame(retryCp);
+            }
+          : undefined,
         onRestart: () => {
           if (session?.kind === 'host') startHostGame();
           else startLocalGame();

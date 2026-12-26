@@ -144,7 +144,7 @@ export function fireHitscan(world: World, p: Player, def: WeaponDef, level: numb
       damagePlaceable(world, hitProp, dmg, p.id);
       world.emit({ t: 'hit', x: ex, y: ey, target: 'prop', a });
     } else if (hitPlayer) {
-      world.damagePlayer(hitPlayer, dmg * 0.75, p.id, false);
+      world.damagePlayer(hitPlayer, dmg * 0.75, p.id, false, undefined, true, dx * knock * 0.65, dy * knock * 0.65);
       world.emit({ t: 'hit', x: ex, y: ey, target: 'player', a });
     } else if (wallDist < range) {
       world.emit({ t: 'hit', x: ex, y: ey, target: 'wall', a });
@@ -189,7 +189,7 @@ export function fireRail(world: World, p: Player, def: WeaponDef, level: number)
     if (!world.bulletsHitPlayer(p.id, o)) continue;
     const t = rayCircle(origin.x, origin.y, dx, dy, o.x, o.y, o.radius + 0.1);
     if (t >= 0 && t <= wallDist) {
-      world.damagePlayer(o, dmg * 0.65, p.id, false);
+      world.damagePlayer(o, dmg * 0.65, p.id, false, undefined, true, dx * knock * 0.7, dy * knock * 0.7);
       world.emit({ t: 'hit', x: origin.x + dx * t, y: origin.y + dy * t, target: 'player', a });
     }
   }
@@ -245,7 +245,7 @@ export function fireFlame(world: World, p: Player, def: WeaponDef, level: number
     if (Math.abs(angleDiff(Math.atan2(dy, dx), a)) > halfCone) continue;
     if (!world.grid.los(p.x, p.y, o.x, o.y)) continue;
     o.burn = Math.max(o.burn, 2.0);
-    world.damagePlayer(o, dmg * 0.7, p.id, false);
+    world.damagePlayer(o, dmg * 0.7, p.id, false, undefined, true, Math.cos(a) * knock * 0.6, Math.sin(a) * knock * 0.6);
   }
 }
 
@@ -458,7 +458,8 @@ export function updateProjectiles(world: World, dt: number): void {
           if (!world.isTargetable(o)) continue;
           const r = o.radius + 0.24;
           if ((o.x - pr.x) ** 2 + (o.y - pr.y) ** 2 <= r * r) {
-            world.damagePlayer(o, pr.damage, -1, false);
+            const pSpd = Math.max(1e-4, Math.hypot(pr.vx, pr.vy));
+            world.damagePlayer(o, pr.damage, -1, false, undefined, true, (pr.vx / pSpd) * 3.8, (pr.vy / pSpd) * 3.8);
             splatAcid(world, pr);
             dead = true;
             break;

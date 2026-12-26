@@ -24,6 +24,8 @@ describe('snapshot binary codec', () => {
     w.tick = 420;
     w.players[0].x = 14.37;
     w.players[0].y = 18.92;
+    w.players[0].vx = -4.25;
+    w.players[0].vy = 3.1;
     w.players[0].angle = 2.13;
     w.players[0].kills = 17;
     w.players[0].score = 4850;
@@ -59,6 +61,8 @@ describe('snapshot binary codec', () => {
     expect(snap.players.length).toBe(2);
     expect(Math.abs(snap.players[0].x - 14.37)).toBeLessThanOrEqual(0.01);
     expect(Math.abs(snap.players[0].y - 18.92)).toBeLessThanOrEqual(0.01);
+    expect(Math.abs(snap.players[0].vx - -4.25)).toBeLessThanOrEqual(0.01);
+    expect(Math.abs(snap.players[0].vy - 3.1)).toBeLessThanOrEqual(0.01);
     expect(angleDist(snap.players[0].angle, 2.13)).toBeLessThanOrEqual(0.03);
     expect(snap.players[0].kills).toBe(17);
     expect(snap.players[0].score).toBe(4850);

@@ -14,7 +14,18 @@ import { fireFlame, fireHitscan, fireRail, launchProjectile } from './projectile
 export function movePlayer(grid: Grid, p: Player, input: PlayerInput, dt: number): void {
   if (!p.alive || p.downed) {
     p.moving = false;
+    p.vx = 0;
+    p.vy = 0;
     return;
+  }
+  if (Math.abs(p.vx) > 0.02 || Math.abs(p.vy) > 0.02) {
+    moveCircle(grid, p, p.radius, p.vx * dt, p.vy * dt);
+    const damp = Math.exp(-PLAYER.knockbackDamp * dt);
+    p.vx *= damp;
+    p.vy *= damp;
+  } else {
+    p.vx = 0;
+    p.vy = 0;
   }
   let mx = input.moveX;
   let my = input.moveY;

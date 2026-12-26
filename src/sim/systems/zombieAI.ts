@@ -2,7 +2,7 @@ import { SURVIVAL } from '../../config/balance';
 import { BOSS_ABILITIES, ZOMBIES } from '../../config/zombies';
 import { DIR_X, DIR_Y } from '../flowfield';
 import { OCC_BARREL, OCC_BARRICADE } from '../grid';
-import type { Placeable, Zombie } from '../types';
+import type { Placeable, Zombie, ZombieKind } from '../types';
 import type { World } from '../World';
 import { circleOverlapsCell, moveCircle, resolveWalls } from './collision';
 import { damagePlaceable } from './explosions';
@@ -10,7 +10,37 @@ import { damagePlaceable } from './explosions';
 export const ZOMBIE_ATTACK_ANIM = 0.42;
 /** Normalized progress (0..1) through the melee animation when the strike connects. */
 export const ZOMBIE_ATTACK_HIT_FRAC = 0.42;
+/** Longer melee windup for standard walkers so players can bait a swing and walk away cleanly. */
+export const WALKER_ATTACK_ANIM = 0.72;
+export const WALKER_ATTACK_HIT_FRAC = 0.6;
 export const ZOMBIE_SPIT_ANIM = 0.34;
+
+export function zombieAttackAnim(kind: ZombieKind): number {
+  return kind === 'walker' ? WALKER_ATTACK_ANIM : ZOMBIE_ATTACK_ANIM;
+}
+
+export function zombieAttackHitFrac(kind: ZombieKind): number {
+  return kind === 'walker' ? WALKER_ATTACK_HIT_FRAC : ZOMBIE_ATTACK_HIT_FRAC;
+}
+
+function zombieMeleeKnockback(kind: ZombieKind): number {
+  switch (kind) {
+    case 'boss':
+      return 10.5;
+    case 'brute':
+      return 8.8;
+    case 'devil':
+      return 7.2;
+    case 'walker':
+      return 6.2;
+    case 'spitter':
+      return 5.5;
+    case 'runner':
+      return 5.0;
+    default:
+      return 5.5;
+  }
+}
 
 function findPropAt(world: World, cx: number, cy: number): Placeable | null {
   if (!world.grid.inBounds(cx, cy)) return null;
@@ -124,8 +154,13 @@ function updateBoss(world: World, z: Zombie, dt: number): boolean {
     z.walkPhase += dt * 16;
     for (const p of world.players) {
       if (!world.isTargetable(p)) continue;
-      if (Math.hypot(p.x - z.x, p.y - z.y) <= z.radius + p.radius + 0.25 && z.attackCd <= 0) {
-        world.damagePlayer(p, BOSS_ABILITIES.chargeDamage, -1, false, z);
+      const pdx = p.x - z.x;
+      const pdy = p.y - z.y;
+      const pd = Math.hypot(pdx, pdy);
+      if (pd <= z.radius + p.radius + 0.25 && z.attackCd <= 0) {
+        const nx = pd > 1e-4 ? pdx / pd : Math.cos(z.angle);
+        const ny = pd > 1e-4 ? pdy / pd : Math.sin(z.angle);
+        world.damagePlayer(p, BOSS_ABILITIES.chargeDamage, -1, false, z, true, nx * 10.5, ny * 10.5);
         z.attackCd = 0.5;
       }
     }
@@ -142,9 +177,14 @@ function updateBoss(world: World, z: Zombie, dt: number): boolean {
       world.emit({ t: 'bossSlam', x: z.x, y: z.y, r: BOSS_ABILITIES.slamRadius });
       for (const p of world.players) {
         if (!world.isTargetable(p)) continue;
-        const d = Math.hypot(p.x - z.x, p.y - z.y);
+        const pdx = p.x - z.x;
+        const pdy = p.y - z.y;
+        const d = Math.hypot(pdx, pdy);
         if (d <= BOSS_ABILITIES.slamRadius + p.radius) {
-          world.damagePlayer(p, BOSS_ABILITIES.slamDamage * Math.max(0.4, 1 - d / BOSS_ABILITIES.slamRadius), -1, true, z);
+          const nx = d > 1e-4 ? pdx / d : 1;
+          const ny = d > 1e-4 ? pdy / d : 0;
+          const fall = Math.max(0.4, 1 - d / BOSS_ABILITIES.slamRadius);
+          world.damagePlayer(p, BOSS_ABILITIES.slamDamage * fall, -1, true, z, true, nx * 10.5 * fall, ny * 10.5 * fall);
         }
       }
       for (const pl of world.placeables) {
@@ -214,7 +254,13 @@ function resolveZombieMeleeHit(world: World, z: Zombie): void {
       }
     }
     if (hitPlayer) {
-      world.damagePlayer(hitPlayer, def.damage, -1, false, z);
+      const kdx = hitPlayer.x - z.x;
+      const kdy = hitPlayer.y - z.y;
+      const kd = Math.hypot(kdx, kdy);
+      const nx = kd > 1e-4 ? kdx / kd : fx;
+      const ny = kd > 1e-4 ? kdy / kd : fy;
+      const knock = zombieMeleeKnockback(z.kind);
+      world.damagePlayer(hitPlayer, def.damage, -1, false, z, true, nx * knock, ny * knock);
       return;
     }
   }
@@ -232,12 +278,14 @@ export function updateZombies(world: World, dt: number): void {
   const damp = Math.exp(-8.5 * dt);
   for (const z of world.zombies) {
     if (z.hp <= 0) continue;
+    const animDur = zombieAttackAnim(z.kind);
+    const hitFrac = zombieAttackHitFrac(z.kind);
     z.attackCd = Math.max(0, z.attackCd - dt);
     z.rangedCd = Math.max(0, z.rangedCd - dt);
     z.hurtFlash = Math.max(0, z.hurtFlash - dt);
     if (z.state === 'attack' || z.state === 'spit') {
       z.stateTimer = Math.max(0, z.stateTimer - dt);
-      if (z.state === 'attack' && !z.attackHit && z.stateTimer <= ZOMBIE_ATTACK_ANIM * (1 - ZOMBIE_ATTACK_HIT_FRAC)) {
+      if (z.state === 'attack' && !z.attackHit && z.stateTimer <= animDur * (1 - hitFrac)) {
         z.attackHit = true;
         resolveZombieMeleeHit(world, z);
       }
@@ -320,7 +368,7 @@ export function updateZombies(world: World, dt: number): void {
     }
     if (z.state === 'attack') {
       // Plant/slow down while executing melee swing so the windup and lunge read clearly
-      moveScale *= 0.2;
+      moveScale *= z.kind === 'walker' && !z.attackHit ? 0.12 : 0.2;
     }
 
     const [sx, sy] = steerDir(world, z, target.x, target.y, dist);
@@ -330,7 +378,7 @@ export function updateZombies(world: World, dt: number): void {
     }
     if (z.state !== 'attack') {
       z.angle = Math.atan2(dist < 3.5 ? dy : sy, dist < 3.5 ? dx : sx);
-    } else if (!z.attackHit && z.stateTimer > ZOMBIE_ATTACK_ANIM * 0.72) {
+    } else if (!z.attackHit && z.stateTimer > animDur * (1 - hitFrac * 0.45)) {
       // Briefly track target during early windup, then lock strike direction
       z.angle = Math.atan2(dy, dx);
     }
@@ -340,7 +388,7 @@ export function updateZombies(world: World, dt: number): void {
       z.angle = Math.atan2(dy, dx);
       z.attackCd = def.attackInterval;
       z.state = 'attack';
-      z.stateTimer = ZOMBIE_ATTACK_ANIM;
+      z.stateTimer = animDur;
       z.attackHit = false;
       world.emit({ t: 'zattack', x: z.x, y: z.y });
       continue;
@@ -354,7 +402,7 @@ export function updateZombies(world: World, dt: number): void {
         z.angle = ha;
         z.attackCd = def.attackInterval;
         z.state = 'attack';
-        z.stateTimer = ZOMBIE_ATTACK_ANIM;
+        z.stateTimer = animDur;
         z.attackHit = false;
         world.emit({ t: 'zattack', x: z.x, y: z.y });
       }

@@ -23,6 +23,10 @@ export const PLAYER = {
   reviveRange: 1.3,
   respawnTime: 3, // deathmatch
   spawnInvuln: 2,
+  /** Exponential decay rate for player knockback velocity. */
+  knockbackDamp: 10,
+  /** Maximum player knockback velocity magnitude (cells/s). */
+  knockbackMaxSpeed: 11,
   /** Local multiplayer: players sharing a screen can't spread further than this (cells). */
   leashW: 30,
   leashH: 19,

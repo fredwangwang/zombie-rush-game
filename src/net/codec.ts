@@ -47,6 +47,8 @@ export interface SnapPlayer {
   appearance: PlayerAppearance;
   x: number;
   y: number;
+  vx: number;
+  vy: number;
   angle: number;
   hp: number;
   armor: number;
@@ -283,6 +285,8 @@ export function encodeSnapshot(state: ViewState, baseline: Map<number, ZombieBas
     w.u32(packAppearance(p.appearance));
     w.i16(quantCoord(p.x));
     w.i16(quantCoord(p.y));
+    w.i16(quantCoord(p.vx));
+    w.i16(quantCoord(p.vy));
     w.u8(quantAngle(p.angle));
     w.u8(Math.max(0, Math.min(255, Math.round(p.hp))));
     w.u8(Math.max(0, Math.min(255, Math.round(p.armor))));
@@ -476,6 +480,8 @@ export function decodeSnapshot(data: Uint8Array): DecodedSnapshot {
     const appearance = unpackAppearance(r.u32(), slot);
     const x = dequantCoord(r.i16());
     const y = dequantCoord(r.i16());
+    const vx = dequantCoord(r.i16());
+    const vy = dequantCoord(r.i16());
     const angle = dequantAngle(r.u8());
     const hp = r.u8();
     const armor = r.u8();
@@ -509,6 +515,8 @@ export function decodeSnapshot(data: Uint8Array): DecodedSnapshot {
       appearance,
       x,
       y,
+      vx,
+      vy,
       angle,
       hp,
       armor,

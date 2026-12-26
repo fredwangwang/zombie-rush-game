@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { appearanceHexColor } from '../config/appearance';
 import type { MapDef } from '../config/maps/types';
-import type { SimEvent, ViewState } from '../sim/types';
+import { WEAPON_ORDER, type SimEvent, type ViewState } from '../sim/types';
 import type { QualityLevel } from '../storage';
 import { GameCamera, type ShakeTarget } from './camera';
 import { EffectsManager } from './effects';
@@ -80,6 +80,7 @@ export class GameRenderer {
   private projectileMeshes = new Map<number, THREE.Group>();
   private hazardMeshes = new Map<number, THREE.Mesh>();
   private flamerTimers = new Map<number, number>();
+  private shooterCache = new Map<number, { x: number; y: number; flamerLevel: number }>();
   private labelEls = new Map<string, HTMLDivElement>();
   private quality: QualityLevel = 'high';
   private time = 0;
@@ -215,6 +216,7 @@ export class GameRenderer {
     for (const el of this.labelEls.values()) el.remove();
     this.labelEls.clear();
     this.flamerTimers.clear();
+    this.shooterCache.clear();
   }
 
   consumeEvents(events: readonly SimEvent[]): void {
@@ -223,7 +225,16 @@ export class GameRenderer {
         this.flamerTimers.set(e.pid, 0.16);
       }
     }
-    this.effects.consume(events, this.shakeSink);
+    this.effects.consume(events, this.shakeSink, (pid) => {
+      const rig = this.playerRigs.get(pid);
+      const cached = this.shooterCache.get(pid);
+      return {
+        flamerBlend: rig?.flamerBlend ?? 0,
+        flamerLevel: cached?.flamerLevel ?? 1,
+        x: cached?.x,
+        y: cached?.y,
+      };
+    });
   }
 
   /** Raycast mouse screen position onto the aim plane using the viewport & camera of `playerId`. */
@@ -267,9 +278,11 @@ export class GameRenderer {
     }
 
     // Players (keep dead rigs visible while their death animation plays)
+    const flamerIdx = WEAPON_ORDER.indexOf('flamer');
     const seenPlayers = new Set<number>();
     for (const p of state.players) {
       seenPlayers.add(p.id);
+      this.shooterCache.set(p.id, { x: p.x, y: p.y, flamerLevel: p.levels[flamerIdx] ?? 1 });
       let rig = this.playerRigs.get(p.id);
       if (!rig) {
         rig = createPlayerRig(p.slot, p.appearance);

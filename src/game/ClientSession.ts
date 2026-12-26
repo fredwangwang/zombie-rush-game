@@ -1,5 +1,5 @@
 import { getMap } from '../config/maps';
-import { WEAPONS, fireIntervalFor } from '../config/weapons';
+import { WEAPONS, fireIntervalFor, rangeFor, spreadDegFor } from '../config/weapons';
 import { decodeSnapshot, type DecodedSnapshot } from '../net/codec';
 import { SnapshotInterpolator } from '../net/interpolation';
 import { PlayerPredictor } from '../net/prediction';
@@ -255,7 +255,16 @@ export class ClientSession implements GameSession {
             const mx = pos.x + Math.cos(pos.angle) * def.muzzle;
             const my = pos.y + Math.sin(pos.angle) * def.muzzle;
             if (def.kind === 'flame') {
-              out.push({ t: 'flame', pid, x: mx, y: my, a: pos.angle });
+              const lvl = sp.levels[idx] ?? 1;
+              out.push({
+                t: 'flame',
+                pid,
+                x: mx,
+                y: my,
+                a: pos.angle,
+                range: rangeFor(def, lvl),
+                spreadDeg: spreadDegFor(def, lvl),
+              });
             } else {
               out.push({ t: 'muzzle', pid, w: sp.weapon, x: mx, y: my, a: pos.angle });
             }

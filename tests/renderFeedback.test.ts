@@ -228,4 +228,67 @@ describe('zombie feedback, attack animations, and first-shot stability', () => {
     expect(effects.group.children.length).toBeGreaterThan(10);
     effects.dispose();
   });
+
+  it('aligns tracers to exact 3D weapon muzzle tips with thinner bullet streaks', () => {
+    const effects = new EffectsManager();
+    const noShake = { addShake: () => undefined };
+    // Player at (10, 10) facing +X (angle = 0), sim muzzle = 0.55 => (10.55, 10.0)
+    effects.consume(
+      [
+        { t: 'muzzle', pid: 1, w: 'shotgun', x: 10.55, y: 10, a: 0 },
+        { t: 'shot', pid: 1, w: 'shotgun', x: 10.55, y: 10, ex: 18, ey: 10 },
+      ],
+      noShake,
+    );
+
+    const meshes = effects.group.children.filter((c): c is THREE.Mesh => c instanceof THREE.Mesh);
+    // Tracer is the elongated BoxGeometry mesh with scale.x > 5
+    const tracer = meshes.find((m) => m.scale.x > 5)!;
+    expect(tracer).toBeDefined();
+    // Exact shotgun barrel tip: px=10, lx=0.06+1.0=1.06, lz=0.25, ly=0.78+0.078=0.858
+    const expectedStartX = 11.06;
+    const expectedStartZ = 10.25;
+    expect(tracer.position.x).toBeCloseTo((expectedStartX + 18) * 0.5, 2);
+    expect(tracer.position.z).toBeCloseTo((expectedStartZ + 10) * 0.5, 2);
+    expect(tracer.position.y).toBeCloseTo(0.858, 3);
+    // Thinner tracer width
+    expect(tracer.scale.y).toBeLessThan(0.5);
+    expect(tracer.scale.z).toBeLessThan(0.5);
+    effects.dispose();
+  });
+
+  it('spawns flame particles from the flamer nozzle tip and scales reach with upgraded range', () => {
+    const noShake = { addShake: () => undefined };
+
+    const sampleFlame = (range: number, spreadDeg: number, sampleDt: number) => {
+      const effects = new EffectsManager();
+      effects.consume(
+        [{ t: 'flame', pid: 1, x: 10.55, y: 10, a: 0, range, spreadDeg }],
+        noShake,
+        () => ({ flamerBlend: 1, flamerLevel: 1, x: 10, y: 10 }),
+      );
+      const startXs = effects.group.children
+        .filter((c): c is THREE.Mesh => c instanceof THREE.Mesh)
+        .map((m) => m.position.x);
+      const initAvg = startXs.reduce((s, v) => s + v, 0) / startXs.length;
+      effects.update(sampleDt);
+      const endXs = effects.group.children
+        .filter((c): c is THREE.Mesh => c instanceof THREE.Mesh)
+        .map((m) => m.position.x);
+      const endAvg = endXs.length > 0 ? endXs.reduce((s, v) => s + v, 0) / endXs.length : 0;
+      effects.dispose();
+      return { initAvg, endAvg, alive: endXs.length };
+    };
+
+    const lv1 = sampleFlame(3.8, 30, 0.23);
+    const lv4 = sampleFlame(6.8, 46, 0.35);
+
+    // Flamer nozzle tip when flamerBlend=1: px=10, armX=0.005, muzzleX=0.85 => 10.855
+    expect(lv1.initAvg).toBeCloseTo(10.855, 2);
+    expect(lv1.alive).toBeGreaterThan(0);
+    expect(lv4.alive).toBeGreaterThan(0);
+    // Lv.4 (range 6.8) visually travels ~3 units farther than Lv.1 (range 3.8)
+    expect(lv4.endAvg).toBeGreaterThan(lv1.endAvg + 2.0);
+    expect(lv4.endAvg).toBeGreaterThan(15.5);
+  });
 });

@@ -132,8 +132,11 @@ export class SoundEngine {
         this.noise(0.08, 'bandpass', 600, 1, 0.15);
         break;
       case 'rocket':
-        this.noise(0.28, 'bandpass', 500, 0.8, 0.35, 1300);
-        this.tone('sawtooth', 160, 52, 0.22, 0.3);
+        // Heavy RPG breech thump + tight ignition pop + downward propellant whoosh
+        this.tone('sine', 135, 36, 0.2, 0.48);
+        this.noise(0.11, 'lowpass', 1200, 0.8, 0.34, 260);
+        this.noise(0.48, 'bandpass', 680, 0.65, 0.3, 220);
+        this.noise(0.55, 'lowpass', 360, 0.5, 0.16, 140);
         break;
       case 'railgun':
         this.tone('sawtooth', 1500, 140, 0.32, 0.32);
@@ -155,36 +158,42 @@ export class SoundEngine {
     src.buffer = this.noiseBuf;
     src.loop = true;
 
-    // Layer 1: crisp high-mid "吃--- / 滋---" hiss/sizzle
+    // Layer 1: soft mid-high sizzle texture (warm, non-piercing)
     const sizzleFilt = ctx.createBiquadFilter();
     sizzleFilt.type = 'bandpass';
-    sizzleFilt.frequency.setValueAtTime(2550, now);
-    sizzleFilt.Q.value = 0.72;
+    sizzleFilt.frequency.setValueAtTime(950, now);
+    sizzleFilt.Q.value = 0.5;
     const sizzleGain = ctx.createGain();
-    sizzleGain.gain.value = 0.18;
+    sizzleGain.gain.value = 0.1;
 
-    // Layer 2: mid gas-jet rush
+    // Layer 2: warm pressurized gas-jet rush
     const jetFilt = ctx.createBiquadFilter();
     jetFilt.type = 'bandpass';
-    jetFilt.frequency.setValueAtTime(720, now);
-    jetFilt.Q.value = 0.52;
+    jetFilt.frequency.setValueAtTime(380, now);
+    jetFilt.Q.value = 0.55;
     const jetGain = ctx.createGain();
     jetGain.gain.value = 0.22;
 
-    // Layer 3: warm low flame body
+    // Layer 3: deep soft flame roar body
     const bodyFilt = ctx.createBiquadFilter();
     bodyFilt.type = 'lowpass';
-    bodyFilt.frequency.setValueAtTime(260, now);
-    bodyFilt.Q.value = 0.6;
+    bodyFilt.frequency.setValueAtTime(190, now);
+    bodyFilt.Q.value = 0.5;
     const bodyGain = ctx.createGain();
-    bodyGain.gain.value = 0.12;
+    bodyGain.gain.value = 0.18;
 
-    // Subtle flicker LFO so sustained flame breathes organically
+    // Master lowpass to smoothly roll off any harsh ultra-high hiss
+    const masterLP = ctx.createBiquadFilter();
+    masterLP.type = 'lowpass';
+    masterLP.frequency.setValueAtTime(1450, now);
+    masterLP.Q.value = 0.4;
+
+    // Subtle organic flame flicker LFO
     const lfo = ctx.createOscillator();
     lfo.type = 'sine';
-    lfo.frequency.setValueAtTime(13.5, now);
+    lfo.frequency.setValueAtTime(9.0, now);
     const lfoDepth = ctx.createGain();
-    lfoDepth.gain.value = 380;
+    lfoDepth.gain.value = 160;
     lfo.connect(lfoDepth);
     lfoDepth.connect(sizzleFilt.frequency);
 
@@ -193,16 +202,17 @@ export class SoundEngine {
 
     src.connect(sizzleFilt);
     sizzleFilt.connect(sizzleGain);
-    sizzleGain.connect(env);
+    sizzleGain.connect(masterLP);
 
     src.connect(jetFilt);
     jetFilt.connect(jetGain);
-    jetGain.connect(env);
+    jetGain.connect(masterLP);
 
     src.connect(bodyFilt);
     bodyFilt.connect(bodyGain);
-    bodyGain.connect(env);
+    bodyGain.connect(masterLP);
 
+    masterLP.connect(env);
     env.connect(this.master);
 
     src.start(now);
@@ -212,7 +222,7 @@ export class SoundEngine {
       src,
       lfo,
       env,
-      nodes: [src, sizzleFilt, sizzleGain, jetFilt, jetGain, bodyFilt, bodyGain, lfo, lfoDepth, env],
+      nodes: [src, sizzleFilt, sizzleGain, jetFilt, jetGain, bodyFilt, bodyGain, masterLP, lfo, lfoDepth, env],
       activeUntil: now + 0.14,
     };
     this.flameLoop = loop;

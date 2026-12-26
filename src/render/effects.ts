@@ -1,8 +1,16 @@
 import * as THREE from 'three';
-import { WEAPONS } from '../config/weapons';
+import { WEAPONS, rangeFor, spreadDegFor } from '../config/weapons';
 import type { SimEvent, WeaponId } from '../sim/types';
 import type { QualityLevel } from '../storage';
 import type { ShakeTarget } from './camera';
+import { weaponMuzzleWorldPos } from './models/weapons';
+
+export interface ShooterVisualInfo {
+  flamerBlend: number;
+  flamerLevel: number;
+  x?: number;
+  y?: number;
+}
 
 interface Tracer {
   mesh: THREE.Mesh;
@@ -35,13 +43,13 @@ interface ShockRing {
 }
 
 const MAX_DECALS = 300;
-const tracerGeo = new THREE.BoxGeometry(1, 0.055, 0.055);
+const tracerGeo = new THREE.BoxGeometry(1, 0.04, 0.04);
 const partGeo = new THREE.BoxGeometry(0.14, 0.14, 0.14);
 const casingGeo = new THREE.BoxGeometry(0.09, 0.04, 0.04);
-const muzzleCoreGeo = new THREE.OctahedronGeometry(0.16, 0);
-const muzzleConeGeo = new THREE.ConeGeometry(0.14, 0.42, 6);
+const muzzleCoreGeo = new THREE.OctahedronGeometry(0.14, 0);
+const muzzleConeGeo = new THREE.ConeGeometry(0.12, 0.36, 6);
 muzzleConeGeo.rotateZ(-Math.PI / 2);
-muzzleConeGeo.translate(0.18, 0, 0);
+muzzleConeGeo.translate(0.16, 0, 0);
 const decalGeo = new THREE.PlaneGeometry(1, 1);
 decalGeo.rotateX(-Math.PI / 2);
 const ringGeo = new THREE.RingGeometry(0.75, 1.0, 24);
@@ -146,23 +154,24 @@ export class EffectsManager {
     pick.life = life;
   }
 
-  private spawnTracer(x0: number, y0: number, x1: number, y1: number, w: WeaponId): void {
+  private spawnTracer(x0: number, y0: number, x1: number, y1: number, w: WeaponId, height = 0.84): void {
     const dx = x1 - x0;
     const dy = y1 - y0;
     const len = Math.hypot(dx, dy);
     if (len < 0.05) return;
     const isRail = w === 'railgun';
     const col = WEAPONS[w].color;
-    const mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: isRail ? 0.95 : 0.85 });
+    const mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: isRail ? 0.95 : 0.88 });
     const mesh = new THREE.Mesh(tracerGeo, mat);
-    mesh.position.set((x0 + x1) * 0.5, 0.78, (y0 + y1) * 0.5);
+    mesh.position.set((x0 + x1) * 0.5, height, (y0 + y1) * 0.5);
     mesh.rotation.y = -Math.atan2(dy, dx);
-    mesh.scale.set(len, isRail ? 2.8 : 1.25, isRail ? 2.8 : 1.25);
+    const thick = isRail ? 1.45 : w === 'shotgun' ? 0.42 : w === 'uzi' ? 0.46 : 0.52;
+    mesh.scale.set(len, thick, thick);
     this.group.add(mesh);
-    this.tracers.push({ mesh, life: isRail ? 0.28 : 0.08, maxLife: isRail ? 0.28 : 0.08 });
+    this.tracers.push({ mesh, life: isRail ? 0.26 : 0.075, maxLife: isRail ? 0.26 : 0.075 });
   }
 
-  private spawnMuzzleBurst(x: number, y: number, a: number, w: WeaponId): void {
+  private spawnMuzzleBurst(x: number, y: number, a: number, w: WeaponId, height = 0.84): void {
     const isRail = w === 'railgun';
     const isBig = w === 'shotgun' || w === 'rocket' || isRail;
     const coreColor = isRail ? 0x7dd3fc : 0xfff7cc;
@@ -170,31 +179,32 @@ export class EffectsManager {
 
     const coreMat = new THREE.MeshBasicMaterial({ color: coreColor, transparent: true, opacity: 0.95 });
     const core = new THREE.Mesh(muzzleCoreGeo, coreMat);
-    core.position.set(x, 0.78, y);
+    core.position.set(x, height, y);
     core.rotation.y = -a;
-    core.scale.setScalar(isBig ? 1.55 : 0.95);
+    core.scale.setScalar(isBig ? 1.4 : 0.9);
     this.group.add(core);
     this.tracers.push({ mesh: core, life: 0.05, maxLife: 0.05 });
 
     const coneMat = new THREE.MeshBasicMaterial({ color: flareColor, transparent: true, opacity: 0.9 });
     const flare = new THREE.Mesh(muzzleConeGeo, coneMat);
-    flare.position.set(x, 0.78, y);
+    flare.position.set(x, height, y);
     flare.rotation.y = -a;
-    const s = isBig ? 1.55 : w === 'uzi' ? 0.85 : 1.05;
+    const s = isBig ? 1.4 : w === 'uzi' ? 0.8 : 0.95;
     flare.scale.set(s, s * 0.85, s * 0.85);
     this.group.add(flare);
     this.tracers.push({ mesh: flare, life: 0.055, maxLife: 0.055 });
   }
 
-  private spawnCasing(x: number, y: number, a: number, w: WeaponId): void {
+  private spawnCasing(x: number, y: number, a: number, w: WeaponId, height = 0.84): void {
     if (this.particles.length >= this.maxParticles()) return;
     const isShell = w === 'shotgun';
     const mat = new THREE.MeshBasicMaterial({ color: isShell ? 0xdc2626 : 0xfacc15, transparent: true, opacity: 1 });
     const mesh = new THREE.Mesh(casingGeo, mat);
-    // Offset slightly back toward ejection port
-    const bx = x - Math.cos(a) * 0.25;
-    const by = y - Math.sin(a) * 0.25;
-    mesh.position.set(bx, 0.82, by);
+    // Offset back toward ejection port along the weapon barrel
+    const back = w === 'shotgun' ? 0.62 : w === 'uzi' ? 0.3 : 0.2;
+    const bx = x - Math.cos(a) * back;
+    const by = y - Math.sin(a) * back;
+    mesh.position.set(bx, height, by);
     mesh.scale.setScalar(isShell ? 1.35 : 0.95);
     this.group.add(mesh);
     const ejectA = a + Math.PI * 0.45 + (Math.random() - 0.5) * 0.45;
@@ -263,23 +273,68 @@ export class EffectsManager {
     mesh.scale.set(size * (0.8 + Math.random() * 0.4), 1, size * (0.8 + Math.random() * 0.4));
   }
 
-  consume(events: readonly SimEvent[], camera: ShakeTarget): void {
+  consume(
+    events: readonly SimEvent[],
+    camera: ShakeTarget,
+    resolveShooter?: (pid: number) => ShooterVisualInfo | undefined,
+  ): void {
     const mult = this.quality === 'low' ? 0.35 : this.quality === 'medium' ? 0.7 : 1;
+    const muzzleCache = new Map<number, { w: WeaponId; x: number; y: number; z: number; a: number; px: number; py: number }>();
+
+    const computeMuzzleTip = (
+      pid: number,
+      w: WeaponId,
+      ex: number,
+      ey: number,
+      a: number,
+    ): { x: number; y: number; z: number; px: number; py: number } => {
+      const info = resolveShooter?.(pid);
+      const simOff = WEAPONS[w].muzzle;
+      // If sim fell back to player center (flushed against a wall/prop), keep visual origin safely inside
+      if (info && info.x !== undefined && info.y !== undefined && Math.hypot(ex - info.x, ey - info.y) < 0.15) {
+        const m = weaponMuzzleWorldPos(0, 0, a, w, info.flamerBlend);
+        return { x: ex, y: m.y, z: ey, px: info.x, py: info.y };
+      }
+      const px = ex - Math.cos(a) * simOff;
+      const py = ey - Math.sin(a) * simOff;
+      const m = weaponMuzzleWorldPos(px, py, a, w, info?.flamerBlend ?? 0);
+      return { x: m.x, y: m.y, z: m.z, px, py };
+    };
 
     for (const e of events) {
       switch (e.t) {
-        case 'shot':
-          this.spawnTracer(e.x, e.y, e.ex, e.ey, e.w);
+        case 'shot': {
+          const cached = muzzleCache.get(e.pid);
+          if (cached && cached.w === e.w) {
+            const dx = e.ex - cached.px;
+            const dy = e.ey - cached.py;
+            const mdx = cached.x - cached.px;
+            const mdy = cached.z - cached.py;
+            const distSq = dx * dx + dy * dy;
+            const proj = distSq > 1e-4 ? (dx * mdx + dy * mdy) / Math.sqrt(distSq) : 0;
+            const totalDist = Math.sqrt(distSq);
+            // If target is farther than barrel tip, start tracer cleanly from exact 3D gun muzzle
+            if (totalDist > proj + 0.08) {
+              this.spawnTracer(cached.x, cached.z, e.ex, e.ey, e.w, cached.y);
+            } else {
+              this.spawnTracer(e.x, e.y, e.ex, e.ey, e.w, cached.y);
+            }
+          } else {
+            this.spawnTracer(e.x, e.y, e.ex, e.ey, e.w);
+          }
           break;
+        }
 
         case 'muzzle': {
           const isRail = e.w === 'railgun';
-          this.spawnLight(e.x, e.y, isRail ? 0x66ccff : 0xffcc66, isRail ? 5.5 : 3.6, 0.065);
+          const tip = computeMuzzleTip(e.pid, e.w, e.x, e.y, e.a);
+          muzzleCache.set(e.pid, { w: e.w, x: tip.x, y: tip.y, z: tip.z, a: e.a, px: tip.px, py: tip.py });
+          this.spawnLight(tip.x, tip.z, isRail ? 0x66ccff : 0xffcc66, isRail ? 5.5 : 3.6, 0.065);
           if (e.w !== 'barricade' && e.w !== 'barrel' && e.w !== 'mine') {
-            this.spawnMuzzleBurst(e.x, e.y, e.a, e.w);
+            this.spawnMuzzleBurst(tip.x, tip.z, e.a, e.w, tip.y);
           }
           if (e.w === 'pistol' || e.w === 'uzi' || e.w === 'shotgun') {
-            this.spawnCasing(e.x, e.y, e.a, e.w);
+            this.spawnCasing(tip.x, tip.z, e.a, e.w, tip.y);
           }
           if (e.w === 'shotgun') camera.addShake(0.22);
           else if (isRail) camera.addShake(0.32);
@@ -291,13 +346,41 @@ export class EffectsManager {
         }
 
         case 'flame': {
-          this.spawnLight(e.x, e.y, 0xff7722, 2.2, 0.08);
-          const count = Math.max(1, Math.round(3 * mult));
+          const info = resolveShooter?.(e.pid);
+          const tip = computeMuzzleTip(e.pid, 'flamer', e.x, e.y, e.a);
+          const range = e.range ?? rangeFor(WEAPONS.flamer, info?.flamerLevel ?? 1);
+          const spreadDeg = e.spreadDeg ?? spreadDegFor(WEAPONS.flamer, info?.flamerLevel ?? 1);
+          const extraRange = Math.max(0, range - WEAPONS.flamer.range);
+          const travelDist = Math.max(2.0, range - 0.65);
+          const baseLife = 0.28 + extraRange * 0.045;
+          const spreadRad = ((spreadDeg * Math.PI) / 180) * 0.92;
+
+          this.spawnLight(
+            tip.x + Math.cos(e.a) * (0.65 + extraRange * 0.25),
+            tip.z + Math.sin(e.a) * (0.65 + extraRange * 0.25),
+            0xff7722,
+            2.2 + extraRange * 0.35,
+            0.08,
+          );
+          const count = Math.max(1, Math.round((3 + extraRange * 0.65) * mult));
           for (let i = 0; i < count; i++) {
-            const a = e.a + (Math.random() - 0.5) * 0.55;
-            const spd = 6 + Math.random() * 4;
+            const a = e.a + (Math.random() - 0.5) * spreadRad;
+            const life = baseLife * (0.88 + Math.random() * 0.24);
+            const spd = (travelDist / baseLife) * (0.8 + Math.random() * 0.32);
             const col = i === 0 ? 0xffe066 : Math.random() < 0.5 ? 0xff7722 : 0xef4444;
-            this.spawnParticle(e.x, 0.78, e.y, Math.cos(a) * spd, 0.4 + Math.random() * 0.6, Math.sin(a) * spd, col, 1.1, 0.28, -1.5, 2.4);
+            this.spawnParticle(
+              tip.x,
+              tip.y,
+              tip.z,
+              Math.cos(a) * spd,
+              0.25 + Math.random() * 0.45,
+              Math.sin(a) * spd,
+              col,
+              0.95 + extraRange * 0.06,
+              life,
+              -1.1,
+              2.2 + extraRange * 0.22,
+            );
           }
           break;
         }

@@ -277,7 +277,7 @@ export interface PlayerSpec {
 export type SimEvent =
   | { t: 'shot'; pid: number; w: WeaponId; x: number; y: number; ex: number; ey: number }
   | { t: 'muzzle'; pid: number; w: WeaponId; x: number; y: number; a: number }
-  | { t: 'flame'; pid: number; x: number; y: number; a: number }
+  | { t: 'flame'; pid: number; x: number; y: number; a: number; range?: number; spreadDeg?: number }
   | { t: 'hit'; x: number; y: number; target: 'zombie' | 'player' | 'wall' | 'prop'; a: number }
   | { t: 'explosion'; x: number; y: number; r: number }
   | { t: 'zdeath'; kind: ZombieKind; x: number; y: number; a: number; killer: number }

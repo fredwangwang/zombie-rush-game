@@ -201,11 +201,12 @@ export function fireFlame(world: World, p: Player, def: WeaponDef, level: number
   const maxR = rangeFor(def, level);
   const a = aimAngle(world, p, maxR);
   const origin = muzzleOrigin(world, p, a, def.muzzle);
-  world.emit({ t: 'flame', pid: p.id, x: origin.x, y: origin.y, a });
+  const spreadDeg = spreadDegFor(def, level);
+  world.emit({ t: 'flame', pid: p.id, x: origin.x, y: origin.y, a, range: maxR, spreadDeg });
 
   const dmg = damageFor(def, level);
   const knock = knockbackFor(def, level);
-  const halfCone = ((spreadDegFor(def, level) * Math.PI) / 180) * 0.6;
+  const halfCone = ((spreadDeg * Math.PI) / 180) * 0.6;
   const burnDur = 2.6 + level * 0.5;
 
   for (const z of world.zombies) {

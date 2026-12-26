@@ -1,12 +1,60 @@
 import * as THREE from 'three';
 import type { WeaponId } from '../../sim/types';
 
-export interface WeaponRigEntry {
+export interface WeaponMuzzleMeta {
+  /** Forward X offset from armR origin to exact barrel/nozzle tip. */
+  muzzleX: number;
+  /** Vertical Y offset from armR origin to exact barrel/nozzle bore center. */
+  muzzleY: number;
+  /** Whether armR is elevated to shoulder height. */
+  shoulderMounted?: boolean;
+}
+
+export interface WeaponRigEntry extends WeaponMuzzleMeta {
   group: THREE.Group;
   twoHanded: boolean;
-  muzzleX: number;
   carryCentered?: boolean;
-  shoulderMounted?: boolean;
+}
+
+/** Exact barrel/nozzle tip coordinates inside `armR` local space (+X fwd, +Y up, +Z right). */
+export const WEAPON_MUZZLES: Record<WeaponId, WeaponMuzzleMeta> = {
+  pistol: { muzzleX: 0.56, muzzleY: 0.065 },
+  uzi: { muzzleX: 0.69, muzzleY: 0.055 },
+  shotgun: { muzzleX: 1.0, muzzleY: 0.078 },
+  grenade: { muzzleX: 0.48, muzzleY: 0.02 },
+  barricade: { muzzleX: 0.5, muzzleY: 0 },
+  barrel: { muzzleX: 0.5, muzzleY: 0 },
+  flamer: { muzzleX: 0.85, muzzleY: 0.055 },
+  mine: { muzzleX: 0.5, muzzleY: 0 },
+  rocket: { muzzleX: 1.06, muzzleY: 0.085, shoulderMounted: true },
+  railgun: { muzzleX: 1.06, muzzleY: 0.06 },
+};
+
+/**
+ * Convert player center `(px, py)` and aim angle `a` into the exact 3D world position
+ * `(x, y, z)` of the weapon muzzle tip, matching `boxPerson.ts` armR offsets.
+ */
+export function weaponMuzzleWorldPos(
+  px: number,
+  py: number,
+  a: number,
+  w: WeaponId,
+  flamerBlend = 0,
+): { x: number; y: number; z: number } {
+  const m = WEAPON_MUZZLES[w];
+  const armX = w === 'flamer' ? 0.06 - flamerBlend * 0.055 : 0.06;
+  const armY = m.shoulderMounted ? 0.86 : 0.78;
+  const armZ = 0.25;
+  const lx = armX + m.muzzleX;
+  const ly = armY + m.muzzleY;
+  const lz = armZ;
+  const ca = Math.cos(a);
+  const sa = Math.sin(a);
+  return {
+    x: px + lx * ca - lz * sa,
+    y: ly,
+    z: py + lx * sa + lz * ca,
+  };
 }
 
 // Shared geometries & materials for zero-allocation weapon switching across players
@@ -220,16 +268,16 @@ export function createWeaponArsenal(): Record<WeaponId, WeaponRigEntry> {
   );
 
   return {
-    pistol: { group: pistol, twoHanded: false, muzzleX: 0.56 },
-    uzi: { group: uzi, twoHanded: false, muzzleX: 0.69 },
-    shotgun: { group: shotgun, twoHanded: true, muzzleX: 1.02 },
-    grenade: { group: grenade, twoHanded: false, muzzleX: 0.48 },
-    barricade: { group: barricade, twoHanded: true, muzzleX: 0.5, carryCentered: true },
-    barrel: { group: barrel, twoHanded: true, muzzleX: 0.5, carryCentered: true },
-    flamer: { group: flamer, twoHanded: true, muzzleX: 0.94 },
-    mine: { group: mine, twoHanded: true, muzzleX: 0.5, carryCentered: true },
-    rocket: { group: rocket, twoHanded: true, muzzleX: 1.06, shoulderMounted: true },
-    railgun: { group: railgun, twoHanded: true, muzzleX: 1.06 },
+    pistol: { group: pistol, twoHanded: false, ...WEAPON_MUZZLES.pistol },
+    uzi: { group: uzi, twoHanded: false, ...WEAPON_MUZZLES.uzi },
+    shotgun: { group: shotgun, twoHanded: true, ...WEAPON_MUZZLES.shotgun },
+    grenade: { group: grenade, twoHanded: false, ...WEAPON_MUZZLES.grenade },
+    barricade: { group: barricade, twoHanded: true, ...WEAPON_MUZZLES.barricade, carryCentered: true },
+    barrel: { group: barrel, twoHanded: true, ...WEAPON_MUZZLES.barrel, carryCentered: true },
+    flamer: { group: flamer, twoHanded: true, ...WEAPON_MUZZLES.flamer },
+    mine: { group: mine, twoHanded: true, ...WEAPON_MUZZLES.mine, carryCentered: true },
+    rocket: { group: rocket, twoHanded: true, ...WEAPON_MUZZLES.rocket },
+    railgun: { group: railgun, twoHanded: true, ...WEAPON_MUZZLES.railgun },
   };
 }
 

@@ -4,6 +4,36 @@ import { appearanceHexColor } from '../config/appearance';
 import { t, type TranslationKey } from '../i18n';
 import { WEAPON_ORDER, type Player, type SimEvent, type ViewState } from '../sim/types';
 
+export function formatCompactScore(n: number): string {
+  const abs = Math.abs(n);
+  if (abs >= 100000) return `${Math.trunc(n / 1000)}k`;
+  if (abs >= 1000) {
+    const tenths = Math.trunc(n / 100) / 10;
+    return Number.isInteger(tenths) ? `${tenths}k` : `${tenths.toFixed(1)}k`;
+  }
+  return String(Math.trunc(n));
+}
+
+export function orderHudPlayers(
+  players: readonly Player[],
+  localIds: readonly number[],
+  prioritizeLocal: boolean,
+): Player[] {
+  const ordered: Player[] = [];
+  if (prioritizeLocal && localIds.length > 0) {
+    for (const id of localIds) {
+      const found = players.find((p) => p.id === id);
+      if (found && !ordered.includes(found)) ordered.push(found);
+    }
+    for (const p of players) {
+      if (!ordered.includes(p)) ordered.push(p);
+    }
+    return ordered;
+  }
+  for (const p of players) ordered.push(p);
+  return ordered;
+}
+
 export type ComboRarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary' | 'mythic' | 'blazing';
 
 export interface ComboRarityStyle {
@@ -172,18 +202,28 @@ interface CornerView {
   ammoEl: HTMLElement;
   slots: HTMLDivElement[];
   perkBarEl: HTMLDivElement;
+  perkCompactEl: HTMLDivElement;
+  perkSynWrapEl: HTMLSpanElement;
+  perkToggleBtn: HTMLButtonElement;
   lastPerkHtml: string;
+  lastPerkCompactSig: string;
+  lastPerkCount: number;
+  lastSynCount: number;
   lastColor: string;
   lastHpWidth: string;
   lastArmorWidth: string;
   lastArmorTag: string;
   lastChargeWidth: string;
   lastStatusColor: string;
+  lastStatClass: string;
+  lastRootClass: string;
+  baseRootClass: string;
 }
 
 function createCornerView(idx: number): CornerView {
+  const baseRootClass = `hud-corner c${idx}`;
   const root = document.createElement('div');
-  root.className = `hud-corner c${idx}`;
+  root.className = baseRootClass;
   root.style.display = 'none';
 
   const header = document.createElement('div');
@@ -259,7 +299,19 @@ function createCornerView(idx: number): CornerView {
 
   const perkBarEl = document.createElement('div');
   perkBarEl.className = 'hud-perk-bar';
-  root.append(header, hpTrack, armorRowEl, chargeTrackEl, statusEl, weaponRow, strip, perkBarEl);
+
+  const perkCompactEl = document.createElement('div');
+  perkCompactEl.className = 'hud-perk-compact';
+  perkCompactEl.style.display = 'none';
+  const perkSynWrapEl = document.createElement('span');
+  perkSynWrapEl.className = 'hud-perk-syn-wrap';
+  const perkToggleBtn = document.createElement('button');
+  perkToggleBtn.type = 'button';
+  perkToggleBtn.className = 'hud-perk-toggle';
+  perkToggleBtn.setAttribute('aria-expanded', 'false');
+  perkCompactEl.append(perkSynWrapEl, perkToggleBtn);
+
+  root.append(header, hpTrack, armorRowEl, chargeTrackEl, statusEl, weaponRow, strip, perkBarEl, perkCompactEl);
   return {
     root,
     nameEl,
@@ -279,13 +331,22 @@ function createCornerView(idx: number): CornerView {
     ammoEl,
     slots,
     perkBarEl,
+    perkCompactEl,
+    perkSynWrapEl,
+    perkToggleBtn,
     lastPerkHtml: '',
+    lastPerkCompactSig: '',
+    lastPerkCount: 0,
+    lastSynCount: 0,
     lastColor: '',
     lastHpWidth: '',
     lastArmorWidth: '',
     lastArmorTag: '',
     lastChargeWidth: '',
     lastStatusColor: '',
+    lastStatClass: 'hud-stat',
+    lastRootClass: baseRootClass,
+    baseRootClass,
   };
 }
 
@@ -310,6 +371,12 @@ export class HudView {
   private corners: CornerView[] = [];
   private bannerTimer = 0;
   private perkOverlayEl: HTMLDivElement;
+  private perkPopoverEl: HTMLDivElement;
+  private perkPopoverTitleEl: HTMLSpanElement;
+  private perkPopoverGridEl: HTMLDivElement;
+  private perkPopoverOpen = false;
+  private lastPopoverSig = '';
+  private touchActive = false;
   private lastPerkSig = '';
   private activePerkTarget: { pid: number; choices: PerkId[] } | null = null;
   private overlayOpen = false;
@@ -350,11 +417,49 @@ export class HudView {
     this.bannerEl.className = 'hud-banner';
     this.root.appendChild(this.bannerEl);
 
-    for (let i = 0; i < 4; i++) {
+    const selfCorner = createCornerView(0);
+    this.root.appendChild(selfCorner.root);
+    this.corners.push(selfCorner);
+
+    this.perkPopoverEl = document.createElement('div');
+    this.perkPopoverEl.className = 'hud-perk-popover';
+    this.perkPopoverEl.style.display = 'none';
+    const popHead = document.createElement('div');
+    popHead.className = 'hud-perk-pop-head';
+    this.perkPopoverTitleEl = document.createElement('span');
+    const popClose = document.createElement('button');
+    popClose.type = 'button';
+    popClose.className = 'hud-perk-pop-close';
+    popClose.setAttribute('aria-label', 'Close');
+    popClose.textContent = '✕';
+    popHead.append(this.perkPopoverTitleEl, popClose);
+    this.perkPopoverGridEl = document.createElement('div');
+    this.perkPopoverGridEl.className = 'hud-perk-pop-grid';
+    this.perkPopoverEl.append(popHead, this.perkPopoverGridEl);
+    selfCorner.root.appendChild(this.perkPopoverEl);
+
+    const stopTouchLeak = (e: Event) => e.stopPropagation();
+    selfCorner.perkToggleBtn.addEventListener('pointerdown', stopTouchLeak);
+    selfCorner.perkToggleBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.setPerkPopoverOpen(!this.perkPopoverOpen);
+    });
+    this.perkPopoverEl.addEventListener('pointerdown', stopTouchLeak);
+    this.perkPopoverEl.addEventListener('click', stopTouchLeak);
+    popClose.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.setPerkPopoverOpen(false);
+    });
+
+    const matesWrap = document.createElement('div');
+    matesWrap.className = 'hud-mates-wrap';
+    for (let i = 1; i < 4; i++) {
       const corner = createCornerView(i);
-      this.root.appendChild(corner.root);
+      matesWrap.appendChild(corner.root);
       this.corners.push(corner);
     }
+    this.root.appendChild(matesWrap);
+
     this.perkOverlayEl = document.createElement('div');
     this.perkOverlayEl.className = 'perk-overlay';
     this.perkOverlayEl.style.display = 'none';
@@ -376,6 +481,16 @@ export class HudView {
     this.setVisible(false);
   }
 
+  private setPerkPopoverOpen(open: boolean): void {
+    this.perkPopoverOpen = open;
+    this.perkPopoverEl.style.display = open ? 'block' : 'none';
+    const c0 = this.corners[0];
+    if (c0) {
+      c0.perkToggleBtn.setAttribute('aria-expanded', String(open));
+      c0.lastPerkCompactSig = '';
+    }
+  }
+
   isOverlayOpen(): boolean {
     return this.overlayOpen;
   }
@@ -392,6 +507,7 @@ export class HudView {
       this.bannerTimer = 0;
       this.bannerEl.classList.remove('show');
       this.perkOverlayEl.style.display = 'none';
+      this.setPerkPopoverOpen(false);
       this.activePerkTarget = null;
       this.lastPerkSig = '';
       this.setOverlayOpen(false);
@@ -399,7 +515,9 @@ export class HudView {
   }
 
   setTouchActive(active: boolean): void {
+    this.touchActive = active;
     this.root.classList.toggle('touch-active', active);
+    if (!active) this.setPerkPopoverOpen(false);
   }
 
   showBanner(text: string, duration = 2.4): void {
@@ -450,19 +568,28 @@ export class HudView {
     }
 
     // Top bar
+    const compactTop = this.touchActive;
     if (state.mode.kind === 'survival') {
       const m = state.mode;
       const isBoss = m.wave > 0 && m.wave % SURVIVAL.bossEvery === 0;
       this.topTitle.className = `hud-wave-title${isBoss ? ' boss' : ''}`;
-      this.topTitle.textContent = m.wave === 0 ? t('mode.survival') : t(isBoss ? 'hud.bossWave' : 'hud.wave', { n: m.wave });
+      if (m.wave === 0) {
+        this.topTitle.textContent = t('mode.survival');
+      } else if (isBoss) {
+        this.topTitle.textContent = t(compactTop ? 'hud.bossWaveShort' : 'hud.bossWave', { n: m.wave });
+      } else {
+        this.topTitle.textContent = t('hud.wave', { n: m.wave });
+      }
       if (m.phase === 'victory') {
         this.topSub.textContent = t('hud.victoryStatus');
       } else if (m.phase === 'perk_select') {
         this.topSub.textContent = t('hud.perkSelect');
       } else if (m.phase === 'rest') {
-        this.topSub.textContent = t('hud.rest', { s: Math.ceil(m.restTimer) });
+        this.topSub.textContent = t(compactTop ? 'hud.restShort' : 'hud.rest', { s: Math.ceil(m.restTimer) });
       } else {
-        this.topSub.textContent = t('hud.remaining', { n: m.toSpawn + state.zombies.length });
+        this.topSub.textContent = t(compactTop ? 'hud.remainingShort' : 'hud.remaining', {
+          n: m.toSpawn + state.zombies.length,
+        });
       }
       this.ffBadge.className = 'badge red';
       this.ffBadge.style.display = state.settings.friendlyFire ? 'inline-block' : 'none';
@@ -508,19 +635,8 @@ export class HudView {
       updateComboBadge(this.centerCombo, 0, 0, false);
     }
 
-    // Per-player corners: in split-screen, align each local player's HUD card to their viewport corner
-    const orderedPlayers: (Player | undefined)[] = [];
-    if (splitCount > 1) {
-      for (const id of localIds) {
-        const found = state.players.find((p) => p.id === id);
-        if (found) orderedPlayers.push(found);
-      }
-      for (const p of state.players) {
-        if (!orderedPlayers.includes(p)) orderedPlayers.push(p);
-      }
-    } else {
-      for (const p of state.players) orderedPlayers.push(p);
-    }
+    // Per-player corners: in split-screen or mobile touch HUD, pin local player(s) first so c0 is always "me".
+    const orderedPlayers = orderHudPlayers(state.players, localIds, splitCount > 1 || this.touchActive);
 
     const isDm = state.mode.kind === 'deathmatch' || state.mode.kind === 'test';
     for (let i = 0; i < 4; i++) {
@@ -528,10 +644,21 @@ export class HudView {
       const p = orderedPlayers[i];
       if (!p) {
         if (corner.root.style.display !== 'none') corner.root.style.display = 'none';
+        if (i === 0 && this.perkPopoverOpen) this.setPerkPopoverOpen(false);
         continue;
       }
       if (corner.root.style.display !== 'block') corner.root.style.display = 'block';
-      this.renderPlayerCorner(corner, p, isDm, showPersonalCombo, autoAimIds.has(p.id));
+      const isTouchMate = this.touchActive && i > 0;
+      const isTouchSelf = this.touchActive && i === 0;
+      this.renderPlayerCorner(
+        corner,
+        p,
+        isDm,
+        showPersonalCombo && !isTouchMate,
+        autoAimIds.has(p.id),
+        isTouchSelf,
+        isTouchMate,
+      );
     }
 
     this.updatePerkOverlay(state, localIds, canForceStart);
@@ -680,7 +807,17 @@ export class HudView {
     isDm: boolean,
     showPersonalCombo: boolean,
     autoAimOn: boolean,
+    isTouchSelf = false,
+    isTouchMate = false,
   ): void {
+    const nextRootClass = isTouchMate
+      ? `${c.baseRootClass} mate${p.downed ? ' is-downed' : !p.alive ? ' is-dead' : ''}`
+      : c.baseRootClass;
+    if (c.lastRootClass !== nextRootClass) {
+      c.lastRootClass = nextRootClass;
+      c.root.className = nextRootClass;
+    }
+
     const col = appearanceHexColor(p.appearance, p.slot);
     if (c.lastColor !== col) {
       c.lastColor = col;
@@ -690,7 +827,27 @@ export class HudView {
 
     if (c.nameEl.textContent !== p.name) c.nameEl.textContent = p.name;
 
-    const rightStat = isDm ? t('hud.kills', { n: p.kills }) : t('hud.score', { n: p.score });
+    let rightStat: string;
+    let statClass = 'hud-stat';
+    if (isTouchMate) {
+      if (p.downed) {
+        rightStat = t('hud.downShort');
+        statClass = 'hud-stat mate-state-down';
+      } else if (!p.alive) {
+        rightStat = t('hud.deadShort');
+        statClass = 'hud-stat mate-state-dead';
+      } else {
+        rightStat = formatCompactScore(isDm ? p.kills : p.score);
+      }
+    } else if (isTouchSelf) {
+      rightStat = (isDm ? p.kills : p.score).toLocaleString();
+    } else {
+      rightStat = isDm ? t('hud.kills', { n: p.kills }) : t('hud.score', { n: p.score });
+    }
+    if (c.lastStatClass !== statClass) {
+      c.lastStatClass = statClass;
+      c.statEl.className = statClass;
+    }
     if (c.statEl.textContent !== rightStat) c.statEl.textContent = rightStat;
 
     updateComboBadge(c.comboBadge, p.combo, p.comboTimer, showPersonalCombo);
@@ -703,6 +860,8 @@ export class HudView {
       c.lastHpWidth = hpWidth;
       c.hpFillEl.style.width = hpWidth;
     }
+
+    if (isTouchMate) return;
 
     if (p.armor > 0) {
       const armorPct = Math.max(0, Math.min(100, (p.armor / Math.max(1, p.maxArmor)) * 100));
@@ -717,7 +876,10 @@ export class HudView {
       }
       const tagClass = isThorns ? 'armor-tag thorns' : 'armor-tag';
       if (c.armorTagEl.className !== tagClass) c.armorTagEl.className = tagClass;
-      const armorTag = `${t(isThorns ? 'hud.thorns' : 'hud.armor')} ${Math.ceil(p.armor)}`;
+      const armorKey: TranslationKey = isTouchSelf
+        ? isThorns ? 'hud.thornsShort' : 'hud.armorShort'
+        : isThorns ? 'hud.thorns' : 'hud.armor';
+      const armorTag = `${t(armorKey)} ${Math.ceil(p.armor)}`;
       if (c.lastArmorTag !== armorTag) {
         c.lastArmorTag = armorTag;
         c.armorTagEl.textContent = armorTag;
@@ -792,15 +954,24 @@ export class HudView {
       if (c.slots[idx].className !== cls) c.slots[idx].className = cls;
     }
 
+    const synBadges: string[] = [];
+    const synShortBadges: string[] = [];
     const badges: string[] = [];
+    let perkCount = 0;
     for (const cat of PERK_CATEGORIES) {
       if (hasSynergy(p.perks, cat)) {
-        badges.push(`<span class="perk-chip syn" style="border-color:${CATEGORY_COLORS[cat]};color:${CATEGORY_COLORS[cat]}">★ ${t(`perk.cat.${cat}` as TranslationKey)}</span>`);
+        const chip = `<span class="perk-chip syn" style="border-color:${CATEGORY_COLORS[cat]};color:${CATEGORY_COLORS[cat]}">★ ${t(`perk.cat.${cat}` as TranslationKey)}</span>`;
+        synBadges.push(chip);
+        badges.push(chip);
+        synShortBadges.push(
+          `<span class="hud-syn-pill" style="--cat-col:${CATEGORY_COLORS[cat]}">★${t(`hud.perkCatShort.${cat}` as TranslationKey)}</span>`,
+        );
       }
     }
     for (const id of PERK_ORDER) {
       const n = perkStacks(p.perks, id);
       if (n > 0) {
+        perkCount += 1;
         const label = t(`perk.${id}.name` as TranslationKey);
         const text = PERKS[id].maxStacks === 1 ? label : `${label}×${n}`;
         badges.push(`<span class="perk-chip" style="border-color:${PERKS[id].color}">${text}</span>`);
@@ -811,8 +982,38 @@ export class HudView {
     // inline hex colors as rgb(...), which would otherwise rebuild the perk bar every frame.
     if (c.lastPerkHtml !== perkHtml) {
       c.lastPerkHtml = perkHtml;
+      c.lastPerkCount = perkCount;
+      c.lastSynCount = synBadges.length;
       c.perkBarEl.innerHTML = perkHtml;
       c.perkBarEl.style.display = badges.length > 0 ? 'flex' : 'none';
+    }
+
+    if (isTouchSelf) {
+      if (badges.length === 0) {
+        if (c.perkCompactEl.style.display !== 'none') c.perkCompactEl.style.display = 'none';
+        if (this.perkPopoverOpen) this.setPerkPopoverOpen(false);
+        return;
+      }
+      if (c.perkCompactEl.style.display !== 'flex') c.perkCompactEl.style.display = 'flex';
+      const compactSig = `${synShortBadges.join('')}|${perkCount}|${this.perkPopoverOpen ? '1' : '0'}`;
+      if (c.lastPerkCompactSig !== compactSig) {
+        c.lastPerkCompactSig = compactSig;
+        const synHtml = synShortBadges.join('');
+        if (c.perkSynWrapEl.innerHTML !== synHtml) c.perkSynWrapEl.innerHTML = synHtml;
+        const arrow = this.perkPopoverOpen ? '▴' : '▾';
+        c.perkToggleBtn.textContent = `${t('hud.perksBtn', { n: perkCount })} ${arrow}`;
+      }
+      const popSig = `${perkHtml}|${perkCount}|${synBadges.length}`;
+      if (this.lastPopoverSig !== popSig) {
+        this.lastPopoverSig = popSig;
+        this.perkPopoverTitleEl.textContent = t('hud.perksPopoverTitle', {
+          n: perkCount,
+          s: synBadges.length,
+        });
+        this.perkPopoverGridEl.innerHTML = perkHtml;
+      }
+    } else if (c.perkCompactEl.style.display !== 'none') {
+      c.perkCompactEl.style.display = 'none';
     }
   }
 }

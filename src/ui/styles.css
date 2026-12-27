@@ -2533,15 +2533,15 @@ button.lb-clear.is-confirming {
 .vg-pause-btn {
   position: absolute;
   top: calc(10px + env(safe-area-inset-top));
-  right: calc(12px + env(safe-area-inset-right));
-  width: 44px;
-  height: 44px;
+  right: calc(10px + env(safe-area-inset-right));
+  width: 38px;
+  height: 38px;
   padding: 0;
   border-radius: var(--radius-md);
   background: var(--vg-surface);
   border: var(--border-w) solid var(--vg-border);
   color: var(--vg-ink);
-  font-size: 18px;
+  font-size: 15px;
   line-height: 1;
   display: flex;
   align-items: center;
@@ -2748,45 +2748,325 @@ button.lb-clear.is-confirming {
   opacity: 1;
 }
 
-/* Mobile HUD adaptation when virtual gamepad is active */
+/* Desktop defaults for mobile-only HUD wrappers (zero impact on desktop / split-screen) */
+.hud-mates-wrap {
+  display: contents;
+}
+
+.hud-perk-compact,
+.hud-perk-popover {
+  display: none;
+}
+
+/* Mobile HUD adaptation (Variant A): compact top-left self card, top-right wave pill next to pause, slim stacked teammate bars */
 #hud.touch-active .hud-corner.c0 {
   top: calc(10px + env(safe-area-inset-top));
   bottom: auto;
   left: calc(10px + env(safe-area-inset-left));
-  width: 184px;
-  padding: 6px 8px;
+  width: 196px;
+  padding: 5px 7px 6px;
+  font-size: 12px;
+  border-top-width: var(--border-w);
+  border-left-width: 4px;
+}
+
+#hud.touch-active .hud-corner.c0 .hud-player-name {
+  font-size: 11.5px;
+}
+
+#hud.touch-active .hud-corner.c0 .hud-stat {
+  font-size: 10px;
+}
+
+#hud.touch-active .hud-corner.c0 .combo-art.combo-chip {
   font-size: 12px;
 }
 
-#hud.touch-active .hud-corner.c0 .weapon-strip {
-  display: none;
+#hud.touch-active .hud-corner.c0 .hp-track {
+  height: 8px;
+  margin: 4px 0 3px;
+}
+
+#hud.touch-active .hud-corner.c0 .armor-row {
+  margin-bottom: 2px;
+  gap: 4px;
+}
+
+#hud.touch-active .hud-corner.c0 .armor-track {
+  height: 4px;
+}
+
+#hud.touch-active .hud-corner.c0 .armor-tag {
+  font-size: 9px;
+}
+
+#hud.touch-active .hud-corner.c0 .hud-weapon-row {
+  margin-top: 1px;
+}
+
+#hud.touch-active .hud-corner.c0 .hud-weapon-label {
+  font-size: 11px;
 }
 
 #hud.touch-active .hud-corner.c0 .hud-ammo {
-  font-size: 18px;
+  font-size: 16px;
 }
 
+#hud.touch-active .hud-corner.c0 .weapon-strip,
+#hud.touch-active .hud-corner.c0 .hud-perk-bar {
+  display: none !important;
+}
+
+/* Compact 1-line synergy badges + tap-to-expand perk trigger on mobile self card */
+#hud.touch-active .hud-perk-compact {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: nowrap;
+  overflow: hidden;
+  margin-top: 4px;
+}
+
+#hud.touch-active .hud-perk-syn-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+#hud.touch-active .hud-syn-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 4px;
+  border-radius: var(--radius-sm);
+  font-size: 9px;
+  font-weight: 900;
+  line-height: 1.25;
+  border: 1.5px solid var(--cat-col, #f59e0b);
+  color: var(--cat-col, #f59e0b);
+  background: var(--surface-inset);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+:root[data-theme='comic'] #hud.touch-active .hud-syn-pill {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+#hud.touch-active button.hud-perk-toggle {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  height: 17px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--hud-border);
+  background: var(--surface-alt);
+  color: var(--accent-2-ink);
+  font-size: 9.5px;
+  font-weight: 900;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+  box-shadow: none;
+}
+
+:root[data-theme='comic'] #hud.touch-active button.hud-perk-toggle {
+  background: var(--accent-2);
+  color: var(--ink);
+}
+
+#hud.touch-active .hud-perk-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: -2px;
+  z-index: 25;
+  width: min(244px, calc(100vw - 20px));
+  padding: 8px 9px;
+  border-radius: var(--radius-md);
+  background: var(--hud-bg);
+  border: var(--border-w) solid var(--accent-2);
+  box-shadow: var(--shadow-hud);
+  pointer-events: auto;
+}
+
+:root[data-theme='comic'] #hud.touch-active .hud-perk-popover {
+  border-color: var(--border);
+}
+
+#hud.touch-active .hud-perk-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10px;
+  font-weight: 900;
+  color: var(--accent-2-ink);
+  margin-bottom: 5px;
+  letter-spacing: 0.04em;
+}
+
+:root[data-theme='comic'] #hud.touch-active .hud-perk-pop-head {
+  color: var(--ink);
+}
+
+#hud.touch-active button.hud-perk-pop-close {
+  pointer-events: auto;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--hud-border);
+  background: var(--surface-alt);
+  color: var(--ink);
+  font-size: 11px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: none;
+}
+
+#hud.touch-active .hud-perk-pop-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+/* Slim stacked teammate bars on top-right below wave/pause */
+#hud.touch-active .hud-mates-wrap {
+  position: absolute;
+  top: calc(54px + env(safe-area-inset-top));
+  right: calc(10px + env(safe-area-inset-right));
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 120px;
+}
+
+#hud.touch-active .hud-corner.mate {
+  position: static;
+  top: auto;
+  right: auto;
+  bottom: auto;
+  left: auto;
+  width: 100%;
+  padding: 3px 6px 4px;
+  background: var(--hud-bg);
+  border: 1.5px solid var(--hud-border);
+  border-left-width: 3.5px;
+  border-top-width: 1.5px;
+  border-radius: var(--radius-sm);
+  box-shadow: 2px 2px 0 var(--border-strong);
+}
+
+#hud.touch-active .hud-corner.mate.is-downed {
+  border-color: var(--accent-2);
+  border-left-color: var(--accent-2) !important;
+  background: var(--danger-bg);
+}
+
+#hud.touch-active .hud-corner.mate.is-dead {
+  opacity: 0.65;
+  border-left-color: #9ca3af !important;
+}
+
+#hud.touch-active .hud-corner.mate .hud-corner-head {
+  gap: 5px;
+  line-height: 1.1;
+}
+
+#hud.touch-active .hud-corner.mate .hud-player-name {
+  font-size: 10px;
+  letter-spacing: 0.01em;
+}
+
+#hud.touch-active .hud-corner.mate .hud-stat {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  color: var(--ink);
+  opacity: 0.9;
+}
+
+#hud.touch-active .hud-corner.mate .hud-stat.mate-state-down {
+  font-family: var(--font);
+  font-size: 8.5px;
+  font-weight: 900;
+  color: var(--accent-2-ink);
+  opacity: 1;
+}
+
+:root[data-theme='comic'] #hud.touch-active .hud-corner.mate.is-downed .hud-stat.mate-state-down {
+  color: var(--danger-soft);
+}
+
+#hud.touch-active .hud-corner.mate .hud-stat.mate-state-dead {
+  font-family: var(--font);
+  font-size: 8.5px;
+  font-weight: 900;
+  color: var(--danger-soft);
+  opacity: 1;
+}
+
+#hud.touch-active .hud-corner.mate .hp-track {
+  height: 4px;
+  border-width: 1px;
+  margin: 2px 0 0;
+}
+
+#hud.touch-active .hud-corner.mate .armor-row,
+#hud.touch-active .hud-corner.mate .charge-track,
+#hud.touch-active .hud-corner.mate .hud-status,
+#hud.touch-active .hud-corner.mate .hud-weapon-row,
+#hud.touch-active .hud-corner.mate .weapon-strip,
+#hud.touch-active .hud-corner.mate .hud-perk-bar,
+#hud.touch-active .hud-corner.mate .hud-perk-compact,
+#hud.touch-active .hud-corner.mate .combo-art {
+  display: none !important;
+}
+
+/* Top wave pill aligned right beside the 38px pause button */
 #hud.touch-active .hud-top {
   top: calc(10px + env(safe-area-inset-top));
-  max-width: calc(100vw - 130px);
+  left: auto;
+  right: calc(54px + env(safe-area-inset-right));
+  transform: none;
+  align-items: flex-end;
+  max-width: calc(100vw - 266px);
 }
 
 #hud.touch-active .hud-wave-bar {
-  padding: 5px 12px;
-  font-size: 13px;
-  gap: 8px;
+  height: 38px;
+  padding: 0 8px;
+  font-size: 12px;
+  gap: 6px;
+  white-space: nowrap;
 }
 
 #hud.touch-active .hud-wave-title {
-  font-size: 14px;
-}
-
-#hud.touch-active .hud-wave-sub {
   font-size: 12px;
 }
 
+#hud.touch-active .hud-wave-title.boss {
+  padding: 2px 5px;
+}
+
+#hud.touch-active .hud-wave-sub {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 900;
+  color: var(--accent-2-ink);
+}
+
+:root[data-theme='comic'] #hud.touch-active .hud-wave-sub {
+  color: var(--ink);
+}
+
 #hud.touch-active .hud-banner {
-  top: 26%;
+  top: 24%;
   font-size: 24px;
 }
 
@@ -2900,16 +3180,40 @@ button.lb-clear.is-confirming {
     font-size: 11px;
   }
   #hud.touch-active .hud-corner.c0 {
-    width: 168px;
+    width: 176px;
     font-size: 11px;
   }
+  #hud.touch-active .hud-mates-wrap {
+    width: 114px;
+  }
   #hud.touch-active .hud-top {
-    top: calc(92px + env(safe-area-inset-top));
-    left: 50%;
-    max-width: 94vw;
+    top: calc(10px + env(safe-area-inset-top));
+    left: auto;
+    right: calc(54px + env(safe-area-inset-right));
+    max-width: calc(100vw - 246px);
   }
   #hud.touch-active .hud-wave-bar {
     white-space: nowrap;
+  }
+  #hud.touch-active .combo-art.hud-combo {
+    position: fixed;
+    top: calc(148px + env(safe-area-inset-top));
+    left: 50%;
+    transform: translateX(-50%);
+    margin-top: 0;
+    font-size: 20px;
+  }
+}
+
+/* Keep shared combo badge clear of Variant A corners in mobile landscape too */
+@media (max-height: 460px) {
+  #hud.touch-active .combo-art.hud-combo {
+    position: fixed;
+    top: calc(16px + env(safe-area-inset-top));
+    left: 50%;
+    transform: translateX(-50%);
+    margin-top: 0;
+    font-size: 20px;
   }
 }
 

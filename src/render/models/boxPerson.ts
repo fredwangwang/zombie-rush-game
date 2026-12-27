@@ -72,6 +72,15 @@ interface PartBox {
   w: number;
   h: number;
   d: number;
+  /** Optional Euler XYZ rotations (radians) for angled low-poly silhouettes. */
+  rx?: number;
+  ry?: number;
+  rz?: number;
+  /** Optional explicit quaternion (overrides rx/ry/rz; ideal for seamless chained limbs/horns/wings). */
+  qx?: number;
+  qy?: number;
+  qz?: number;
+  qw?: number;
   /** Shade multiplier (0..1.2) stored in vertex colors so instanceColor tints cleanly. */
   shade: number;
   /** Optional tint factor (defaults to neutral grayscale `shade`). */
@@ -80,7 +89,85 @@ interface PartBox {
   b?: number;
 }
 
-/** Merge multiple axis-aligned boxes into one indexed BufferGeometry with shaded vertex colors. */
+const _partQuat = new THREE.Quaternion();
+const _partEuler = new THREE.Euler();
+const _partVec = new THREE.Vector3();
+const _segUp = new THREE.Vector3(0, 1, 0);
+const _segDir = new THREE.Vector3();
+const _segQ = new THREE.Quaternion();
+
+/** Build a box strictly spanning from point A to point B (with slight joint overlap so limbs never detach). */
+function segPart(
+  ax: number, ay: number, az: number,
+  bx: number, by: number, bz: number,
+  w: number, d: number,
+  r: number, g: number, b: number,
+  pad = 0.03,
+): PartBox {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const dz = bz - az;
+  const len = Math.hypot(dx, dy, dz) || 0.001;
+  _segDir.set(dx / len, dy / len, dz / len);
+  _segQ.setFromUnitVectors(_segUp, _segDir);
+  return {
+    x: (ax + bx) * 0.5,
+    y: (ay + by) * 0.5,
+    z: (az + bz) * 0.5,
+    w,
+    h: len + pad,
+    d,
+    qx: _segQ.x,
+    qy: _segQ.y,
+    qz: _segQ.z,
+    qw: _segQ.w,
+    shade: 1,
+    r,
+    g,
+    b,
+  };
+}
+
+/** Build a flat oriented quad-plate spanning between two opposite edges (A0-A1) and (B0-B1) — great for wing membranes & capes. */
+function membranePart(
+  a0: [number, number, number],
+  a1: [number, number, number],
+  b0: [number, number, number],
+  b1: [number, number, number],
+  thickness: number,
+  r: number, g: number, b: number,
+): PartBox {
+  const mxA = (a0[0] + a1[0]) * 0.5, myA = (a0[1] + a1[1]) * 0.5, mzA = (a0[2] + a1[2]) * 0.5;
+  const mxB = (b0[0] + b1[0]) * 0.5, myB = (b0[1] + b1[1]) * 0.5, mzB = (b0[2] + b1[2]) * 0.5;
+  const ux = mxB - mxA, uy = myB - myA, uz = mzB - mzA;
+  const uLen = Math.hypot(ux, uy, uz) || 0.001;
+  const vx = a1[0] - a0[0], vy = a1[1] - a0[1], vz = a1[2] - a0[2];
+  const vLen = Math.hypot(vx, vy, vz) || 0.001;
+  const u = new THREE.Vector3(ux / uLen, uy / uLen, uz / uLen); // local Y
+  const v = new THREE.Vector3(vx / vLen, vy / vLen, vz / vLen); // local Z
+  const n = new THREE.Vector3().crossVectors(u, v).normalize(); // local X (thickness)
+  v.crossVectors(n, u).normalize(); // orthonormalize
+  const m = new THREE.Matrix4().makeBasis(n, u, v);
+  const q = new THREE.Quaternion().setFromRotationMatrix(m);
+  return {
+    x: (mxA + mxB) * 0.5,
+    y: (myA + myB) * 0.5,
+    z: (mzA + mzB) * 0.5,
+    w: thickness,
+    h: uLen,
+    d: vLen,
+    qx: q.x,
+    qy: q.y,
+    qz: q.z,
+    qw: q.w,
+    shade: 1,
+    r,
+    g,
+    b,
+  };
+}
+
+/** Merge multiple (optionally rotated) boxes into one indexed BufferGeometry with shaded vertex colors. */
 function mergeBoxParts(parts: PartBox[]): THREE.BufferGeometry {
   const geo = new THREE.BufferGeometry();
   const n = parts.length;
@@ -104,16 +191,42 @@ function mergeBoxParts(parts: PartBox[]): THREE.BufferGeometry {
     const cr = p.r ?? p.shade;
     const cg = p.g ?? p.shade;
     const cb = p.b ?? p.shade;
+    const hasQuat = p.qw !== undefined;
+    const rotated = hasQuat || Boolean(p.rx || p.ry || p.rz);
+    if (hasQuat) {
+      _partQuat.set(p.qx ?? 0, p.qy ?? 0, p.qz ?? 0, p.qw!);
+    } else if (rotated) {
+      _partEuler.set(p.rx ?? 0, p.ry ?? 0, p.rz ?? 0, 'XYZ');
+      _partQuat.setFromEuler(_partEuler);
+    }
     for (const [norm, corners, faceShade] of faces) {
       const baseV = vOff;
+      let nx = norm[0];
+      let ny = norm[1];
+      let nz = norm[2];
+      if (rotated) {
+        _partVec.set(nx, ny, nz).applyQuaternion(_partQuat);
+        nx = _partVec.x;
+        ny = _partVec.y;
+        nz = _partVec.z;
+      }
       for (const c of corners) {
         const k = vOff * 3;
-        positions[k] = p.x + c[0] * p.w;
-        positions[k + 1] = p.y + c[1] * p.h;
-        positions[k + 2] = p.z + c[2] * p.d;
-        normals[k] = norm[0];
-        normals[k + 1] = norm[1];
-        normals[k + 2] = norm[2];
+        let lx = c[0] * p.w;
+        let ly = c[1] * p.h;
+        let lz = c[2] * p.d;
+        if (rotated) {
+          _partVec.set(lx, ly, lz).applyQuaternion(_partQuat);
+          lx = _partVec.x;
+          ly = _partVec.y;
+          lz = _partVec.z;
+        }
+        positions[k] = p.x + lx;
+        positions[k + 1] = p.y + ly;
+        positions[k + 2] = p.z + lz;
+        normals[k] = nx;
+        normals[k + 1] = ny;
+        normals[k + 2] = nz;
         // Slight vertical gradient for crisp volume
         const vGrad = c[1] > 0 ? 1.04 : 0.86;
         const mul = faceShade * vGrad;
@@ -923,6 +1036,7 @@ interface ZombieKindBatch {
   legR: THREE.InstancedMesh;
   eyes: THREE.InstancedMesh;
   feature?: THREE.InstancedMesh;
+  glow?: THREE.InstancedMesh;
   weapon?: THREE.InstancedMesh;
   count: number;
   headBase: THREE.Color;
@@ -930,6 +1044,7 @@ interface ZombieKindBatch {
   legBase: THREE.Color;
   eyeColor: THREE.Color;
   featureBase: THREE.Color;
+  glowBase: THREE.Color;
 }
 
 const WHITE = new THREE.Color(0xffffff);
@@ -937,9 +1052,82 @@ const BURN_COLOR = new THREE.Color(0xff7722);
 const SLOW_COLOR = new THREE.Color(0x7fd4ff);
 const FUSE_COLOR = new THREE.Color(0xd9ff33);
 const RAGE_COLOR = new THREE.Color(0xff3333);
+const MATRIARCH_GLOW_HI = new THREE.Color(0xf4ff99);
+const OVERLORD_GLOW_HI = new THREE.Color(0xfff0aa);
 const TMP_COLOR = new THREE.Color();
 
 function makeZombieHeadGeo(kind: ZombieKind): THREE.BufferGeometry {
+  if (kind === 'matriarch') {
+    // Plague Queen: elongated alien carapace skull, jagged bone crown, purple frill, insectoid mandibles
+    const parts: PartBox[] = [
+      // Core elongated dark-jade skull
+      { x: 0.02, y: 0.03, z: 0, w: 0.36, h: 0.33, d: 0.33, shade: 1, r: 0.34, g: 0.56, b: 0.3 },
+      // Sleek forward brow crest / cranial hood
+      { x: -0.05, y: 0.14, z: 0, w: 0.42, h: 0.14, d: 0.35, rz: 0.18, shade: 1, r: 0.2, g: 0.34, b: 0.2 },
+      // Swept-back chitin crest plate
+      { x: -0.2, y: 0.17, z: 0, w: 0.24, h: 0.13, d: 0.28, rz: 0.42, shade: 1, r: 0.28, g: 0.15, b: 0.36 },
+      // Deep purple cheek/neck frills (Left & Right)
+      { x: -0.08, y: 0.0, z: -0.19, w: 0.2, h: 0.22, d: 0.06, ry: -0.35, rz: 0.15, shade: 1, r: 0.34, g: 0.18, b: 0.44 },
+      { x: -0.08, y: 0.0, z: 0.19, w: 0.2, h: 0.22, d: 0.06, ry: 0.35, rz: 0.15, shade: 1, r: 0.34, g: 0.18, b: 0.44 },
+      // Recessed brow ridge (leaves room for glowing 6 eyes!)
+      { x: 0.16, y: 0.13, z: 0, w: 0.11, h: 0.045, d: 0.32, rz: -0.12, shade: 1, r: 0.18, g: 0.28, b: 0.18 },
+      // Lower hollow jaw
+      { x: 0.1, y: -0.12, z: 0, w: 0.18, h: 0.075, d: 0.18, rz: -0.12, shade: 1, r: 0.22, g: 0.32, b: 0.2 },
+      // Small crown base circlet rim
+      { x: 0.01, y: 0.19, z: 0, w: 0.36, h: 0.06, d: 0.36, shade: 1, r: 0.42, g: 0.2, b: 0.48 },
+      // Twin seamless curved bone mandibles (pincers)
+      segPart(0.14, -0.1, -0.11, 0.26, -0.11, -0.17, 0.055, 0.055, 0.72, 0.78, 0.6),
+      segPart(0.26, -0.11, -0.17, 0.34, -0.12, -0.07, 0.04, 0.04, 0.9, 0.98, 0.66),
+      segPart(0.14, -0.1, 0.11, 0.26, -0.11, 0.17, 0.055, 0.055, 0.72, 0.78, 0.6),
+      segPart(0.26, -0.11, 0.17, 0.34, -0.12, 0.07, 0.04, 0.04, 0.9, 0.98, 0.66),
+      // Seamless 5-prong royal bone spore-crown!
+      segPart(0.02, 0.19, 0, -0.06, 0.44, 0, 0.075, 0.075, 0.78, 0.84, 0.66),
+      segPart(-0.06, 0.44, 0, -0.14, 0.62, 0, 0.042, 0.042, 0.94, 0.98, 0.8),
+      segPart(0.01, 0.19, -0.12, -0.07, 0.39, -0.22, 0.062, 0.062, 0.72, 0.78, 0.6),
+      segPart(-0.07, 0.39, -0.22, -0.13, 0.54, -0.28, 0.036, 0.036, 0.9, 0.96, 0.74),
+      segPart(0.01, 0.19, 0.12, -0.07, 0.39, 0.22, 0.062, 0.062, 0.72, 0.78, 0.6),
+      segPart(-0.07, 0.39, 0.22, -0.13, 0.54, 0.28, 0.036, 0.036, 0.9, 0.96, 0.74),
+      segPart(-0.02, 0.19, -0.17, -0.1, 0.31, -0.34, 0.052, 0.052, 0.62, 0.68, 0.54),
+      segPart(-0.02, 0.19, 0.17, -0.1, 0.31, 0.34, 0.052, 0.052, 0.62, 0.68, 0.54),
+    ];
+    return mergeBoxParts(parts);
+  }
+  if (kind === 'overlord') {
+    // Infernal Sovereign: obsidian battle-helm, dark-gold jagged crown, seamless sweeping demon horns
+    const parts: PartBox[] = [
+      // Charred demon face core inside helm
+      { x: 0.05, y: 0.0, z: 0, w: 0.3, h: 0.3, d: 0.29, shade: 1, r: 0.36, g: 0.08, b: 0.06 },
+      // Heavy obsidian war helm shell (top, back, cheeks)
+      { x: -0.03, y: 0.14, z: 0, w: 0.4, h: 0.16, d: 0.39, shade: 1, r: 0.14, g: 0.12, b: 0.15 },
+      { x: -0.14, y: 0.0, z: 0, w: 0.16, h: 0.34, d: 0.38, shade: 1, r: 0.11, g: 0.1, b: 0.13 },
+      { x: 0.04, y: -0.02, z: -0.18, w: 0.28, h: 0.28, d: 0.08, rz: -0.08, shade: 1, r: 0.15, g: 0.12, b: 0.15 },
+      { x: 0.04, y: -0.02, z: 0.18, w: 0.28, h: 0.28, d: 0.08, rz: -0.08, shade: 1, r: 0.15, g: 0.12, b: 0.15 },
+      // Angular V-shaped visor brow plate
+      { x: 0.17, y: 0.1, z: -0.09, w: 0.13, h: 0.065, d: 0.18, rx: 0.22, rz: -0.16, shade: 1, r: 0.22, g: 0.16, b: 0.18 },
+      { x: 0.17, y: 0.1, z: 0.09, w: 0.13, h: 0.065, d: 0.18, rx: -0.22, rz: -0.16, shade: 1, r: 0.22, g: 0.16, b: 0.18 },
+      // Armored pointed jaw / upward ivory tusks
+      { x: 0.13, y: -0.14, z: 0, w: 0.22, h: 0.1, d: 0.26, rz: -0.14, shade: 1, r: 0.16, g: 0.12, b: 0.14 },
+      segPart(0.18, -0.15, -0.11, 0.27, -0.04, -0.12, 0.045, 0.045, 0.92, 0.86, 0.72),
+      segPart(0.18, -0.15, 0.11, 0.27, -0.04, 0.12, 0.045, 0.045, 0.92, 0.86, 0.72),
+      // Iron-gold Sovereign Crown
+      { x: 0.01, y: 0.23, z: 0, w: 0.4, h: 0.075, d: 0.4, shade: 1, r: 0.78, g: 0.52, b: 0.15 },
+      segPart(0.18, 0.25, 0, 0.21, 0.44, 0, 0.07, 0.085, 0.96, 0.72, 0.22),
+      segPart(0.14, 0.25, -0.15, 0.15, 0.39, -0.19, 0.06, 0.065, 0.88, 0.62, 0.2),
+      segPart(0.14, 0.25, 0.15, 0.15, 0.39, 0.19, 0.06, 0.065, 0.88, 0.62, 0.2),
+      segPart(-0.14, 0.25, -0.13, -0.18, 0.37, -0.16, 0.06, 0.06, 0.8, 0.55, 0.18),
+      segPart(-0.14, 0.25, 0.13, -0.18, 0.37, 0.16, 0.06, 0.06, 0.8, 0.55, 0.18),
+    ];
+    // Seamless curved towering demon horns (obsidian base -> glowing ember gold tips!)
+    for (const side of [-1, 1]) {
+      parts.push(
+        segPart(0.02, 0.18, side * 0.17, -0.02, 0.3, side * 0.31, 0.115, 0.115, 0.16, 0.13, 0.15, 0.05),
+        segPart(-0.02, 0.3, side * 0.31, -0.1, 0.45, side * 0.41, 0.092, 0.092, 0.24, 0.15, 0.14, 0.05),
+        segPart(-0.1, 0.45, side * 0.41, -0.06, 0.61, side * 0.39, 0.072, 0.072, 0.55, 0.22, 0.1, 0.045),
+        segPart(-0.06, 0.61, side * 0.39, 0.06, 0.74, side * 0.31, 0.048, 0.048, 0.98, 0.56, 0.14, 0.04),
+      );
+    }
+    return mergeBoxParts(parts);
+  }
   const parts: PartBox[] = [
     { x: 0, y: 0.02, z: 0, w: 0.35, h: 0.34, d: 0.35, shade: 1.0 }, // skull
     { x: 0.14, y: 0.08, z: 0, w: 0.11, h: 0.06, d: 0.34, shade: 0.8 }, // heavy brow ridge
@@ -957,7 +1145,27 @@ function makeZombieHeadGeo(kind: ZombieKind): THREE.BufferGeometry {
 }
 
 function makeZombieBodyGeo(kind: ZombieKind): THREE.BufferGeometry {
-  if (kind === 'bloater' || kind === 'matriarch') {
+  if (kind === 'matriarch') {
+    // Sleek queen torso tapering to a clawed waist, backed by a huge brood-hive hump
+    return mergeBoxParts([
+      { x: 0.02, y: 0.12, z: 0, w: 0.34, h: 0.3, d: 0.48, shade: 1.05 }, // broad armored upper thorax
+      { x: 0.05, y: -0.08, z: 0, w: 0.26, h: 0.24, d: 0.34, shade: 0.82 }, // slender cinched waist
+      { x: 0.0, y: -0.22, z: 0, w: 0.34, h: 0.14, d: 0.44, shade: 0.62 }, // flared pelvis / skirt base
+      { x: -0.16, y: 0.05, z: 0, w: 0.32, h: 0.38, d: 0.48, rz: 0.18, shade: 0.78 }, // brood carapace hump
+      { x: -0.28, y: -0.06, z: 0, w: 0.24, h: 0.3, d: 0.38, rz: 0.32, shade: 0.65 }, // rear abdomen carapace
+      { x: 0.16, y: 0.14, z: 0, w: 0.12, h: 0.22, d: 0.36, shade: 0.7 }, // sternal rib plate
+    ]);
+  }
+  if (kind === 'overlord') {
+    // Towering V-tapered abyssal dreadnought armor
+    return mergeBoxParts([
+      { x: 0.02, y: 0.14, z: 0, w: 0.42, h: 0.3, d: 0.62, shade: 1.06 }, // colossal chest cuirass
+      { x: 0.0, y: -0.06, z: 0, w: 0.34, h: 0.24, d: 0.44, shade: 0.86 }, // tapered armored abs
+      { x: 0.02, y: -0.22, z: 0, w: 0.38, h: 0.12, d: 0.5, shade: 0.56 }, // heavy war-belt
+      { x: -0.1, y: 0.16, z: 0, w: 0.24, h: 0.28, d: 0.54, shade: 0.72 }, // armored backplate housing wings
+    ]);
+  }
+  if (kind === 'bloater') {
     return mergeBoxParts([
       { x: 0, y: 0.02, z: 0, w: 0.36, h: 0.46, d: 0.48, shade: 1.0 }, // wide chest
       { x: 0.12, y: -0.06, z: 0, w: 0.32, h: 0.34, d: 0.42, shade: 1.1 }, // huge bulging belly
@@ -965,7 +1173,7 @@ function makeZombieBodyGeo(kind: ZombieKind): THREE.BufferGeometry {
       { x: 0, y: -0.22, z: 0, w: 0.3, h: 0.08, d: 0.42, shade: 0.55 }, // torn waist
     ]);
   }
-  if (kind === 'brute' || kind === 'boss' || kind === 'overlord') {
+  if (kind === 'brute' || kind === 'boss') {
     return mergeBoxParts([
       { x: 0, y: 0.02, z: 0, w: 0.36, h: 0.48, d: 0.54, shade: 1.0 }, // massive torso
       { x: 0.03, y: 0.14, z: 0, w: 0.4, h: 0.26, d: 0.58, shade: 1.08 }, // muscular upper chest
@@ -1000,6 +1208,25 @@ function makeZombieBodyGeo(kind: ZombieKind): THREE.BufferGeometry {
 }
 
 function makeZombieArmGeo(kind: ZombieKind): THREE.BufferGeometry {
+  if (kind === 'matriarch') {
+    // Slender chitin queen arms with twin curved bone claws & forearm barbs
+    return mergeBoxParts([
+      { x: 0.14, y: 0.01, z: 0, w: 0.28, h: 0.14, d: 0.14, shade: 1.0 },
+      { x: 0.33, y: -0.02, z: 0, w: 0.18, h: 0.12, d: 0.13, rz: -0.12, shade: 0.78 },
+      { x: 0.28, y: 0.08, z: 0, w: 0.06, h: 0.14, d: 0.05, rz: 0.55, shade: 0.92 }, // elbow barb
+      { x: 0.46, y: -0.04, z: -0.045, w: 0.16, h: 0.05, d: 0.04, rz: -0.24, shade: 1.15 }, // claw 1
+      { x: 0.46, y: -0.04, z: 0.045, w: 0.16, h: 0.05, d: 0.04, rz: -0.24, shade: 1.15 }, // claw 2
+    ]);
+  }
+  if (kind === 'overlord') {
+    // Heavy obsidian spiked gauntlets with forearm blades
+    return mergeBoxParts([
+      { x: 0.14, y: 0, z: 0, w: 0.3, h: 0.2, d: 0.2, shade: 0.92 },
+      { x: 0.34, y: -0.01, z: 0, w: 0.2, h: 0.22, d: 0.22, shade: 0.62 }, // thick gauntlet
+      { x: 0.28, y: 0.14, z: 0, w: 0.16, h: 0.1, d: 0.06, rz: 0.4, shade: 0.85 }, // elbow spike
+      { x: 0.48, y: -0.02, z: 0, w: 0.12, h: 0.17, d: 0.18, shade: 0.48 }, // armored fist
+    ]);
+  }
   const thick = kind === 'brute' || isBossKind(kind) ? 1.38 : 1.0;
   return mergeBoxParts([
     { x: 0.14, y: 0, z: 0, w: 0.28, h: 0.14 * thick, d: 0.14 * thick, shade: 1.0 }, // upper sleeve
@@ -1009,6 +1236,20 @@ function makeZombieArmGeo(kind: ZombieKind): THREE.BufferGeometry {
 }
 
 function makeZombieLegGeo(kind: ZombieKind): THREE.BufferGeometry {
+  if (kind === 'overlord') {
+    // Heavy obsidian greaves with angled knee spikes and flared armored sabatons
+    return mergeBoxParts([
+      { x: 0, y: -0.14, z: 0, w: 0.22, h: 0.3, d: 0.22, shade: 0.9 },
+      { x: 0.12, y: -0.12, z: 0, w: 0.09, h: 0.12, d: 0.14, rz: -0.35, shade: 0.62 }, // knee spike
+      { x: 0.04, y: -0.35, z: 0, w: 0.28, h: 0.15, d: 0.24, shade: 0.48 }, // heavy sabaton
+    ]);
+  }
+  if (kind === 'matriarch') {
+    return mergeBoxParts([
+      { x: -0.02, y: -0.15, z: 0, w: 0.19, h: 0.3, d: 0.19, rz: 0.08, shade: 0.9 },
+      { x: 0.04, y: -0.35, z: 0, w: 0.24, h: 0.12, d: 0.2, shade: 0.52 },
+    ]);
+  }
   const thick = kind === 'brute' || isBossKind(kind) ? 1.32 : 1.0;
   return mergeBoxParts([
     { x: 0, y: -0.15, z: 0, w: 0.16 * thick, h: 0.3, d: 0.16 * thick, shade: 1.0 },
@@ -1016,7 +1257,27 @@ function makeZombieLegGeo(kind: ZombieKind): THREE.BufferGeometry {
   ]);
 }
 
-function makeZombieEyesGeo(): THREE.BufferGeometry {
+function makeZombieEyesGeo(kind: ZombieKind): THREE.BufferGeometry {
+  if (kind === 'matriarch') {
+    // 6 glowing spider/insectoid eyes jutting clearly forward below the brow ridge
+    return mergeBoxParts([
+      { x: 0.21, y: 0.035, z: -0.075, w: 0.06, h: 0.06, d: 0.068, shade: 1.0 },
+      { x: 0.21, y: 0.035, z: 0.075, w: 0.06, h: 0.06, d: 0.068, shade: 1.0 },
+      { x: 0.21, y: 0.095, z: -0.036, w: 0.05, h: 0.035, d: 0.04, shade: 1.15 },
+      { x: 0.21, y: 0.095, z: 0.036, w: 0.05, h: 0.035, d: 0.04, shade: 1.15 },
+      { x: 0.19, y: 0.005, z: -0.142, w: 0.05, h: 0.038, d: 0.042, shade: 0.96 },
+      { x: 0.19, y: 0.005, z: 0.142, w: 0.05, h: 0.038, d: 0.042, shade: 0.96 },
+    ]);
+  }
+  if (kind === 'overlord') {
+    // Fierce slanted molten eye-slits beneath the dark visor
+    return mergeBoxParts([
+      { x: 0.21, y: 0.035, z: -0.085, w: 0.045, h: 0.048, d: 0.09, rx: 0.28, shade: 1.15 },
+      { x: 0.21, y: 0.035, z: 0.085, w: 0.045, h: 0.048, d: 0.09, rx: -0.28, shade: 1.15 },
+      // Tiny glowing brow furnace slit
+      { x: 0.21, y: 0.14, z: 0, w: 0.04, h: 0.035, d: 0.06, shade: 1.0 },
+    ]);
+  }
   return mergeBoxParts([
     { x: 0.19, y: 0.02, z: -0.08, w: 0.04, h: 0.055, d: 0.068, shade: 1.0 },
     { x: 0.19, y: 0.02, z: 0.08, w: 0.04, h: 0.055, d: 0.068, shade: 1.0 },
@@ -1052,30 +1313,105 @@ function makeFeatureGeo(kind: ZombieKind): THREE.BufferGeometry | null {
     ]);
   }
   if (kind === 'matriarch') {
-    return mergeBoxParts([
-      // Large glowing plague sacs clustered across back, shoulders, and crown
-      { x: -0.2, y: -0.28, z: -0.14, w: 0.22, h: 0.22, d: 0.22, shade: 1.0 },
-      { x: -0.2, y: -0.28, z: 0.14, w: 0.22, h: 0.22, d: 0.22, shade: 1.05 },
-      { x: -0.16, y: -0.1, z: 0.0, w: 0.24, h: 0.22, d: 0.24, shade: 1.1 },
-      { x: 0.24, y: -0.4, z: 0.0, w: 0.18, h: 0.18, d: 0.24, shade: 0.95 },
-      { x: -0.02, y: 0.25, z: -0.12, w: 0.11, h: 0.12, d: 0.11, shade: 1.05 },
-      { x: -0.02, y: 0.25, z: 0.12, w: 0.11, h: 0.12, d: 0.11, shade: 1.0 },
-    ]);
+    // Unified body-centered (0, 0.64, 0) shaded carapace parts:
+    // Queen's tattered brood skirt, chitinous shoulder mantle, 4 seamless arachnid scythe limbs, ribbed sternum
+    const parts: PartBox[] = [
+      // Dark-purple flared royal carapace collar & shoulder mantle
+      { x: -0.02, y: 0.27, z: 0, w: 0.34, h: 0.13, d: 0.6, shade: 1, r: 0.28, g: 0.15, b: 0.36 },
+      { x: 0.02, y: 0.25, z: -0.29, w: 0.28, h: 0.15, d: 0.18, rx: -0.24, shade: 1, r: 0.22, g: 0.34, b: 0.2 },
+      { x: 0.02, y: 0.25, z: 0.29, w: 0.28, h: 0.15, d: 0.18, rx: 0.24, shade: 1, r: 0.22, g: 0.34, b: 0.2 },
+      // Shoulder bone spikes
+      segPart(0.02, 0.28, -0.32, 0.0, 0.48, -0.42, 0.072, 0.072, 0.84, 0.9, 0.72),
+      segPart(0.02, 0.28, 0.32, 0.0, 0.48, 0.42, 0.072, 0.072, 0.84, 0.9, 0.72),
+      // Pale rib-cage exoskeleton bands cradling the glowing venom heart
+      segPart(0.14, 0.14, -0.2, 0.23, 0.12, -0.07, 0.056, 0.058, 0.76, 0.82, 0.64),
+      segPart(0.14, 0.14, 0.2, 0.23, 0.12, 0.07, 0.056, 0.058, 0.76, 0.82, 0.64),
+      segPart(0.14, 0.02, -0.18, 0.22, 0.01, -0.06, 0.052, 0.056, 0.72, 0.78, 0.6),
+      segPart(0.14, 0.02, 0.18, 0.22, 0.01, 0.06, 0.052, 0.056, 0.72, 0.78, 0.6),
+      // Organic split-carapace chitin shell plates peeling open around the glowing brood sac
+      { x: -0.28, y: 0.28, z: 0, w: 0.22, h: 0.1, d: 0.42, rz: 0.45, shade: 1, r: 0.24, g: 0.16, b: 0.32 },
+      { x: -0.26, y: 0.08, z: -0.26, w: 0.16, h: 0.28, d: 0.1, ry: -0.4, rz: 0.18, shade: 1, r: 0.22, g: 0.32, b: 0.2 },
+      { x: -0.26, y: 0.08, z: 0.26, w: 0.16, h: 0.28, d: 0.1, ry: 0.4, rz: 0.18, shade: 1, r: 0.22, g: 0.32, b: 0.2 },
+      // Tattered chitinous queen skirt / lower tendrils sweeping down & back
+      { x: -0.02, y: -0.34, z: -0.22, w: 0.3, h: 0.32, d: 0.14, rx: -0.22, rz: 0.14, shade: 1, r: 0.22, g: 0.14, b: 0.3 },
+      { x: -0.02, y: -0.34, z: 0.22, w: 0.3, h: 0.32, d: 0.14, rx: 0.22, rz: 0.14, shade: 1, r: 0.22, g: 0.14, b: 0.3 },
+      { x: -0.15, y: -0.34, z: 0, w: 0.24, h: 0.34, d: 0.42, rz: 0.26, shade: 1, r: 0.16, g: 0.24, b: 0.16 },
+      { x: -0.28, y: -0.44, z: -0.14, w: 0.14, h: 0.24, d: 0.1, rx: -0.18, rz: 0.42, shade: 1, r: 0.28, g: 0.16, b: 0.36 },
+      { x: -0.28, y: -0.44, z: 0.14, w: 0.14, h: 0.24, d: 0.1, rx: 0.18, rz: 0.42, shade: 1, r: 0.28, g: 0.16, b: 0.36 },
+      { x: 0.12, y: -0.34, z: -0.09, w: 0.1, h: 0.28, d: 0.11, rx: -0.1, rz: -0.08, shade: 1, r: 0.3, g: 0.18, b: 0.38 },
+      { x: 0.12, y: -0.34, z: 0.09, w: 0.1, h: 0.28, d: 0.11, rx: 0.1, rz: -0.08, shade: 1, r: 0.3, g: 0.18, b: 0.38 },
+    ];
+    // 4 SEAMLESS towering curved arachnid scythe-limbs (beefier silhouette!)
+    for (const side of [-1, 1]) {
+      const u0: [number, number, number] = [-0.14, 0.2, side * 0.18];
+      const u1: [number, number, number] = [-0.24, 0.54, side * 0.54];
+      const u2: [number, number, number] = [0.02, 0.66, side * 0.72];
+      const u3: [number, number, number] = [0.22, 0.42, side * 0.76];
+      parts.push(
+        segPart(...u0, ...u1, 0.105, 0.105, 0.22, 0.32, 0.19, 0.06),
+        segPart(...u1, ...u2, 0.088, 0.088, 0.34, 0.19, 0.38, 0.06),
+        segPart(...u2, ...u3, 0.065, 0.05, 0.82, 0.88, 0.64, 0.05),
+      );
+      const l0: [number, number, number] = [-0.18, 0.06, side * 0.22];
+      const l1: [number, number, number] = [-0.28, 0.24, side * 0.62];
+      const l2: [number, number, number] = [-0.04, 0.28, side * 0.82];
+      const l3: [number, number, number] = [0.2, 0.04, side * 0.78];
+      parts.push(
+        segPart(...l0, ...l1, 0.098, 0.098, 0.2, 0.28, 0.17, 0.06),
+        segPart(...l1, ...l2, 0.082, 0.082, 0.34, 0.19, 0.38, 0.06),
+        segPart(...l2, ...l3, 0.06, 0.046, 0.8, 0.86, 0.62, 0.05),
+      );
+    }
+    return mergeBoxParts(parts);
   }
   if (kind === 'overlord') {
-    return mergeBoxParts([
-      // Towering swept demon horns
-      { x: 0.04, y: 0.26, z: -0.17, w: 0.12, h: 0.2, d: 0.11, shade: 0.9 },
-      { x: -0.02, y: 0.42, z: -0.26, w: 0.09, h: 0.2, d: 0.09, shade: 1.05 },
-      { x: 0.06, y: 0.56, z: -0.28, w: 0.07, h: 0.14, d: 0.07, shade: 1.2 },
-      { x: 0.04, y: 0.26, z: 0.17, w: 0.12, h: 0.2, d: 0.11, shade: 0.9 },
-      { x: -0.02, y: 0.42, z: 0.26, w: 0.09, h: 0.2, d: 0.09, shade: 1.05 },
-      { x: 0.06, y: 0.56, z: 0.28, w: 0.07, h: 0.14, d: 0.07, shade: 1.2 },
-      // Glowing molten chest core & shoulder vents
-      { x: 0.23, y: -0.34, z: 0, w: 0.07, h: 0.18, d: 0.18, shade: 1.15 },
-      { x: 0.06, y: -0.1, z: -0.32, w: 0.14, h: 0.2, d: 0.11, shade: 1.05 },
-      { x: 0.06, y: -0.1, z: 0.32, w: 0.14, h: 0.2, d: 0.11, shade: 1.05 },
-    ]);
+    // Unified body-centered (0, 0.64, 0) shaded obsidian warlord silhouette:
+    // Layered horned pauldrons, armored gorget, crimson battle-cape, seamless demon wing skeletons!
+    const parts: PartBox[] = [
+      // Heavy obsidian chest trim & gold-iron collar gorget
+      { x: 0.22, y: 0.14, z: 0, w: 0.06, h: 0.26, d: 0.56, shade: 1, r: 0.13, g: 0.11, b: 0.13 },
+      { x: 0.0, y: 0.28, z: 0, w: 0.36, h: 0.1, d: 0.56, shade: 1, r: 0.2, g: 0.15, b: 0.15 },
+      { x: 0.16, y: 0.28, z: 0, w: 0.1, h: 0.08, d: 0.44, shade: 1, r: 0.82, g: 0.56, b: 0.16 },
+      // Gold-trimmed waist belt buckle & war-tassets (hip plates)
+      { x: 0.2, y: -0.21, z: 0, w: 0.07, h: 0.11, d: 0.16, shade: 1, r: 0.88, g: 0.62, b: 0.2 },
+      { x: 0.02, y: -0.34, z: -0.26, w: 0.32, h: 0.26, d: 0.1, rx: -0.28, shade: 1, r: 0.15, g: 0.12, b: 0.14 },
+      { x: 0.02, y: -0.34, z: 0.26, w: 0.32, h: 0.26, d: 0.1, rx: 0.28, shade: 1, r: 0.15, g: 0.12, b: 0.14 },
+      { x: 0.18, y: -0.36, z: 0, w: 0.06, h: 0.3, d: 0.22, rz: -0.1, shade: 1, r: 0.48, g: 0.08, b: 0.08 },
+      { x: 0.2, y: -0.5, z: 0, w: 0.065, h: 0.06, d: 0.22, rz: -0.1, shade: 1, r: 0.86, g: 0.6, b: 0.2 },
+      // Dramatic tattered crimson war-cape flowing behind
+      { x: -0.25, y: -0.14, z: 0, w: 0.07, h: 0.72, d: 0.56, rz: 0.26, shade: 1, r: 0.4, g: 0.06, b: 0.07 },
+      { x: -0.34, y: -0.38, z: -0.2, w: 0.06, h: 0.3, d: 0.16, rx: -0.12, rz: 0.4, shade: 1, r: 0.28, g: 0.05, b: 0.06 },
+      { x: -0.34, y: -0.38, z: 0.2, w: 0.06, h: 0.3, d: 0.16, rx: 0.12, rz: 0.4, shade: 1, r: 0.28, g: 0.05, b: 0.06 },
+      // Dorsal spine spikes along backplate
+      segPart(-0.18, 0.22, 0, -0.34, 0.38, 0, 0.07, 0.07, 0.28, 0.16, 0.15),
+      segPart(-0.2, 0.04, 0, -0.36, 0.14, 0, 0.065, 0.065, 0.24, 0.13, 0.13),
+    ];
+    // Massive layered spiked pauldrons + SEAMLESS colossal demon wing skeletons!
+    for (const side of [-1, 1]) {
+      const wRoot: [number, number, number] = [-0.14, 0.2, side * 0.14];
+      const wElbow: [number, number, number] = [-0.34, 0.64, side * 0.54];
+      const wTip: [number, number, number] = [-0.52, 0.96, side * 1.18];
+      const wMid: [number, number, number] = [-0.46, 0.34, side * 1.02];
+      const wLow: [number, number, number] = [-0.38, -0.02, side * 0.72];
+      const wHook: [number, number, number] = [-0.26, 0.86, side * 0.52];
+      parts.push(
+        // Multi-tier obsidian pauldron with gold trim
+        { x: 0.02, y: 0.26, z: side * 0.34, w: 0.34, h: 0.19, d: 0.24, rx: side * 0.22, shade: 1, r: 0.15, g: 0.12, b: 0.15 },
+        { x: 0.02, y: 0.34, z: side * 0.36, w: 0.28, h: 0.075, d: 0.24, rx: side * 0.28, shade: 1, r: 0.84, g: 0.56, b: 0.16 },
+        // Dual angled seamless pauldron horns
+        segPart(0.02, 0.34, side * 0.36, 0.0, 0.58, side * 0.48, 0.08, 0.08, 0.22, 0.14, 0.14),
+        segPart(-0.04, 0.3, side * 0.4, -0.1, 0.46, side * 0.6, 0.068, 0.068, 0.22, 0.14, 0.14),
+        // Colossal seamless wing bones: Root -> Elbow -> Wing Hook / Tip / Mid / Low finger spars
+        segPart(...wRoot, ...wElbow, 0.1, 0.1, 0.15, 0.11, 0.13, 0.06),
+        segPart(...wElbow, ...wHook, 0.07, 0.07, 0.84, 0.58, 0.2, 0.05),
+        segPart(...wElbow, ...wTip, 0.082, 0.082, 0.15, 0.11, 0.13, 0.06),
+        segPart(...wElbow, ...wMid, 0.06, 0.06, 0.18, 0.12, 0.14, 0.05),
+        segPart(...wElbow, ...wLow, 0.055, 0.055, 0.18, 0.12, 0.14, 0.05),
+        // Lower connecting inner wing strut
+        segPart(-0.18, 0.02, side * 0.16, -0.34, 0.04, side * 0.48, 0.055, 0.055, 0.16, 0.11, 0.13, 0.05),
+      );
+    }
+    return mergeBoxParts(parts);
   }
   if (kind === 'bloater') {
     return mergeBoxParts([
@@ -1104,6 +1440,90 @@ function makeFeatureGeo(kind: ZombieKind): THREE.BufferGeometry | null {
   return null;
 }
 
+function makeGlowGeo(kind: ZombieKind): THREE.BufferGeometry | null {
+  if (kind === 'matriarch') {
+    // Emissive pulsating brood sacs (smooth layered cluster), chest venom core, attached scythe poison tips & spores
+    const parts: PartBox[] = [
+      // Massive layered central brood sac nested organically on back
+      { x: -0.3, y: 0.14, z: 0, w: 0.32, h: 0.3, d: 0.32, rz: 0.18, shade: 1, r: 0.54, g: 0.9, b: 0.14 },
+      { x: -0.36, y: 0.16, z: 0, w: 0.2, h: 0.2, d: 0.2, rx: 0.45, ry: 0.45, shade: 1, r: 0.88, g: 1.0, b: 0.46 },
+      // Twin flanking egg sacs
+      { x: -0.27, y: 0.0, z: -0.21, w: 0.22, h: 0.22, d: 0.2, rx: -0.25, ry: 0.35, shade: 1, r: 0.52, g: 0.88, b: 0.14 },
+      { x: -0.27, y: 0.0, z: 0.21, w: 0.22, h: 0.22, d: 0.2, rx: 0.25, ry: -0.35, shade: 1, r: 0.52, g: 0.88, b: 0.14 },
+      // Rear lower sac & upper pustules
+      { x: -0.35, y: -0.14, z: 0, w: 0.22, h: 0.22, d: 0.26, rz: 0.32, shade: 1, r: 0.68, g: 0.98, b: 0.22 },
+      { x: -0.22, y: 0.32, z: -0.14, w: 0.13, h: 0.13, d: 0.13, rx: 0.3, ry: 0.4, shade: 1, r: 0.78, g: 1.0, b: 0.32 },
+      { x: -0.22, y: 0.32, z: 0.14, w: 0.13, h: 0.13, d: 0.13, rx: -0.3, ry: 0.4, shade: 1, r: 0.78, g: 1.0, b: 0.32 },
+      // Glowing rib-caged venom heart on chest
+      { x: 0.16, y: 0.08, z: 0, w: 0.1, h: 0.22, d: 0.2, shade: 1, r: 0.66, g: 1.0, b: 0.2 },
+      { x: 0.2, y: 0.08, z: 0, w: 0.05, h: 0.12, d: 0.1, rx: 0.785, shade: 1, r: 0.96, g: 1.0, b: 0.72 },
+      // Seamless poison-glowing blade tips attached directly to the 4 scythe ends!
+      segPart(0.18, 0.46, -0.75, 0.28, 0.32, -0.76, 0.04, 0.04, 0.86, 1.0, 0.3, 0.04),
+      segPart(0.18, 0.46, 0.75, 0.28, 0.32, 0.76, 0.04, 0.04, 0.86, 1.0, 0.3, 0.04),
+      segPart(0.16, 0.08, -0.79, 0.26, -0.04, -0.76, 0.036, 0.036, 0.86, 1.0, 0.3, 0.04),
+      segPart(0.16, 0.08, 0.79, 0.26, -0.04, 0.76, 0.036, 0.036, 0.86, 1.0, 0.3, 0.04),
+      // Floating glowing spore orbs orbiting above the brood crown
+      { x: -0.22, y: 0.76, z: -0.34, w: 0.065, h: 0.065, d: 0.065, rx: 0.5, ry: 0.5, shade: 1, r: 0.9, g: 1.0, b: 0.5 },
+      { x: -0.44, y: 0.58, z: 0.34, w: 0.07, h: 0.07, d: 0.07, rx: 0.3, rz: 0.6, shade: 1, r: 0.82, g: 1.0, b: 0.32 },
+      { x: -0.14, y: 0.92, z: 0.16, w: 0.055, h: 0.055, d: 0.055, ry: 0.7, rz: 0.4, shade: 1, r: 0.96, g: 1.0, b: 0.7 },
+    ];
+    return mergeBoxParts(parts);
+  }
+  if (kind === 'overlord') {
+    // Emissive molten furnace core, magma armor slits, tightly-fitted fiery wing membranes & crown halo
+    const parts: PartBox[] = [
+      // White-hot diamond furnace heart on chest
+      { x: 0.245, y: 0.14, z: 0, w: 0.055, h: 0.19, d: 0.19, rx: 0.785, shade: 1, r: 1.0, g: 0.42, b: 0.06 },
+      { x: 0.26, y: 0.14, z: 0, w: 0.045, h: 0.11, d: 0.11, rx: 0.785, shade: 1, r: 1.0, g: 0.95, b: 0.56 },
+      // Magma vents slicing diagonally across chest cuirass & abs
+      segPart(0.24, 0.22, -0.24, 0.24, 0.17, -0.1, 0.036, 0.036, 1.0, 0.52, 0.1),
+      segPart(0.24, 0.22, 0.24, 0.24, 0.17, 0.1, 0.036, 0.036, 1.0, 0.52, 0.1),
+      { x: 0.18, y: -0.05, z: 0, w: 0.045, h: 0.11, d: 0.2, shade: 1, r: 1.0, g: 0.36, b: 0.06 },
+      // Fiery crown halo ring floating neatly behind the horns
+      { x: -0.06, y: 0.86, z: 0, w: 0.038, h: 0.038, d: 0.34, shade: 1, r: 1.0, g: 0.78, b: 0.2 },
+      { x: -0.06, y: 0.86, z: -0.17, w: 0.22, h: 0.038, d: 0.038, shade: 1, r: 1.0, g: 0.58, b: 0.12 },
+      { x: -0.06, y: 0.86, z: 0.17, w: 0.22, h: 0.038, d: 0.038, shade: 1, r: 1.0, g: 0.58, b: 0.12 },
+      { x: -0.06, y: 0.96, z: 0, w: 0.055, h: 0.12, d: 0.055, rx: 0.785, shade: 1, r: 1.0, g: 0.95, b: 0.6 },
+    ];
+    // Tightly-fitted fiery wing membranes stretched strictly along the exact wing bone triangle web!
+    for (const side of [-1, 1]) {
+      const wRoot: [number, number, number] = [-0.14, 0.2, side * 0.14];
+      const wElbow: [number, number, number] = [-0.34, 0.64, side * 0.54];
+      const wTip: [number, number, number] = [-0.52, 0.96, side * 1.18];
+      const wMid: [number, number, number] = [-0.46, 0.34, side * 1.02];
+      const wLow: [number, number, number] = [-0.38, -0.02, side * 0.72];
+      const wInLow: [number, number, number] = [-0.34, 0.04, side * 0.48];
+      const wBase: [number, number, number] = [-0.18, 0.02, side * 0.16];
+      const tipMid: [number, number, number] = [
+        (wElbow[0] + wTip[0]) * 0.5,
+        (wElbow[1] + wTip[1]) * 0.5,
+        (wElbow[2] + wTip[2]) * 0.5,
+      ];
+      const midIn: [number, number, number] = [
+        (wElbow[0] + wMid[0]) * 0.55,
+        (wElbow[1] + wMid[1]) * 0.55,
+        (wElbow[2] + wMid[2]) * 0.55,
+      ];
+      parts.push(
+        // Shoulder vent glow slit
+        { x: 0.05, y: 0.26, z: side * 0.45, w: 0.16, h: 0.065, d: 0.04, rx: side * 0.22, shade: 1, r: 1.0, g: 0.55, b: 0.1 },
+        // Inner arm membrane (strictly between root-elbow and base-inLow)
+        membranePart(wRoot, wElbow, wBase, wInLow, 0.026, 0.9, 0.24, 0.05),
+        // Upper fiery wing web tapering cleanly toward the outer bone tip (no flat rectangle overhang!)
+        membranePart(wElbow, tipMid, wInLow, midIn, 0.024, 1.0, 0.46, 0.08),
+        membranePart(tipMid, wTip, midIn, wMid, 0.022, 1.0, 0.72, 0.18),
+        // Lower fiery wing web tucked tightly between elbow-mid and inLow-low
+        membranePart(wElbow, wMid, wInLow, wLow, 0.022, 0.98, 0.34, 0.06),
+        // Glowing outer scalloped edge veins uniting tip -> mid -> low
+        segPart(...wTip, ...wMid, 0.032, 0.032, 1.0, 0.86, 0.3, 0.02),
+        segPart(...wMid, ...wLow, 0.028, 0.028, 1.0, 0.62, 0.14, 0.02),
+      );
+    }
+    return mergeBoxParts(parts);
+  }
+  return null;
+}
+
 function makeBossCleaverGeo(): THREE.BufferGeometry {
   return mergeBoxParts([
     { x: 0.42, y: -0.02, z: 0.0, w: 0.08, h: 0.28, d: 0.07, shade: 0.55, r: 0.36, g: 0.24, b: 0.15 }, // handle
@@ -1112,11 +1532,43 @@ function makeBossCleaverGeo(): THREE.BufferGeometry {
   ]);
 }
 
-function makeOverlordBladeGeo(): THREE.BufferGeometry {
+function makeMatriarchStaffGeo(): THREE.BufferGeometry {
+  // Shaded living bone plague scepter held angled slightly forward-outward so her 6-eyed face stays clearly visible
   return mergeBoxParts([
-    { x: 0.42, y: -0.02, z: 0.0, w: 0.08, h: 0.3, d: 0.07, shade: 0.6, r: 0.18, g: 0.14, b: 0.14 }, // obsidian hilt
-    { x: 0.56, y: 0.26, z: 0.0, w: 0.22, h: 0.56, d: 0.05, shade: 1.0, r: 0.96, g: 0.32, b: 0.08 }, // molten blade
-    { x: 0.66, y: 0.26, z: 0.0, w: 0.06, h: 0.56, d: 0.056, shade: 1.0, r: 1.0, g: 0.86, b: 0.28 }, // white-hot edge
+    segPart(0.46, -0.34, 0.1, 0.58, 0.46, 0.18, 0.068, 0.068, 0.68, 0.72, 0.56, 0.03), // main bone shaft
+    { x: 0.45, y: -0.38, z: 0.1, w: 0.095, h: 0.12, d: 0.09, shade: 1, r: 0.34, g: 0.18, b: 0.4 }, // ferrule base
+    // Curved claw prongs cradling the glowing toxic orb
+    segPart(0.58, 0.42, 0.18, 0.56, 0.56, 0.08, 0.045, 0.045, 0.78, 0.84, 0.66),
+    segPart(0.58, 0.42, 0.18, 0.56, 0.56, 0.28, 0.045, 0.045, 0.78, 0.84, 0.66),
+    segPart(0.58, 0.42, 0.18, 0.68, 0.56, 0.18, 0.045, 0.045, 0.78, 0.84, 0.66),
+    // Glowing toxic plague orb lantern
+    { x: 0.59, y: 0.52, z: 0.18, w: 0.16, h: 0.18, d: 0.16, ry: 0.785, shade: 1, r: 0.76, g: 1.0, b: 0.18 },
+    { x: 0.59, y: 0.67, z: 0.18, w: 0.065, h: 0.11, d: 0.065, rx: 0.785, shade: 1, r: 0.96, g: 1.0, b: 0.68 },
+  ]);
+}
+
+function makeOverlordBladeGeo(): THREE.BufferGeometry {
+  // Colossal Hellfire Greatsword angled forward-outward: deep dark obsidian spine makes the blazing molten edge POP!
+  return mergeBoxParts([
+    // Pommel spike & extended obsidian hilt
+    { x: 0.42, y: -0.22, z: 0.14, w: 0.11, h: 0.1, d: 0.11, rz: 0.785, shade: 1, r: 0.9, g: 0.62, b: 0.18 },
+    segPart(0.42, -0.18, 0.14, 0.56, 0.1, 0.16, 0.075, 0.075, 0.12, 0.1, 0.12),
+    // Flared horned obsidian crossguard + glowing jewel
+    { x: 0.56, y: 0.11, z: 0.16, w: 0.4, h: 0.095, d: 0.1, rz: -0.46, shade: 1, r: 0.11, g: 0.09, b: 0.11 },
+    segPart(0.42, 0.19, 0.16, 0.4, 0.32, 0.16, 0.065, 0.065, 0.86, 0.58, 0.18),
+    segPart(0.7, 0.03, 0.16, 0.82, 0.1, 0.16, 0.065, 0.065, 0.86, 0.58, 0.18),
+    { x: 0.56, y: 0.11, z: 0.16, w: 0.085, h: 0.085, d: 0.125, rz: 0.785, shade: 1, r: 1.0, g: 0.9, b: 0.32 },
+    // Deep obsidian blade spine (high contrast!)
+    segPart(0.56, 0.12, 0.16, 0.92, 0.76, 0.2, 0.13, 0.064, 0.08, 0.07, 0.09, 0.02),
+    // Blazing molten orange core channel
+    segPart(0.58, 0.16, 0.16, 0.88, 0.7, 0.2, 0.046, 0.074, 1.0, 0.44, 0.06, 0.02),
+    // Sharp fiery leading & trailing edges
+    segPart(0.64, 0.11, 0.16, 0.98, 0.71, 0.2, 0.066, 0.036, 1.0, 0.32, 0.05, 0.02),
+    segPart(0.69, 0.1, 0.16, 1.02, 0.69, 0.2, 0.038, 0.03, 1.0, 0.88, 0.32, 0.02),
+    segPart(0.5, 0.17, 0.16, 0.82, 0.73, 0.2, 0.05, 0.036, 0.96, 0.24, 0.04, 0.02),
+    // Tapered razor fiery tip
+    segPart(0.91, 0.74, 0.2, 1.07, 1.02, 0.22, 0.085, 0.036, 1.0, 0.62, 0.12, 0.02),
+    segPart(0.99, 0.88, 0.21, 1.13, 1.12, 0.22, 0.042, 0.03, 1.0, 0.95, 0.58, 0.02),
   ]);
 }
 
@@ -1129,7 +1581,7 @@ const EYE_COLORS: Record<ZombieKind, number> = {
   devil: 0xffd60a,
   boss: 0xff2222,
   matriarch: 0xd9ff33,
-  overlord: 0xffb703,
+  overlord: 0xffdd44,
 };
 
 const FEATURE_COLORS: Record<ZombieKind, number> = {
@@ -1140,14 +1592,20 @@ const FEATURE_COLORS: Record<ZombieKind, number> = {
   spitter: 0x84cc16,
   devil: 0x2a0808,
   boss: 0xe5e5e5,
-  matriarch: 0xa3e635,
-  overlord: 0xff6b22,
+  matriarch: 0xffffff,
+  overlord: 0xffffff,
 };
 
 const BOSS_BAR_COLORS: Partial<Record<ZombieKind, number>> = {
   boss: 0xef4444,
   matriarch: 0x84cc16,
   overlord: 0xf97316,
+};
+
+const BOSS_BAR_HEIGHTS: Partial<Record<ZombieKind, number>> = {
+  boss: 4.35,
+  matriarch: 5.05,
+  overlord: 6.0,
 };
 
 const MAX_BOSS_BARS = 6;
@@ -1200,22 +1658,30 @@ export class ZombieBatchRenderer {
         armR: makeInst(makeZombieArmGeo(kind), vMat(), false),
         legL: makeInst(makeZombieLegGeo(kind), vMat(), false),
         legR: makeInst(makeZombieLegGeo(kind), vMat(), false),
-        eyes: makeInst(makeZombieEyesGeo(), bMat(), false),
+        eyes: makeInst(makeZombieEyesGeo(kind), bMat(), false),
         count: 0,
-        headBase: new THREE.Color(def.headColor),
+        // Matriarch & Overlord use full vertex-colored heads (white base lets multi-tone bone/obsidian/gold read crisply)
+        headBase: new THREE.Color(kind === 'matriarch' || kind === 'overlord' ? 0xffffff : def.headColor),
         bodyBase: new THREE.Color(def.bodyColor),
         legBase: new THREE.Color(def.legColor),
         eyeColor: new THREE.Color(EYE_COLORS[kind]),
         featureBase: new THREE.Color(FEATURE_COLORS[kind]),
+        glowBase: new THREE.Color(0xffffff),
       };
 
       const fGeo = makeFeatureGeo(kind);
       if (fGeo) {
-        const emissive = kind === 'bloater' || kind === 'spitter' || kind === 'matriarch' || kind === 'overlord';
+        const emissive = kind === 'bloater' || kind === 'spitter';
         batch.feature = makeInst(fGeo, emissive ? bMat() : vMat(), kind === 'devil' || isBossKind(kind));
+      }
+      const gGeo = makeGlowGeo(kind);
+      if (gGeo) {
+        batch.glow = makeInst(gGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true }), false);
       }
       if (kind === 'boss') {
         batch.weapon = makeInst(makeBossCleaverGeo(), vMat(), true);
+      } else if (kind === 'matriarch') {
+        batch.weapon = makeInst(makeMatriarchStaffGeo(), vMat(), true);
       } else if (kind === 'overlord') {
         batch.weapon = makeInst(
           makeOverlordBladeGeo(),
@@ -1477,12 +1943,12 @@ export class ZombieBatchRenderer {
 
       const sx =
         def.scale *
-        (z.kind === 'runner' ? 0.85 : z.kind === 'bloater' || z.kind === 'matriarch' ? 1.24 : 1) *
+        (z.kind === 'runner' ? 0.85 : z.kind === 'bloater' ? 1.24 : z.kind === 'matriarch' ? 1.06 : 1) *
         pulse *
         (flinch ? 1.07 : 1);
       const sy =
         def.scale *
-        (z.kind === 'bloater' || z.kind === 'matriarch' ? 0.96 : 1) *
+        (z.kind === 'bloater' ? 0.96 : z.kind === 'matriarch' ? 1.04 : z.kind === 'overlord' ? 1.06 : 1) *
         pulse *
         (flinch ? 0.92 : 1) *
         extraSquashY;
@@ -1499,17 +1965,26 @@ export class ZombieBatchRenderer {
       d.updateMatrix();
       this.rootMatrix.copy(d.matrix);
 
-      const setPart = (mesh: THREE.InstancedMesh, px: number, py: number, pz: number, rx: number, ry: number, rz: number) => {
+      const setPart = (
+        mesh: THREE.InstancedMesh,
+        px: number,
+        py: number,
+        pz: number,
+        rx: number,
+        ry: number,
+        rz: number,
+        ps = 1,
+      ) => {
         d.position.set(px, py, pz);
         d.rotation.set(rx, ry, rz);
-        d.scale.set(1, 1, 1);
+        d.scale.set(ps, ps, ps);
         d.updateMatrix();
         this.partMatrix.copy(d.matrix);
         this.worldMatrix.multiplyMatrices(this.rootMatrix, this.partMatrix);
         mesh.setMatrixAt(idx, this.worldMatrix);
       };
 
-      const armSpreadZ = z.kind === 'brute' || z.kind === 'boss' || z.kind === 'overlord' ? 0.34 : z.kind === 'bloater' || z.kind === 'matriarch' ? 0.31 : 0.26;
+      const armSpreadZ = z.kind === 'brute' || z.kind === 'boss' || z.kind === 'overlord' ? 0.36 : z.kind === 'bloater' || z.kind === 'matriarch' ? 0.31 : 0.26;
       setPart(b.body, 0, 0.64, 0, 0, 0, 0);
       setPart(b.head, 0, 1.05, 0, 0, 0, headRz);
       setPart(b.eyes, 0, 1.05, 0, 0, 0, headRz);
@@ -1518,8 +1993,19 @@ export class ZombieBatchRenderer {
       setPart(b.legL, 0, 0.42, -0.11, 0, 0, swing);
       setPart(b.legR, 0, 0.42, 0.11, 0, 0, -swing);
       if (b.feature) {
-        const headMounted = z.kind === 'devil' || z.kind === 'boss' || z.kind === 'overlord' || z.kind === 'runner';
-        setPart(b.feature, 0, 1.05, 0, 0, 0, headMounted ? headRz : 0);
+        if (z.kind === 'matriarch' || z.kind === 'overlord') {
+          setPart(b.feature, 0, 0.64, 0, 0, 0, 0);
+        } else {
+          const headMounted = z.kind === 'devil' || z.kind === 'boss' || z.kind === 'runner';
+          setPart(b.feature, 0, 1.05, 0, 0, 0, headMounted ? headRz : 0);
+        }
+      }
+      if (b.glow) {
+        const breath =
+          z.kind === 'matriarch'
+            ? 1 + 0.045 * Math.sin(time * 4.2 + z.id * 1.7)
+            : 1 + 0.025 * Math.sin(time * 5.8 + z.id * 1.3);
+        setPart(b.glow, 0, 0.64, 0, 0, 0, 0, breath);
       }
       if (b.weapon) setPart(b.weapon, armRX, 0.78, armSpreadZ, 0, armRRy, armRRz);
 
@@ -1550,9 +2036,18 @@ export class ZombieBatchRenderer {
       if (b.feature) {
         if (z.kind === 'bloater' && z.state === 'fuse' && Math.floor(time * 22) % 2 === 0) {
           b.feature.setColorAt(idx, WHITE);
+        } else if (z.kind === 'matriarch' || z.kind === 'overlord') {
+          setTint(b.feature, b.featureBase);
         } else {
           b.feature.setColorAt(idx, b.featureBase);
         }
+      }
+      if (b.glow) {
+        const rage = z.state === 'windup' || z.state === 'slam' || z.state === 'charge';
+        const hi = z.kind === 'matriarch' ? MATRIARCH_GLOW_HI : OVERLORD_GLOW_HI;
+        const p = 0.5 + 0.5 * Math.sin(time * (z.kind === 'matriarch' ? 4.5 : 6.2) + z.id);
+        TMP_COLOR.copy(b.glowBase).lerp(hi, rage ? 0.8 : 0.25 * p);
+        b.glow.setColorAt(idx, TMP_COLOR);
       }
       if (b.weapon) b.weapon.setColorAt(idx, WHITE);
     }
@@ -1560,6 +2055,7 @@ export class ZombieBatchRenderer {
     for (const b of this.batches.values()) {
       const meshes = [b.head, b.body, b.armL, b.armR, b.legL, b.legR, b.eyes];
       if (b.feature) meshes.push(b.feature);
+      if (b.glow) meshes.push(b.glow);
       if (b.weapon) meshes.push(b.weapon);
       for (const m of meshes) {
         m.count = b.count;
@@ -1577,7 +2073,7 @@ export class ZombieBatchRenderer {
         const ix = boss.prevX + (boss.x - boss.prevX) * alpha;
         const iy = boss.prevY + (boss.y - boss.prevY) * alpha;
         bar.group.visible = true;
-        bar.group.position.set(ix, 4.35, iy);
+        bar.group.position.set(ix, BOSS_BAR_HEIGHTS[boss.kind] ?? 4.35, iy);
         bar.fillMat.color.setHex(BOSS_BAR_COLORS[boss.kind] ?? 0xef4444);
         const frac = Math.max(0.001, boss.hp / Math.max(1, boss.maxHp));
         bar.fill.scale.x = frac;

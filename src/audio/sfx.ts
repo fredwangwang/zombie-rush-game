@@ -16,6 +16,7 @@ export class SoundEngine {
   private volume = 0.65;
   private lastPlayed = new Map<string, number>();
   private flameLoop: FlameLoop | null = null;
+  private unlocked = false;
 
   setVolume(v: number): void {
     this.volume = Math.max(0, Math.min(1, v));
@@ -29,9 +30,18 @@ export class SoundEngine {
     return this.volume;
   }
 
-  /** Call from a user gesture so browsers unlock AudioContext cleanly. */
+  /** Call from a user gesture so browsers (especially iOS Safari) unlock AudioContext cleanly. */
   unlock(): void {
     if (typeof window === 'undefined') return;
+    // iOS 16.4+: play game SFX even when the hardware silent/ring switch is on.
+    try {
+      const nav = navigator as Navigator & { audioSession?: { type: string } };
+      if (nav.audioSession && nav.audioSession.type !== 'playback') {
+        nav.audioSession.type = 'playback';
+      }
+    } catch {
+      // ignore unsupported browsers
+    }
     if (!this.ctx) {
       const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AC) return;
@@ -41,13 +51,33 @@ export class SoundEngine {
         this.master.gain.value = this.volume;
         this.master.connect(this.ctx.destination);
         this.noiseBuf = this.makeNoise(this.ctx, 1.5);
+        this.ctx.addEventListener('statechange', () => {
+          if (this.ctx && this.ctx.state !== 'running') {
+            this.unlocked = false;
+          }
+        });
       } catch {
         this.ctx = null;
         return;
       }
     }
-    if (this.ctx.state === 'suspended') {
+    const state = this.ctx.state as string;
+    if (state === 'closed') return;
+    if (state !== 'running') {
       void this.ctx.resume().catch(() => undefined);
+    }
+    if (!this.unlocked || state !== 'running') {
+      // Play a 1-sample silent buffer inside the gesture to wake iOS WebKit's audio route.
+      try {
+        const silent = this.ctx.createBuffer(1, 1, this.ctx.sampleRate);
+        const src = this.ctx.createBufferSource();
+        src.buffer = silent;
+        src.connect(this.ctx.destination);
+        src.start(0);
+        if (this.ctx.state === 'running') this.unlocked = true;
+      } catch {
+        // ignore
+      }
     }
   }
 

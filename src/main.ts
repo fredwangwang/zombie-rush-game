@@ -124,8 +124,16 @@ function boot(): void {
   sfx.setVolume(prefs.volume);
 
   const unlockAudio = () => sfx.unlock();
-  window.addEventListener('pointerdown', unlockAudio, { passive: true });
-  window.addEventListener('keydown', unlockAudio, { passive: true });
+  const unlockOpts: AddEventListenerOptions = { passive: true, capture: true };
+  window.addEventListener('pointerdown', unlockAudio, unlockOpts);
+  window.addEventListener('pointerup', unlockAudio, unlockOpts);
+  window.addEventListener('touchstart', unlockAudio, unlockOpts);
+  window.addEventListener('touchend', unlockAudio, unlockOpts);
+  window.addEventListener('click', unlockAudio, unlockOpts);
+  window.addEventListener('keydown', unlockAudio, unlockOpts);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) sfx.unlock();
+  });
 
   const renderer = new GameRenderer(canvas, prefs.quality, worldLabels);
   renderer.loadMap(getMap(DEFAULT_SETTINGS.mapId));

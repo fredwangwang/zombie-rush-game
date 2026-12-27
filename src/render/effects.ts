@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { WEAPONS, rangeFor, spreadDegFor } from '../config/weapons';
+import { isBossKind } from '../config/zombies';
 import type { SimEvent, WeaponId } from '../sim/types';
 import type { QualityLevel } from '../storage';
 import type { ShakeTarget } from './camera';
@@ -409,12 +410,13 @@ export class EffectsManager {
         }
 
         case 'zdeath': {
-          const isAcid = e.kind === 'bloater' || e.kind === 'spitter';
-          const col = isAcid ? 0x4d7c0f : 0x881337;
-          const size = e.kind === 'boss' ? 2.4 : e.kind === 'brute' ? 1.25 : 0.82;
+          const isAcid = e.kind === 'bloater' || e.kind === 'spitter' || e.kind === 'matriarch';
+          const isBoss = isBossKind(e.kind);
+          const col = isAcid ? 0x4d7c0f : e.kind === 'overlord' ? 0xb91c1c : 0x881337;
+          const size = isBoss ? 2.4 : e.kind === 'brute' ? 1.25 : 0.82;
           this.spawnDecal(e.x, e.y, size, col, 0.7);
-          camera.addShake(e.kind === 'boss' ? 0.55 : e.kind === 'brute' ? 0.12 : 0.04);
-          const count = Math.max(3, Math.round((e.kind === 'boss' ? 24 : 10) * mult));
+          camera.addShake(isBoss ? 0.55 : e.kind === 'brute' ? 0.12 : 0.04);
+          const count = Math.max(3, Math.round((isBoss ? 24 : 10) * mult));
           for (let i = 0; i < count; i++) {
             const a = Math.random() * Math.PI * 2;
             const spd = 1.8 + Math.random() * 5.0;

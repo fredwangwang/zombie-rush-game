@@ -27,8 +27,27 @@ export const WEAPON_ORDER: readonly WeaponId[] = [
   'railgun',
 ];
 
-export type ZombieKind = 'walker' | 'runner' | 'brute' | 'bloater' | 'spitter' | 'devil' | 'boss';
-export const ZOMBIE_KINDS: readonly ZombieKind[] = ['walker', 'runner', 'brute', 'bloater', 'spitter', 'devil', 'boss'];
+export type ZombieKind =
+  | 'walker'
+  | 'runner'
+  | 'brute'
+  | 'bloater'
+  | 'spitter'
+  | 'devil'
+  | 'boss'
+  | 'matriarch'
+  | 'overlord';
+export const ZOMBIE_KINDS: readonly ZombieKind[] = [
+  'walker',
+  'runner',
+  'brute',
+  'bloater',
+  'spitter',
+  'devil',
+  'boss',
+  'matriarch',
+  'overlord',
+];
 
 export type GameMode = 'survival' | 'deathmatch' | 'test';
 
@@ -220,7 +239,7 @@ export interface Hazard {
 export interface SurvivalState {
   kind: 'survival';
   wave: number;
-  phase: 'rest' | 'active' | 'perk_select';
+  phase: 'rest' | 'active' | 'perk_select' | 'victory';
   restTimer: number;
   perkSelectElapsed: number;
   toSpawn: number;
@@ -229,6 +248,7 @@ export interface SurvivalState {
   killsThisWave: number;
   totalKills: number;
   bossSpawned: boolean;
+  victoryCleared?: boolean;
 }
 
 export interface SurvivalPlayerCheckpoint {
@@ -327,6 +347,7 @@ export type SimEvent =
   | { t: 'thorns'; x: number; y: number; tx: number; ty: number }
   | { t: 'wave'; n: number; boss: boolean }
   | { t: 'waveClear'; n: number }
+  | { t: 'victory'; wave: number }
   | { t: 'unlock'; pid: number; w: WeaponId }
   | { t: 'upgrade'; pid: number; w: WeaponId; lvl: number }
   | { t: 'perkPick'; pid: number; perk: PerkId }

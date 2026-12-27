@@ -207,7 +207,7 @@ export class World implements ViewState {
     this.events = [];
     this.tick++;
     if (this.gameOver) return this.events;
-    if (this.mode.kind === 'survival' && this.mode.phase === 'perk_select') {
+    if (this.mode.kind === 'survival' && (this.mode.phase === 'perk_select' || this.mode.phase === 'victory')) {
       updateSurvival(this, this.mode, DT);
       return this.events;
     }

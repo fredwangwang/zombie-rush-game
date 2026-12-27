@@ -92,6 +92,8 @@ describe('test mode', () => {
       spitter: 0,
       devil: 25,
       boss: 0,
+      matriarch: 0,
+      overlord: 0,
     });
     expect(counts.walker).toBe(10);
     expect(counts.runner).toBe(5);
@@ -101,7 +103,17 @@ describe('test mode', () => {
     const cfg = defaultTestConfig();
     cfg.spawnMode = 'ratio';
     cfg.spawnCount = 20;
-    cfg.ratios = { walker: 50, runner: 25, brute: 0, bloater: 0, spitter: 0, devil: 25, boss: 0 };
+    cfg.ratios = {
+      walker: 50,
+      runner: 25,
+      brute: 0,
+      bloater: 0,
+      spitter: 0,
+      devil: 25,
+      boss: 0,
+      matriarch: 0,
+      overlord: 0,
+    };
 
     const world = makeTestWorld(cfg);
     expect(world.zombies.length).toBe(20);

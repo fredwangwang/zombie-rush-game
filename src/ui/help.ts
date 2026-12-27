@@ -28,6 +28,8 @@ const ZOMBIE_TRAIT_KEY: Record<(typeof ZOMBIE_KINDS)[number], TranslationKey> = 
   spitter: 'help.trait.spitter',
   devil: 'help.trait.devil',
   boss: 'help.trait.boss',
+  matriarch: 'help.trait.matriarch',
+  overlord: 'help.trait.overlord',
 };
 
 function hexColor(c: number): string {

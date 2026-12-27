@@ -149,6 +149,14 @@ function boot(): void {
       sfx.playUiClick();
       session?.forceStartNextWave();
     },
+    onContinueAfterVictory: () => {
+      sfx.playUiClick();
+      session?.continueAfterVictory();
+    },
+    onVictoryQuit: () => {
+      sfx.playUiClick();
+      openMenu();
+    },
   });
 
   const useBroadcast = new URLSearchParams(window.location.search).get('transport') === 'broadcast';

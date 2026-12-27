@@ -47,6 +47,12 @@ describe('snapshot binary codec', () => {
     z1.slow = 1.2;
     const z2 = w.spawnZombie('boss', 7.12, 22.66);
     z2.hp = z2.maxHp * 0.5;
+    const z3 = w.spawnZombie('matriarch', 10.5, 11.5);
+    z3.burn = 1.5;
+    z3.slow = 2.0;
+    const z4 = w.spawnZombie('overlord', 16.5, 12.5);
+    z4.state = 'windup';
+    z4.hurtFlash = 0.1;
 
     const pid = w.newId();
     w.placeables.push({
@@ -86,7 +92,7 @@ describe('snapshot binary codec', () => {
     expect(snap.players[1].armor).toBe(85);
     expect(snap.players[1].armorKind).toBe('thorns');
 
-    expect(snap.zombies.length).toBe(2);
+    expect(snap.zombies.length).toBe(4);
     const dz1 = snap.zombies.find((z) => z.id === z1.id)!;
     expect(dz1.kind).toBe('devil');
     expect(Math.abs(dz1.x - 21.44)).toBeLessThanOrEqual(0.01);
@@ -96,6 +102,14 @@ describe('snapshot binary codec', () => {
 
     const dz2 = snap.zombies.find((z) => z.id === z2.id)!;
     expect(dz2.kind).toBe('boss');
+    const dz3 = snap.zombies.find((z) => z.id === z3.id)!;
+    expect(dz3.kind).toBe('matriarch');
+    expect(dz3.burn).toBe(true);
+    expect(Math.abs(dz3.slow - 2.0)).toBeLessThanOrEqual(0.11);
+    const dz4 = snap.zombies.find((z) => z.id === z4.id)!;
+    expect(dz4.kind).toBe('overlord');
+    expect(dz4.state).toBe('windup');
+    expect(dz4.hurt).toBe(true);
     expect(Math.abs(dz2.hpFrac - 0.5)).toBeLessThanOrEqual(0.02);
 
     expect(snap.placeables.length).toBe(1);

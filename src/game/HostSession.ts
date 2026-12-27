@@ -3,7 +3,7 @@ import { PLAYER } from '../config/balance';
 import { getMap } from '../config/maps';
 import { bonusMaxArmor, type PerkId } from '../config/perks';
 import { WEAPONS } from '../config/weapons';
-import { forceFinishPerkSelect, pickPerk } from '../sim/modes/survival';
+import { continueAfterVictory, forceFinishPerkSelect, pickPerk } from '../sim/modes/survival';
 import { SnapshotEncoder } from '../net/codec';
 import { cleanPlayerName } from '../net/names';
 import {
@@ -648,6 +648,13 @@ export class HostSession implements GameSession {
   forceStartNextWave(): void {
     if (!this.world) return;
     if (forceFinishPerkSelect(this.world) && this.transport.getPeers().length > 0) {
+      this.transport.broadcast(this.encoder.encode(this.world, true), 'unreliable');
+    }
+  }
+
+  continueAfterVictory(): void {
+    if (!this.world) return;
+    if (continueAfterVictory(this.world) && this.transport.getPeers().length > 0) {
       this.transport.broadcast(this.encoder.encode(this.world, true), 'unreliable');
     }
   }

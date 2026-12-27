@@ -1,6 +1,6 @@
 import { SURVIVAL } from '../../config/balance';
 import { RAILGUN_SLOW } from '../../config/weapons';
-import { BOSS_ABILITIES, ZOMBIES } from '../../config/zombies';
+import { BOSS_ABILITIES, isBossKind, MATRIARCH_ABILITIES, OVERLORD_ABILITIES, ZOMBIES } from '../../config/zombies';
 import { DIR_X, DIR_Y } from '../flowfield';
 import { OCC_BARREL, OCC_BARRICADE } from '../grid';
 import type { Placeable, Zombie, ZombieKind } from '../types';
@@ -25,9 +25,8 @@ export function zombieAttackHitFrac(kind: ZombieKind): number {
 }
 
 function zombieMeleeKnockback(kind: ZombieKind): number {
+  if (isBossKind(kind)) return 10.5;
   switch (kind) {
-    case 'boss':
-      return 10.5;
     case 'brute':
       return 8.8;
     case 'devil':
@@ -126,6 +125,64 @@ function fireZombieProjectile(world: World, z: Zombie, tx: number, ty: number): 
   world.emit({ t: 'spit', kind: ranged.kind, x: z.x, y: z.y });
 }
 
+function fireAcidBall(world: World, z: Zombie, tx: number, ty: number, damage: number, speed: number): void {
+  const dx = tx - z.x;
+  const dy = ty - z.y;
+  const dist = Math.max(0.5, Math.hypot(dx, dy));
+  const nx = dx / dist;
+  const ny = dy / dist;
+  const flightTime = Math.min(1.4, dist / speed);
+  world.projectiles.push({
+    id: world.newId(),
+    kind: 'acid',
+    x: z.x + nx * (z.radius + 0.25),
+    y: z.y + ny * (z.radius + 0.25),
+    prevX: z.x,
+    prevY: z.y,
+    z: 1.0,
+    vx: nx * speed,
+    vy: ny * speed,
+    vz: 0.5 * 9 * flightTime - 0.85 / Math.max(0.25, flightTime),
+    life: flightTime + 0.6,
+    owner: -z.id,
+    damage,
+    radius: 0,
+  });
+}
+
+function fireFireballDir(world: World, z: Zombie, angle: number, damage: number, speed: number, range: number): void {
+  const nx = Math.cos(angle);
+  const ny = Math.sin(angle);
+  world.projectiles.push({
+    id: world.newId(),
+    kind: 'fireball',
+    x: z.x + nx * (z.radius + 0.28),
+    y: z.y + ny * (z.radius + 0.28),
+    prevX: z.x,
+    prevY: z.y,
+    z: 0.9,
+    vx: nx * speed,
+    vy: ny * speed,
+    vz: 0,
+    life: range / speed + 0.3,
+    owner: -z.id,
+    damage,
+    radius: 1.65,
+  });
+}
+
+function spawnBossMinions(world: World, z: Zombie, kinds: readonly ZombieKind[]): void {
+  const cap = SURVIVAL.maxAlive + 20;
+  for (let i = 0; i < kinds.length && world.zombies.length < cap; i++) {
+    const a = (i / kinds.length) * Math.PI * 2 + world.rng.range(-0.3, 0.3);
+    const sx = z.x + Math.cos(a) * 1.6;
+    const sy = z.y + Math.sin(a) * 1.6;
+    if (!world.grid.solid(Math.floor(sx), Math.floor(sy))) {
+      world.spawnZombie(kinds[i], sx, sy, 1, 1);
+    }
+  }
+}
+
 function updateBoss(world: World, z: Zombie, dt: number): boolean {
   const target = world.nearestTarget(z.x, z.y);
   if (!target) return false;
@@ -215,18 +272,190 @@ function updateBoss(world: World, z: Zombie, dt: number): boolean {
       z.angle = Math.atan2(dy, dx);
       return true;
     }
-    // Summon minions
-    const cap = SURVIVAL.maxAlive + 20;
-    for (let i = 0; i < BOSS_ABILITIES.summonCount && world.zombies.length < cap; i++) {
-      const a = (i / BOSS_ABILITIES.summonCount) * Math.PI * 2 + world.rng.range(-0.3, 0.3);
-      const sx = z.x + Math.cos(a) * 1.6;
-      const sy = z.y + Math.sin(a) * 1.6;
-      if (!world.grid.solid(Math.floor(sx), Math.floor(sy))) {
-        world.spawnZombie(i % 2 === 0 ? 'runner' : 'walker', sx, sy, 1, 1);
-      }
-    }
+    // Summon walkers only
+    spawnBossMinions(world, z, Array.from({ length: BOSS_ABILITIES.summonCount }, () => 'walker' as ZombieKind));
     world.emit({ t: 'bossRoar', x: z.x, y: z.y });
     z.specialCd = BOSS_ABILITIES.interval;
+  }
+  return false;
+}
+
+function updateMatriarch(world: World, z: Zombie, dt: number): boolean {
+  const target = world.nearestTarget(z.x, z.y);
+  if (!target) return false;
+  const dx = target.x - z.x;
+  const dy = target.y - z.y;
+  const dist = Math.hypot(dx, dy);
+
+  z.specialCd -= dt;
+  if (z.specialCd <= 0) {
+    if (dist <= 4.5) {
+      // Radial acid nova to clear close-range pressure
+      const n = MATRIARCH_ABILITIES.acidNovaCount;
+      const baseAngle = world.rng.range(0, Math.PI * 2);
+      for (let i = 0; i < n; i++) {
+        const a = baseAngle + (i / n) * Math.PI * 2;
+        fireAcidBall(
+          world,
+          z,
+          z.x + Math.cos(a) * 4.5,
+          z.y + Math.sin(a) * 4.5,
+          MATRIARCH_ABILITIES.acidDamage,
+          MATRIARCH_ABILITIES.acidSpeed,
+        );
+      }
+      z.angle = Math.atan2(dy, dx);
+      z.state = 'spit';
+      z.stateTimer = ZOMBIE_SPIT_ANIM;
+      world.emit({ t: 'spit', kind: 'acid', x: z.x, y: z.y });
+      world.emit({ t: 'bossRoar', x: z.x, y: z.y });
+      z.specialCd = MATRIARCH_ABILITIES.interval;
+      return false;
+    }
+
+    const roll = world.rng.next();
+    if (roll < 0.55) {
+      // Targeted acid mortar volley around the target
+      const n = MATRIARCH_ABILITIES.acidVolleyCount;
+      for (let i = 0; i < n; i++) {
+        const ox = i === 0 ? 0 : world.rng.range(-2.6, 2.6);
+        const oy = i === 0 ? 0 : world.rng.range(-2.6, 2.6);
+        fireAcidBall(
+          world,
+          z,
+          target.x + ox,
+          target.y + oy,
+          MATRIARCH_ABILITIES.acidDamage,
+          MATRIARCH_ABILITIES.acidSpeed,
+        );
+      }
+      z.angle = Math.atan2(dy, dx);
+      z.state = 'spit';
+      z.stateTimer = ZOMBIE_SPIT_ANIM;
+      world.emit({ t: 'spit', kind: 'acid', x: z.x, y: z.y });
+      z.specialCd = MATRIARCH_ABILITIES.interval;
+      return false;
+    }
+
+    // Summon spitter & runner only
+    const kinds: ZombieKind[] = Array.from({ length: MATRIARCH_ABILITIES.summonCount }, (_, i) =>
+      i % 2 === 0 ? 'spitter' : 'runner',
+    );
+    spawnBossMinions(world, z, kinds);
+    world.emit({ t: 'bossRoar', x: z.x, y: z.y });
+    z.specialCd = MATRIARCH_ABILITIES.interval;
+  }
+  return false;
+}
+
+function updateOverlord(world: World, z: Zombie, dt: number): boolean {
+  const target = world.nearestTarget(z.x, z.y);
+  if (!target) return false;
+  const dx = target.x - z.x;
+  const dy = target.y - z.y;
+  const dist = Math.hypot(dx, dy);
+  const enrageCd =
+    z.hp < z.maxHp * 0.5 ? OVERLORD_ABILITIES.interval * OVERLORD_ABILITIES.enrageCdMult : OVERLORD_ABILITIES.interval;
+
+  if (z.state === 'windup') {
+    z.angle = Math.atan2(dy, dx);
+    z.stateTimer -= dt;
+    if (z.stateTimer <= 0) {
+      const n = OVERLORD_ABILITIES.novaCount;
+      const baseAngle = z.angle;
+      for (let i = 0; i < n; i++) {
+        fireFireballDir(
+          world,
+          z,
+          baseAngle + (i / n) * Math.PI * 2,
+          OVERLORD_ABILITIES.fireballDamage,
+          OVERLORD_ABILITIES.fireballSpeed,
+          OVERLORD_ABILITIES.fireballRange,
+        );
+      }
+      world.emit({ t: 'spit', kind: 'fireball', x: z.x, y: z.y });
+      world.emit({ t: 'bossRoar', x: z.x, y: z.y });
+      z.state = 'chase';
+      z.specialCd = enrageCd;
+    }
+    return true;
+  }
+
+  if (z.state === 'slam') {
+    z.stateTimer -= dt;
+    if (z.stateTimer <= 0) {
+      world.emit({ t: 'bossSlam', x: z.x, y: z.y, r: OVERLORD_ABILITIES.slamRadius });
+      for (const p of world.players) {
+        if (!world.isTargetable(p)) continue;
+        const pdx = p.x - z.x;
+        const pdy = p.y - z.y;
+        const d = Math.hypot(pdx, pdy);
+        if (d <= OVERLORD_ABILITIES.slamRadius + p.radius) {
+          const nx = d > 1e-4 ? pdx / d : 1;
+          const ny = d > 1e-4 ? pdy / d : 0;
+          const fall = Math.max(0.4, 1 - d / OVERLORD_ABILITIES.slamRadius);
+          world.damagePlayer(p, OVERLORD_ABILITIES.slamDamage * fall, -1, true, z, true, nx * 10.5 * fall, ny * 10.5 * fall);
+        }
+      }
+      for (const pl of world.placeables) {
+        if (pl.hp > 0 && Math.hypot(pl.x - z.x, pl.y - z.y) <= OVERLORD_ABILITIES.slamRadius) {
+          damagePlaceable(world, pl, 260, -1);
+        }
+      }
+      z.state = 'chase';
+      z.specialCd = enrageCd;
+    }
+    return true;
+  }
+
+  z.specialCd -= dt;
+  if (z.specialCd <= 0) {
+    if (dist <= 3.8) {
+      z.state = 'slam';
+      z.stateTimer = OVERLORD_ABILITIES.slamWindup;
+      world.emit({ t: 'bossRoar', x: z.x, y: z.y });
+      return true;
+    }
+    const roll = world.rng.next();
+    if (roll < 0.45) {
+      // Fan volley of fireballs
+      const baseAngle = Math.atan2(dy, dx);
+      const n = OVERLORD_ABILITIES.fanCount;
+      const spread = OVERLORD_ABILITIES.fanSpread;
+      for (let i = 0; i < n; i++) {
+        const offset = n > 1 ? (i / (n - 1) - 0.5) * spread : 0;
+        fireFireballDir(
+          world,
+          z,
+          baseAngle + offset,
+          OVERLORD_ABILITIES.fireballDamage,
+          OVERLORD_ABILITIES.fireballSpeed,
+          OVERLORD_ABILITIES.fireballRange,
+        );
+      }
+      z.angle = baseAngle;
+      z.state = 'spit';
+      z.stateTimer = ZOMBIE_SPIT_ANIM;
+      world.emit({ t: 'spit', kind: 'fireball', x: z.x, y: z.y });
+      z.specialCd = enrageCd;
+      return false;
+    }
+    if (roll < 0.72) {
+      // Charge up for radial fireball nova
+      z.state = 'windup';
+      z.stateTimer = OVERLORD_ABILITIES.windupTime;
+      z.angle = Math.atan2(dy, dx);
+      world.emit({ t: 'bossRoar', x: z.x, y: z.y });
+      return true;
+    }
+    // Summon squad including devils
+    const kinds: ZombieKind[] = (['devil', 'devil', 'runner', 'walker'] as ZombieKind[]).slice(
+      0,
+      OVERLORD_ABILITIES.summonCount,
+    );
+    spawnBossMinions(world, z, kinds);
+    world.emit({ t: 'bossRoar', x: z.x, y: z.y });
+    z.specialCd = enrageCd;
   }
   return false;
 }
@@ -321,6 +550,8 @@ export function updateZombies(world: World, dt: number): void {
 
     // Boss special abilities
     if (z.kind === 'boss' && updateBoss(world, z, dt)) continue;
+    if (z.kind === 'matriarch' && updateMatriarch(world, z, dt)) continue;
+    if (z.kind === 'overlord' && updateOverlord(world, z, dt)) continue;
 
     const target = world.nearestTarget(z.x, z.y);
     if (!target) {
@@ -368,7 +599,7 @@ export function updateZombies(world: World, dt: number): void {
 
     const kSpd = Math.hypot(z.vx, z.vy);
     if (z.hurtFlash > 0 || kSpd > 0.6) {
-      moveScale *= z.kind === 'boss' ? 0.85 : z.kind === 'brute' ? 0.35 : 0.08;
+      moveScale *= isBossKind(z.kind) ? 0.85 : z.kind === 'brute' ? 0.35 : 0.08;
     }
     if (z.state === 'attack') {
       // Plant/slow down while executing melee swing so the windup and lunge read clearly

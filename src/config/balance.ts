@@ -89,36 +89,52 @@ export const SURVIVAL = {
   firstRest: 3,
   maxAlive: 120,
   bossEvery: 10,
+  victoryWave: 30,
 };
 
-/** Wave n (1-based): total zombie count. */
+/** Boss roster spawned on a survival boss wave (empty on non-boss waves). */
+export function bossWaveRoster(wave: number): ZombieKind[] {
+  if (wave <= 0 || wave % SURVIVAL.bossEvery !== 0) return [];
+  if (wave < 20) return ['boss'];
+  if (wave < 30) return ['boss', 'matriarch'];
+  return ['boss', 'matriarch', 'overlord'];
+}
+
+/** Wave n (1-based): total zombie count (ramps sharply after wave 30). */
 export function waveCount(n: number, players: number): number {
-  const base = 8 + 4 * n + 0.5 * n * n;
+  const over = Math.max(0, n - SURVIVAL.victoryWave);
+  const base = 8 + 4 * n + 0.5 * n * n + over * 35 + over * over * 6;
   return Math.floor(base * (1 + 0.5 * Math.max(0, players - 1)));
 }
 
-/** Seconds between spawns during wave n. */
+/** Seconds between spawns during wave n (compresses further after wave 30). */
 export function spawnInterval(n: number, players: number): number {
-  return Math.max(0.18, 1.15 - 0.055 * n) / (1 + 0.35 * Math.max(0, players - 1));
+  const over = Math.max(0, n - SURVIVAL.victoryWave);
+  const base = over > 0 ? Math.max(0.07, 0.18 - over * 0.02) : Math.max(0.18, 1.15 - 0.055 * n);
+  return base / (1 + 0.35 * Math.max(0, players - 1));
 }
 
-/** HP multiplier for wave n. */
+/** HP multiplier for wave n (steeper curve after wave 30). */
 export function hpScale(n: number): number {
-  return 1 + 0.07 * (n - 1);
+  if (n <= SURVIVAL.victoryWave) return 1 + 0.07 * (n - 1);
+  const base30 = 1 + 0.07 * (SURVIVAL.victoryWave - 1);
+  return base30 * Math.pow(1.1, n - SURVIVAL.victoryWave);
 }
 
 export function speedScale(n: number): number {
-  return Math.min(1.3, 1 + 0.015 * (n - 1));
+  if (n <= SURVIVAL.victoryWave) return Math.min(1.3, 1 + 0.015 * (n - 1));
+  return Math.min(2.0, 1.3 + (n - SURVIVAL.victoryWave) * 0.06);
 }
 
 /** Spawn weights per zombie kind for wave n (boss handled separately). */
 export function waveWeights(n: number): [ZombieKind, number][] {
-  const w: [ZombieKind, number][] = [['walker', 10]];
-  if (n >= 3) w.push(['runner', 3 + n * 0.3]);
-  if (n >= 4) w.push(['bloater', 1.4 + n * 0.05]);
-  if (n >= 5) w.push(['brute', 1 + n * 0.15]);
-  if (n >= 6) w.push(['spitter', 1.5 + n * 0.05]);
-  if (n >= 8) w.push(['devil', 1 + n * 0.1]);
+  const over = Math.max(0, n - SURVIVAL.victoryWave);
+  const w: [ZombieKind, number][] = [['walker', Math.max(2, 10 - over * 0.8)]];
+  if (n >= 3) w.push(['runner', 3 + n * 0.3 + over * 1.1]);
+  if (n >= 4) w.push(['bloater', 1.4 + n * 0.05 + over * 0.6]);
+  if (n >= 5) w.push(['brute', 1 + n * 0.15 + over * 0.9]);
+  if (n >= 6) w.push(['spitter', 1.5 + n * 0.05 + over * 0.8]);
+  if (n >= 8) w.push(['devil', 1 + n * 0.1 + over * 1.2]);
   return w;
 }
 

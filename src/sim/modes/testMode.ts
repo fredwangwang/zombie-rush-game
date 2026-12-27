@@ -1,5 +1,6 @@
 import { PLAYER } from '../../config/balance';
 import { MAX_WEAPON_LEVEL, WEAPONS, maxAmmoFor } from '../../config/weapons';
+import { isBossKind } from '../../config/zombies';
 import { resolveWalls } from '../systems/collision';
 import {
   WEAPON_ORDER,
@@ -25,6 +26,8 @@ const DEFAULT_RATIOS: Record<ZombieKind, number> = {
   spitter: 10,
   devil: 15,
   boss: 0,
+  matriarch: 0,
+  overlord: 0,
 };
 
 export function defaultTestConfig(): TestModeConfig {
@@ -232,7 +235,7 @@ export function spawnTestZombies(world: World, cfg: TestModeConfig): number {
     const jy = world.rng.range(-0.45, 0.45);
     const z = world.spawnZombie(kind, sp.x + jx, sp.y + jy, 1, 1);
     resolveWalls(world.grid, z, z.radius);
-    if (kind === 'boss') {
+    if (isBossKind(kind)) {
       spawnedBoss = true;
       bossX = z.x;
       bossY = z.y;

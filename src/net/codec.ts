@@ -269,7 +269,15 @@ export function encodeSnapshot(state: ViewState, baseline: Map<number, ZombieBas
   // Mode header
   if (state.mode.kind === 'survival') {
     w.u16(state.mode.wave);
-    w.u8(state.mode.phase === 'active' ? 1 : state.mode.phase === 'perk_select' ? 2 : 0);
+    w.u8(
+      state.mode.phase === 'active'
+        ? 1
+        : state.mode.phase === 'perk_select'
+          ? 2
+          : state.mode.phase === 'victory'
+            ? 3
+            : 0,
+    );
     w.u16(Math.round(Math.max(0, state.mode.restTimer) * 10));
     w.u16(Math.round(Math.max(0, state.mode.perkSelectElapsed) * 10));
     w.u16(state.mode.toSpawn);
@@ -358,10 +366,11 @@ export function encodeSnapshot(state: ViewState, baseline: Map<number, ZombieBas
     const qy = quantCoord(z.y);
     const qa = quantAngle(z.angle);
     const qhp = Math.max(1, Math.min(255, Math.round((z.hp / Math.max(1, z.maxHp)) * 255)));
-    const kindIdx = ZOMBIE_KINDS.indexOf(z.kind) & 7;
+    const kindIdx = ZOMBIE_KINDS.indexOf(z.kind) & 15;
     const stateIdx = ZOMBIE_STATES.indexOf(z.state) & 7;
-    const meta = kindIdx | (stateIdx << 3) | (z.hurtFlash > 0 ? 64 : 0) | (z.burn > 0 ? 128 : 0);
-    const qslow = Math.min(255, Math.max(0, Math.round(z.slow * 10)));
+    // Pack kind (4b) + state (3b) + hurtFlash (1b) into meta; burn (1b) shares the high bit of qslow (7b).
+    const meta = kindIdx | (stateIdx << 4) | (z.hurtFlash > 0 ? 128 : 0);
+    const qslow = Math.min(127, Math.max(0, Math.round(z.slow * 10))) | (z.burn > 0 ? 128 : 0);
 
     if (baseline) {
       const prev = baseline.get(z.id);
@@ -477,7 +486,8 @@ export function decodeSnapshot(data: Uint8Array): DecodedSnapshot {
   } else if (!isDm) {
     const wave = r.u16();
     const phaseByte = r.u8();
-    const phase = phaseByte === 1 ? 'active' : phaseByte === 2 ? 'perk_select' : 'rest';
+    const phase =
+      phaseByte === 1 ? 'active' : phaseByte === 2 ? 'perk_select' : phaseByte === 3 ? 'victory' : 'rest';
     const restTimer = r.u16() / 10;
     const perkSelectElapsed = r.u16() / 10;
     const toSpawn = r.u16();
@@ -602,18 +612,18 @@ export function decodeSnapshot(data: Uint8Array): DecodedSnapshot {
     const angle = dequantAngle(r.u8());
     const hpFrac = r.u8() / 255;
     const meta = r.u8();
-    const slow = r.u8() / 10;
+    const slowByte = r.u8();
     zombies.push({
       id,
-      kind: ZOMBIE_KINDS[meta & 7] ?? 'walker',
+      kind: ZOMBIE_KINDS[meta & 15] ?? 'walker',
       x,
       y,
       angle,
       hpFrac,
-      state: ZOMBIE_STATES[(meta >> 3) & 7] ?? 'chase',
-      hurt: (meta & 64) !== 0,
-      burn: (meta & 128) !== 0,
-      slow,
+      state: ZOMBIE_STATES[(meta >> 4) & 7] ?? 'chase',
+      hurt: (meta & 128) !== 0,
+      burn: (slowByte & 128) !== 0,
+      slow: (slowByte & 127) / 10,
     });
   }
 

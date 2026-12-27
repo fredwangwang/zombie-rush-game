@@ -340,6 +340,10 @@ export class ClientSession implements GameSession {
     // Host-only action
   }
 
+  continueAfterVictory(): void {
+    // Host-only action
+  }
+
   dispose(): void {
     for (const u of this.unsubs) u();
     this.unsubs = [];

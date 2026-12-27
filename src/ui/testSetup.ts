@@ -29,9 +29,9 @@ export interface TestSetupProps {
 const COUNT_PRESETS = [0, 5, 10, 20, 50, 100];
 
 const RATIO_PRESETS: Record<'balanced' | 'elites' | 'equal', Record<ZombieKind, number>> = {
-  balanced: { walker: 35, runner: 20, brute: 10, bloater: 10, spitter: 10, devil: 15, boss: 0 },
-  elites: { walker: 0, runner: 10, brute: 25, bloater: 15, spitter: 20, devil: 25, boss: 5 },
-  equal: { walker: 15, runner: 15, brute: 15, bloater: 15, spitter: 15, devil: 15, boss: 10 },
+  balanced: { walker: 35, runner: 20, brute: 10, bloater: 10, spitter: 10, devil: 15, boss: 0, matriarch: 0, overlord: 0 },
+  elites: { walker: 0, runner: 10, brute: 25, bloater: 15, spitter: 20, devil: 25, boss: 5, matriarch: 0, overlord: 0 },
+  equal: { walker: 12, runner: 12, brute: 12, bloater: 12, spitter: 12, devil: 12, boss: 10, matriarch: 9, overlord: 9 },
 };
 
 function updateRatioPreviews(root: HTMLElement, cfg: TestModeConfig): void {

@@ -14,7 +14,7 @@ import {
   type HatStyle,
   type PlayerAppearance,
 } from '../../config/appearance';
-import { BOSS_ABILITIES, ZOMBIES } from '../../config/zombies';
+import { BOSS_ABILITIES, isBossKind, OVERLORD_ABILITIES, ZOMBIES } from '../../config/zombies';
 import { ZOMBIE_SPIT_ANIM, zombieAttackAnim } from '../../sim/systems/zombieAI';
 import { ZOMBIE_KINDS, type Player, type WeaponId, type Zombie, type ZombieKind } from '../../sim/types';
 import { createFlamerBackpack, createWeaponArsenal, type WeaponRigEntry } from './weapons';
@@ -947,7 +947,7 @@ function makeZombieHeadGeo(kind: ZombieKind): THREE.BufferGeometry {
   ];
   if (kind === 'walker' || kind === 'runner') {
     parts.push({ x: -0.02, y: 0.2, z: 0.02, w: 0.32, h: 0.07, d: 0.32, shade: 0.55 }); // ragged hair
-  } else if (kind === 'brute' || kind === 'boss') {
+  } else if (kind === 'brute' || isBossKind(kind)) {
     parts.push(
       { x: 0.02, y: 0.19, z: 0, w: 0.39, h: 0.09, d: 0.39, shade: 0.62 }, // thick brow/plate
       { x: 0.11, y: -0.15, z: 0, w: 0.26, h: 0.12, d: 0.3, shade: 0.65 }, // heavy jaw
@@ -957,7 +957,7 @@ function makeZombieHeadGeo(kind: ZombieKind): THREE.BufferGeometry {
 }
 
 function makeZombieBodyGeo(kind: ZombieKind): THREE.BufferGeometry {
-  if (kind === 'bloater') {
+  if (kind === 'bloater' || kind === 'matriarch') {
     return mergeBoxParts([
       { x: 0, y: 0.02, z: 0, w: 0.36, h: 0.46, d: 0.48, shade: 1.0 }, // wide chest
       { x: 0.12, y: -0.06, z: 0, w: 0.32, h: 0.34, d: 0.42, shade: 1.1 }, // huge bulging belly
@@ -965,7 +965,7 @@ function makeZombieBodyGeo(kind: ZombieKind): THREE.BufferGeometry {
       { x: 0, y: -0.22, z: 0, w: 0.3, h: 0.08, d: 0.42, shade: 0.55 }, // torn waist
     ]);
   }
-  if (kind === 'brute' || kind === 'boss') {
+  if (kind === 'brute' || kind === 'boss' || kind === 'overlord') {
     return mergeBoxParts([
       { x: 0, y: 0.02, z: 0, w: 0.36, h: 0.48, d: 0.54, shade: 1.0 }, // massive torso
       { x: 0.03, y: 0.14, z: 0, w: 0.4, h: 0.26, d: 0.58, shade: 1.08 }, // muscular upper chest
@@ -1000,7 +1000,7 @@ function makeZombieBodyGeo(kind: ZombieKind): THREE.BufferGeometry {
 }
 
 function makeZombieArmGeo(kind: ZombieKind): THREE.BufferGeometry {
-  const thick = kind === 'brute' || kind === 'boss' ? 1.38 : 1.0;
+  const thick = kind === 'brute' || isBossKind(kind) ? 1.38 : 1.0;
   return mergeBoxParts([
     { x: 0.14, y: 0, z: 0, w: 0.28, h: 0.14 * thick, d: 0.14 * thick, shade: 1.0 }, // upper sleeve
     { x: 0.33, y: -0.01, z: 0, w: 0.14, h: 0.12 * thick, d: 0.12 * thick, shade: 0.85 }, // forearm/wrist
@@ -1009,7 +1009,7 @@ function makeZombieArmGeo(kind: ZombieKind): THREE.BufferGeometry {
 }
 
 function makeZombieLegGeo(kind: ZombieKind): THREE.BufferGeometry {
-  const thick = kind === 'brute' || kind === 'boss' ? 1.32 : 1.0;
+  const thick = kind === 'brute' || isBossKind(kind) ? 1.32 : 1.0;
   return mergeBoxParts([
     { x: 0, y: -0.15, z: 0, w: 0.16 * thick, h: 0.3, d: 0.16 * thick, shade: 1.0 },
     { x: 0.025, y: -0.35, z: 0, w: 0.21 * thick, h: 0.13, d: 0.17 * thick, shade: 0.58 }, // boot
@@ -1051,6 +1051,32 @@ function makeFeatureGeo(kind: ZombieKind): THREE.BufferGeometry | null {
       { x: 0.06, y: -0.11, z: 0.32, w: 0.12, h: 0.18, d: 0.1, shade: 0.85 },
     ]);
   }
+  if (kind === 'matriarch') {
+    return mergeBoxParts([
+      // Large glowing plague sacs clustered across back, shoulders, and crown
+      { x: -0.2, y: -0.28, z: -0.14, w: 0.22, h: 0.22, d: 0.22, shade: 1.0 },
+      { x: -0.2, y: -0.28, z: 0.14, w: 0.22, h: 0.22, d: 0.22, shade: 1.05 },
+      { x: -0.16, y: -0.1, z: 0.0, w: 0.24, h: 0.22, d: 0.24, shade: 1.1 },
+      { x: 0.24, y: -0.4, z: 0.0, w: 0.18, h: 0.18, d: 0.24, shade: 0.95 },
+      { x: -0.02, y: 0.25, z: -0.12, w: 0.11, h: 0.12, d: 0.11, shade: 1.05 },
+      { x: -0.02, y: 0.25, z: 0.12, w: 0.11, h: 0.12, d: 0.11, shade: 1.0 },
+    ]);
+  }
+  if (kind === 'overlord') {
+    return mergeBoxParts([
+      // Towering swept demon horns
+      { x: 0.04, y: 0.26, z: -0.17, w: 0.12, h: 0.2, d: 0.11, shade: 0.9 },
+      { x: -0.02, y: 0.42, z: -0.26, w: 0.09, h: 0.2, d: 0.09, shade: 1.05 },
+      { x: 0.06, y: 0.56, z: -0.28, w: 0.07, h: 0.14, d: 0.07, shade: 1.2 },
+      { x: 0.04, y: 0.26, z: 0.17, w: 0.12, h: 0.2, d: 0.11, shade: 0.9 },
+      { x: -0.02, y: 0.42, z: 0.26, w: 0.09, h: 0.2, d: 0.09, shade: 1.05 },
+      { x: 0.06, y: 0.56, z: 0.28, w: 0.07, h: 0.14, d: 0.07, shade: 1.2 },
+      // Glowing molten chest core & shoulder vents
+      { x: 0.23, y: -0.34, z: 0, w: 0.07, h: 0.18, d: 0.18, shade: 1.15 },
+      { x: 0.06, y: -0.1, z: -0.32, w: 0.14, h: 0.2, d: 0.11, shade: 1.05 },
+      { x: 0.06, y: -0.1, z: 0.32, w: 0.14, h: 0.2, d: 0.11, shade: 1.05 },
+    ]);
+  }
   if (kind === 'bloater') {
     return mergeBoxParts([
       // Glowing volatile toxic boils across back & belly
@@ -1086,6 +1112,14 @@ function makeBossCleaverGeo(): THREE.BufferGeometry {
   ]);
 }
 
+function makeOverlordBladeGeo(): THREE.BufferGeometry {
+  return mergeBoxParts([
+    { x: 0.42, y: -0.02, z: 0.0, w: 0.08, h: 0.3, d: 0.07, shade: 0.6, r: 0.18, g: 0.14, b: 0.14 }, // obsidian hilt
+    { x: 0.56, y: 0.26, z: 0.0, w: 0.22, h: 0.56, d: 0.05, shade: 1.0, r: 0.96, g: 0.32, b: 0.08 }, // molten blade
+    { x: 0.66, y: 0.26, z: 0.0, w: 0.06, h: 0.56, d: 0.056, shade: 1.0, r: 1.0, g: 0.86, b: 0.28 }, // white-hot edge
+  ]);
+}
+
 const EYE_COLORS: Record<ZombieKind, number> = {
   walker: 0xfef08a,
   runner: 0xfb923c,
@@ -1094,6 +1128,8 @@ const EYE_COLORS: Record<ZombieKind, number> = {
   spitter: 0xa3e635,
   devil: 0xffd60a,
   boss: 0xff2222,
+  matriarch: 0xd9ff33,
+  overlord: 0xffb703,
 };
 
 const FEATURE_COLORS: Record<ZombieKind, number> = {
@@ -1104,10 +1140,26 @@ const FEATURE_COLORS: Record<ZombieKind, number> = {
   spitter: 0x84cc16,
   devil: 0x2a0808,
   boss: 0xe5e5e5,
+  matriarch: 0xa3e635,
+  overlord: 0xff6b22,
 };
 
+const BOSS_BAR_COLORS: Partial<Record<ZombieKind, number>> = {
+  boss: 0xef4444,
+  matriarch: 0x84cc16,
+  overlord: 0xf97316,
+};
+
+const MAX_BOSS_BARS = 6;
+
+interface BossBar {
+  group: THREE.Group;
+  fill: THREE.Mesh;
+  fillMat: THREE.MeshBasicMaterial;
+}
+
 /**
- * InstancedMesh renderer for all 6 zombie kinds + Boss.
+ * InstancedMesh renderer for all zombie kinds + Bosses.
  * Keeps draw calls constant regardless of zombie count while delivering rich distinct silhouettes.
  */
 export class ZombieBatchRenderer {
@@ -1117,13 +1169,12 @@ export class ZombieBatchRenderer {
   private partMatrix = new THREE.Matrix4();
   private rootMatrix = new THREE.Matrix4();
   private worldMatrix = new THREE.Matrix4();
-  private bossBarGroup: THREE.Group;
-  private bossBarFill: THREE.Mesh;
+  private bossBars: BossBar[] = [];
 
   constructor(shadows: boolean) {
     for (const kind of ZOMBIE_KINDS) {
       const def = ZOMBIES[kind];
-      const cap = kind === 'boss' ? 128 : 256;
+      const cap = isBossKind(kind) ? 128 : 256;
       const makeInst = (geo: THREE.BufferGeometry, mat: THREE.Material, castShadow: boolean) => {
         const mesh = new THREE.InstancedMesh(geo, mat, cap);
         mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -1160,33 +1211,39 @@ export class ZombieBatchRenderer {
 
       const fGeo = makeFeatureGeo(kind);
       if (fGeo) {
-        const emissive = kind === 'bloater' || kind === 'spitter';
-        batch.feature = makeInst(fGeo, emissive ? bMat() : vMat(), kind === 'devil' || kind === 'boss');
+        const emissive = kind === 'bloater' || kind === 'spitter' || kind === 'matriarch' || kind === 'overlord';
+        batch.feature = makeInst(fGeo, emissive ? bMat() : vMat(), kind === 'devil' || isBossKind(kind));
       }
       if (kind === 'boss') {
         batch.weapon = makeInst(makeBossCleaverGeo(), vMat(), true);
+      } else if (kind === 'overlord') {
+        batch.weapon = makeInst(
+          makeOverlordBladeGeo(),
+          new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true }),
+          true,
+        );
       }
 
       this.batches.set(kind, batch);
     }
 
-    // Floating 3D Boss health bar
-    this.bossBarGroup = new THREE.Group();
-    const bg = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.6, 0.28),
-      new THREE.MeshBasicMaterial({ color: 0x111111, side: THREE.DoubleSide }),
-    );
+    // Floating 3D Boss health bars (pooled to support multi-boss waves cleanly)
+    const bgGeo = new THREE.PlaneGeometry(2.6, 0.28);
+    const bgMat = new THREE.MeshBasicMaterial({ color: 0x111111, side: THREE.DoubleSide });
     const fillGeo = new THREE.PlaneGeometry(2.48, 0.18);
     fillGeo.translate(1.24, 0, 0);
-    this.bossBarFill = new THREE.Mesh(
-      fillGeo,
-      new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide }),
-    );
-    this.bossBarFill.position.set(-1.24, 0, 0.01);
-    this.bossBarGroup.add(bg, this.bossBarFill);
-    this.bossBarGroup.rotation.x = -Math.PI * 0.3;
-    this.bossBarGroup.visible = false;
-    this.group.add(this.bossBarGroup);
+    for (let i = 0; i < MAX_BOSS_BARS; i++) {
+      const group = new THREE.Group();
+      const bg = new THREE.Mesh(bgGeo, bgMat);
+      const fillMat = new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide });
+      const fill = new THREE.Mesh(fillGeo, fillMat);
+      fill.position.set(-1.24, 0, 0.01);
+      group.add(bg, fill);
+      group.rotation.x = -Math.PI * 0.3;
+      group.visible = false;
+      this.group.add(group);
+      this.bossBars.push({ group, fill, fillMat });
+    }
   }
 
   setShadows(enabled: boolean): void {
@@ -1199,12 +1256,12 @@ export class ZombieBatchRenderer {
 
   update(zombies: readonly Zombie[], alpha: number, time: number): void {
     for (const b of this.batches.values()) b.count = 0;
-    let activeBoss: Zombie | null = null;
+    const activeBosses: Zombie[] = [];
     const d = this.dummy;
 
     for (const z of zombies) {
       if (z.hp <= 0) continue;
-      if (z.kind === 'boss') activeBoss = z;
+      if (isBossKind(z.kind)) activeBosses.push(z);
       const b = this.batches.get(z.kind);
       if (!b || b.count >= b.capacity) continue;
       const idx = b.count++;
@@ -1232,7 +1289,7 @@ export class ZombieBatchRenderer {
 
       if (z.state === 'attack') {
         const p = Math.max(0, Math.min(1, 1 - z.stateTimer / zombieAttackAnim(z.kind)));
-        if (z.kind === 'boss') {
+        if (z.kind === 'boss' || z.kind === 'overlord') {
           // Mighty overhead cleaver chop + torso twist
           if (p < 0.22) {
             const u = p / 0.22;
@@ -1393,7 +1450,8 @@ export class ZombieBatchRenderer {
           headRz -= 0.42 * snap;
         }
       } else if (z.state === 'slam') {
-        const p = Math.max(0, Math.min(1, 1 - z.stateTimer / BOSS_ABILITIES.slamWindup));
+        const slamDur = z.kind === 'overlord' ? OVERLORD_ABILITIES.slamWindup : BOSS_ABILITIES.slamWindup;
+        const p = Math.max(0, Math.min(1, 1 - z.stateTimer / slamDur));
         if (p < 0.78) {
           const u = p / 0.78;
           attackLeanZ = 0.26 * u;
@@ -1417,8 +1475,17 @@ export class ZombieBatchRenderer {
         armRRy = -0.45;
       }
 
-      const sx = def.scale * (z.kind === 'runner' ? 0.85 : z.kind === 'bloater' ? 1.24 : 1) * pulse * (flinch ? 1.07 : 1);
-      const sy = def.scale * (z.kind === 'bloater' ? 0.96 : 1) * pulse * (flinch ? 0.92 : 1) * extraSquashY;
+      const sx =
+        def.scale *
+        (z.kind === 'runner' ? 0.85 : z.kind === 'bloater' || z.kind === 'matriarch' ? 1.24 : 1) *
+        pulse *
+        (flinch ? 1.07 : 1);
+      const sy =
+        def.scale *
+        (z.kind === 'bloater' || z.kind === 'matriarch' ? 0.96 : 1) *
+        pulse *
+        (flinch ? 0.92 : 1) *
+        extraSquashY;
       const sz = sx;
 
       const hop = Math.abs(Math.sin(z.walkPhase)) * 0.05 * def.scale + extraHop;
@@ -1442,7 +1509,7 @@ export class ZombieBatchRenderer {
         mesh.setMatrixAt(idx, this.worldMatrix);
       };
 
-      const armSpreadZ = z.kind === 'brute' || z.kind === 'boss' ? 0.34 : z.kind === 'bloater' ? 0.31 : 0.26;
+      const armSpreadZ = z.kind === 'brute' || z.kind === 'boss' || z.kind === 'overlord' ? 0.34 : z.kind === 'bloater' || z.kind === 'matriarch' ? 0.31 : 0.26;
       setPart(b.body, 0, 0.64, 0, 0, 0, 0);
       setPart(b.head, 0, 1.05, 0, 0, 0, headRz);
       setPart(b.eyes, 0, 1.05, 0, 0, 0, headRz);
@@ -1451,7 +1518,7 @@ export class ZombieBatchRenderer {
       setPart(b.legL, 0, 0.42, -0.11, 0, 0, swing);
       setPart(b.legR, 0, 0.42, 0.11, 0, 0, -swing);
       if (b.feature) {
-        const headMounted = z.kind === 'devil' || z.kind === 'boss' || z.kind === 'runner';
+        const headMounted = z.kind === 'devil' || z.kind === 'boss' || z.kind === 'overlord' || z.kind === 'runner';
         setPart(b.feature, 0, 1.05, 0, 0, 0, headMounted ? headRz : 0);
       }
       if (b.weapon) setPart(b.weapon, armRX, 0.78, armSpreadZ, 0, armRRy, armRRz);
@@ -1503,15 +1570,20 @@ export class ZombieBatchRenderer {
       }
     }
 
-    if (activeBoss) {
-      const ix = activeBoss.prevX + (activeBoss.x - activeBoss.prevX) * alpha;
-      const iy = activeBoss.prevY + (activeBoss.y - activeBoss.prevY) * alpha;
-      this.bossBarGroup.visible = true;
-      this.bossBarGroup.position.set(ix, 4.35, iy);
-      const frac = Math.max(0.001, activeBoss.hp / Math.max(1, activeBoss.maxHp));
-      this.bossBarFill.scale.x = frac;
-    } else {
-      this.bossBarGroup.visible = false;
+    for (let i = 0; i < this.bossBars.length; i++) {
+      const bar = this.bossBars[i];
+      const boss = activeBosses[i];
+      if (boss) {
+        const ix = boss.prevX + (boss.x - boss.prevX) * alpha;
+        const iy = boss.prevY + (boss.y - boss.prevY) * alpha;
+        bar.group.visible = true;
+        bar.group.position.set(ix, 4.35, iy);
+        bar.fillMat.color.setHex(BOSS_BAR_COLORS[boss.kind] ?? 0xef4444);
+        const frac = Math.max(0.001, boss.hp / Math.max(1, boss.maxHp));
+        bar.fill.scale.x = frac;
+      } else {
+        bar.group.visible = false;
+      }
     }
   }
 }

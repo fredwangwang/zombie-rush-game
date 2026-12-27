@@ -107,9 +107,9 @@ export class SoundEngine {
     return buf;
   }
 
-  private noise(dur: number, filterType: BiquadFilterType, freq: number, q: number, gain: number, endFreq?: number): void {
+  private noise(dur: number, filterType: BiquadFilterType, freq: number, q: number, gain: number, endFreq?: number, delay = 0): void {
     if (!this.ready() || !this.ctx || !this.master || !this.noiseBuf) return;
-    const now = this.ctx.currentTime;
+    const now = this.ctx.currentTime + delay;
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuf;
     const filt = this.ctx.createBiquadFilter();
@@ -433,6 +433,56 @@ export class SoundEngine {
     this.noise(0.45, 'lowpass', 600, 1, 0.26, 150);
   }
 
+  /**
+   * Retro arcade boss-core collapse & victory fanfare (Contra-style chain explosions
+   * followed by an uplifting dual-voice square/triangle triumph melody).
+   */
+  playVictory(): void {
+    if (!this.ready() || !this.throttle('victory', 1500)) return;
+    // Phase 1: rolling core explosions (0.0s .. ~1.15s)
+    const blasts = [0, 0.16, 0.34, 0.54, 0.78];
+    blasts.forEach((delay, i) => {
+      const pitch = 135 - i * 16;
+      const gain = 0.28 + i * 0.03;
+      this.tone('sawtooth', pitch, 28, 0.34, gain, delay);
+      this.noise(0.32, 'lowpass', 950 - i * 110, 0.9, gain * 0.95, 160, delay);
+    });
+    // Final deep core rupture
+    this.tone('triangle', 180, 26, 0.7, 0.36, 0.95);
+    this.noise(0.68, 'lowpass', 1400, 0.7, 0.34, 120, 0.95);
+
+    // Phase 2: classic 8-bit victory fanfare (starts at 1.25s)
+    const t0 = 1.25;
+    const lead: [number, number, number][] = [
+      // [freq, startOffset, duration]
+      [523.25, 0.0, 0.11], // C5
+      [523.25, 0.12, 0.11], // C5
+      [523.25, 0.24, 0.11], // C5
+      [659.25, 0.36, 0.26], // E5
+      [587.33, 0.64, 0.13], // D5
+      [659.25, 0.78, 0.13], // E5
+      [783.99, 0.92, 0.36], // G5
+      [659.25, 1.32, 0.13], // E5
+      [783.99, 1.46, 0.13], // G5
+      [1046.5, 1.6, 0.72], // C6 triumph hold
+    ];
+    const bass: [number, number, number][] = [
+      [130.81, 0.0, 0.32], // C3
+      [164.81, 0.36, 0.26], // E3
+      [196.0, 0.64, 0.26], // G3
+      [261.63, 0.92, 0.36], // C4
+      [196.0, 1.32, 0.26], // G3
+      [261.63, 1.6, 0.72], // C4
+    ];
+    for (const [f, off, dur] of lead) {
+      this.tone('square', f, f, dur, 0.14, t0 + off);
+      this.tone('triangle', f * 0.5, f * 0.5, dur, 0.12, t0 + off);
+    }
+    for (const [f, off, dur] of bass) {
+      this.tone('triangle', f, f, dur, 0.2, t0 + off);
+    }
+  }
+
   playEmpty(): void {
     if (!this.ready() || !this.throttle('empty', 150)) return;
     this.tone('square', 900, 600, 0.025, 0.09);
@@ -509,6 +559,9 @@ export class SoundEngine {
           break;
         case 'bossSlam':
           this.playExplosion(e.r);
+          break;
+        case 'victory':
+          this.playVictory();
           break;
         case 'empty':
           this.playEmpty();

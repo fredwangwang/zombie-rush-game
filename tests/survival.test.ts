@@ -1,7 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { DT, PLAYER, SURVIVAL, waveCount } from '../src/config/balance';
+import {
+  bossWaveRoster,
+  DT,
+  hpScale,
+  PLAYER,
+  spawnInterval,
+  speedScale,
+  SURVIVAL,
+  waveCount,
+} from '../src/config/balance';
 import { arena } from '../src/config/maps/arena';
 import { warehouse } from '../src/config/maps/warehouse';
+import { continueAfterVictory } from '../src/sim/modes/survival';
+import { decodeSnapshot, encodeSnapshot } from '../src/net/codec';
 import { World } from '../src/sim/World';
 import { DEFAULT_SETTINGS, emptyInput } from '../src/sim/types';
 
@@ -454,5 +465,117 @@ describe('survival & deathmatch modes', () => {
     expect(retry.mode.kind === 'survival' && retry.mode.wave).toBe(2);
     expect(retry.mode.kind === 'survival' && retry.mode.phase).toBe('active');
     expect(retry.survivalCheckpoint?.wave).toBe(2);
+  });
+
+  it('spawns escalating boss rosters at waves 10, 20, and 30+', () => {
+    expect(bossWaveRoster(9)).toEqual([]);
+    expect(bossWaveRoster(10)).toEqual(['boss']);
+    expect(bossWaveRoster(20)).toEqual(['boss', 'matriarch']);
+    expect(bossWaveRoster(30)).toEqual(['boss', 'matriarch', 'overlord']);
+    expect(bossWaveRoster(40)).toEqual(['boss', 'matriarch', 'overlord']);
+
+    const checkWaveSpawns = (wave: number, expected: string[]) => {
+      const w = new World({
+        map: warehouse,
+        settings: { ...DEFAULT_SETTINGS, mode: 'survival' },
+        players: [{ id: 1, slot: 0, name: 'P1', group: 0, aimAssist: false }],
+        seed: 70 + wave,
+      });
+      if (w.mode.kind === 'survival') {
+        w.mode.wave = wave;
+        w.mode.phase = 'active';
+        w.mode.waveTotal = 40;
+        w.mode.toSpawn = 20;
+        w.mode.spawnTimer = 999;
+        w.mode.bossSpawned = false;
+      }
+      w.step(new Map());
+      const spawned = w.zombies.map((z) => z.kind).sort();
+      expect(spawned).toEqual([...expected].sort());
+    };
+
+    checkWaveSpawns(10, ['boss']);
+    checkWaveSpawns(20, ['boss', 'matriarch']);
+    checkWaveSpawns(30, ['boss', 'matriarch', 'overlord']);
+  });
+
+  it('gives each boss its distinct summon pool', () => {
+    const triggerSummon = (bossKind: 'boss' | 'matriarch' | 'overlord', seed: number) => {
+      const w = new World({
+        map: warehouse,
+        settings: { ...DEFAULT_SETTINGS, mode: 'survival' },
+        players: [{ id: 1, slot: 0, name: 'P1', group: 0, aimAssist: false }],
+        seed,
+      });
+      // Keep player far enough that close-range slam/nova doesn't override ranged summon roll
+      w.players[0].x = 2.5;
+      w.players[0].y = 14.5;
+      const boss = w.spawnZombie(bossKind, 18.5, 14.5);
+      // Force several summon cycles across RNG rolls
+      const seen = new Set<string>();
+      for (let i = 0; i < 12; i++) {
+        w.zombies = [boss];
+        boss.state = 'chase';
+        boss.specialCd = 0;
+        w.step(new Map());
+        for (const z of w.zombies) {
+          if (z.id !== boss.id) seen.add(z.kind);
+        }
+      }
+      return seen;
+    };
+
+    const bruteSummons = triggerSummon('boss', 11);
+    expect(bruteSummons.size).toBeGreaterThan(0);
+    expect([...bruteSummons].every((k) => k === 'walker')).toBe(true);
+
+    const matriarchSummons = triggerSummon('matriarch', 22);
+    expect(matriarchSummons.has('spitter')).toBe(true);
+    expect(matriarchSummons.has('runner')).toBe(true);
+    expect([...matriarchSummons].every((k) => k === 'spitter' || k === 'runner')).toBe(true);
+
+    const overlordSummons = triggerSummon('overlord', 33);
+    expect(overlordSummons.has('devil')).toBe(true);
+  });
+
+  it('triggers victory phase on clearing wave 30, replicates it, and ramps difficulty steeply after', () => {
+    const w = new World({
+      map: warehouse,
+      settings: { ...DEFAULT_SETTINGS, mode: 'survival' },
+      players: [{ id: 1, slot: 0, name: 'P1', group: 0, aimAssist: false }],
+      seed: 99,
+    });
+    if (w.mode.kind === 'survival') {
+      w.mode.wave = 30;
+      w.mode.phase = 'active';
+      w.mode.toSpawn = 0;
+      w.mode.bossSpawned = true;
+    }
+    w.zombies = [];
+
+    const events = w.step(new Map());
+    expect(events.some((e) => e.t === 'victory' && e.wave === 30)).toBe(true);
+    expect(w.mode.kind === 'survival' && w.mode.phase).toBe('victory');
+
+    // Network codec preserves victory phase
+    const snap = decodeSnapshot(encodeSnapshot(w, null));
+    expect(snap.mode.kind === 'survival' && snap.mode.phase).toBe('victory');
+
+    // World stays paused while waiting for player choice
+    const prevTime = w.time;
+    w.step(new Map());
+    expect(w.time).toBe(prevTime);
+
+    // Continuing transitions to perk_select (since wave 30 grants perks) or rest
+    expect(continueAfterVictory(w)).toBe(true);
+    expect(w.mode.kind === 'survival' && (w.mode.phase === 'perk_select' || w.mode.phase === 'rest')).toBe(true);
+
+    // Post-30 scaling ramps steeply across HP, count, speed, and spawn rate without turning into bullet sponges
+    expect(hpScale(31)).toBeGreaterThan(hpScale(30) * 1.07);
+    expect(hpScale(35)).toBeGreaterThan(hpScale(30) * 1.4);
+    expect(hpScale(35)).toBeLessThan(hpScale(30) * 2);
+    expect(waveCount(32, 1) - waveCount(31, 1)).toBeGreaterThan((waveCount(30, 1) - waveCount(29, 1)) * 1.8);
+    expect(speedScale(35)).toBeGreaterThan(speedScale(30));
+    expect(spawnInterval(35, 1)).toBeLessThan(spawnInterval(30, 1));
   });
 });

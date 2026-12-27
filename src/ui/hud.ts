@@ -279,6 +279,8 @@ export interface HudHooks {
   onOpenTestPanel?: () => void;
   onPickPerk?: (playerId: number, perkId: PerkId) => void;
   onForceStartWave?: () => void;
+  onContinueAfterVictory?: () => void;
+  onVictoryQuit?: () => void;
 }
 
 export class HudView {
@@ -386,7 +388,13 @@ export class HudView {
       } else if (e.t === 'upgrade') {
         this.showBanner(t('hud.upgrade', { w: t(`weapon.${e.w}` as TranslationKey), lvl: e.lvl }), 2.2);
       } else if (e.t === 'wave') {
-        this.showBanner(e.boss ? t('hud.bossIncoming') : t('hud.wave', { n: e.n }), e.boss ? 3.2 : 2.0);
+        if (e.boss) {
+          const key: TranslationKey =
+            e.n >= 30 ? 'hud.bossIncoming30' : e.n >= 20 ? 'hud.bossIncoming20' : 'hud.bossIncoming';
+          this.showBanner(t(key), 3.4);
+        } else {
+          this.showBanner(t('hud.wave', { n: e.n }), 2.0);
+        }
       } else if (e.t === 'waveClear') {
         this.showBanner(t('hud.waveClear', { n: e.n }), 2.2);
       } else if (e.t === 'pickup' && (e.kind === 'armor' || e.kind === 'thorns')) {
@@ -420,7 +428,9 @@ export class HudView {
       const isBoss = m.wave > 0 && m.wave % SURVIVAL.bossEvery === 0;
       this.topTitle.className = `hud-wave-title${isBoss ? ' boss' : ''}`;
       this.topTitle.textContent = m.wave === 0 ? t('mode.survival') : t(isBoss ? 'hud.bossWave' : 'hud.wave', { n: m.wave });
-      if (m.phase === 'perk_select') {
+      if (m.phase === 'victory') {
+        this.topSub.textContent = t('hud.victoryStatus');
+      } else if (m.phase === 'perk_select') {
         this.topSub.textContent = t('hud.perkSelect');
       } else if (m.phase === 'rest') {
         this.topSub.textContent = t('hud.rest', { s: Math.ceil(m.restTimer) });
@@ -501,6 +511,43 @@ export class HudView {
   }
 
   private updatePerkOverlay(state: ViewState, localIds: readonly number[], canForceStart: boolean): void {
+    if (state.mode.kind === 'survival' && state.mode.phase === 'victory') {
+      this.activePerkTarget = null;
+      const m = state.mode;
+      const sig = `victory|${m.wave}|${m.totalKills}|${canForceStart ? 'H' : 'C'}`;
+      if (this.perkOverlayEl.style.display !== 'flex') this.perkOverlayEl.style.display = 'flex';
+      if (sig === this.lastPerkSig) return;
+      this.lastPerkSig = sig;
+
+      const actionsHtml = canForceStart
+        ? `<div class="victory-actions">
+             <button type="button" class="primary" data-btn="victory-continue">${t('victory.continue')}</button>
+             <button type="button" data-btn="victory-lobby">${t('victory.lobby')}</button>
+           </div>`
+        : `<div class="muted" style="margin:6px 0 14px">${t('victory.waitingHost')}</div>
+           <div class="victory-actions">
+             <button type="button" data-btn="victory-lobby">${t('victory.lobby')}</button>
+           </div>`;
+
+      this.perkOverlayEl.innerHTML = `
+        <div class="panel victory-panel">
+          <span class="badge gold">${t('victory.badge')}</span>
+          <h2 class="victory-title">${t('victory.title', { n: m.wave })}</h2>
+          <div class="victory-sub">${t('victory.subtitle')}</div>
+          <div class="victory-stats">${t('victory.kills', { n: m.totalKills })}</div>
+          <div class="victory-warn">${t('victory.warning')}</div>
+          ${actionsHtml}
+        </div>
+      `;
+      this.perkOverlayEl.querySelector('[data-btn="victory-continue"]')?.addEventListener('click', () => {
+        this.hooks.onContinueAfterVictory?.();
+      });
+      this.perkOverlayEl.querySelector('[data-btn="victory-lobby"]')?.addEventListener('click', () => {
+        this.hooks.onVictoryQuit?.();
+      });
+      return;
+    }
+
     if (state.mode.kind !== 'survival' || state.mode.phase !== 'perk_select') {
       if (this.perkOverlayEl.style.display !== 'none') {
         this.perkOverlayEl.style.display = 'none';

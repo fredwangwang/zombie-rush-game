@@ -1,6 +1,7 @@
 import { DEATHMATCH, DROPS } from '../../config/balance';
 import { perkStacks } from '../../config/perks';
 import { WEAPONS, ammoPerCrateFor, maxAmmoFor } from '../../config/weapons';
+import { isBossKind } from '../../config/zombies';
 import { WEAPON_ORDER, type Zombie } from '../types';
 import type { World } from '../World';
 import { hasWeapon, switchWeapon } from './playerSystem';
@@ -8,7 +9,7 @@ import { hasWeapon, switchWeapon } from './playerSystem';
 export function maybeDrop(world: World, z: Zombie): void {
   if (world.settings.mode !== 'survival') return;
   const hasDownOrDead = world.players.length >= 2 && world.players.some((p) => !p.alive || p.downed);
-  if (z.kind === 'boss') {
+  if (isBossKind(z.kind)) {
     world.spawnPickup('ammo', z.x - 0.5, z.y, null, DROPS.pickupLife);
     world.spawnPickup('ammo', z.x + 0.5, z.y, null, DROPS.pickupLife);
     world.spawnPickup('health', z.x, z.y + 0.5, null, DROPS.pickupLife);

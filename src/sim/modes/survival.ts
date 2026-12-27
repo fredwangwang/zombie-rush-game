@@ -1,4 +1,4 @@
-import { PLAYER, SURVIVAL, hpScale, spawnInterval, speedScale, waveCount, waveWeights } from '../../config/balance';
+import { bossWaveRoster, PLAYER, SURVIVAL, hpScale, spawnInterval, speedScale, waveCount, waveWeights } from '../../config/balance';
 import { PERKS, PERK_CATEGORIES, PERK_HOST_FORCE_DELAY, PERK_ORDER, bonusMaxArmor, clonePerks, perkEligible, perkStacks, type PerkId } from '../../config/perks';
 import { WEAPON_ORDER, type Player, type SurvivalCheckpoint, type SurvivalState, type Zombie, type ZombieKind } from '../types';
 import type { World } from '../World';
@@ -16,6 +16,7 @@ export function initSurvival(_world: World): SurvivalState {
     killsThisWave: 0,
     totalKills: 0,
     bossSpawned: false,
+    victoryCleared: false,
   };
 }
 
@@ -99,6 +100,7 @@ export function applySurvivalCheckpoint(world: World, cp: SurvivalCheckpoint): S
     killsThisWave: 0,
     totalKills: cp.totalKills,
     bossSpawned: false,
+    victoryCleared: cp.wave > SURVIVAL.victoryWave,
   };
 }
 
@@ -181,6 +183,10 @@ export function updateSurvival(world: World, m: SurvivalState, dt: number): void
         world.emit({ t: 'pdeath', pid: p.id, x: p.x, y: p.y, killer: -1 });
       }
     }
+  }
+
+  if (m.phase === 'victory') {
+    return;
   }
 
   if (m.phase === 'perk_select') {
@@ -277,16 +283,30 @@ export function updateSurvival(world: World, m: SurvivalState, dt: number): void
     }
     world.survivalCheckpoint = captureSurvivalCheckpoint(world, m.wave + 1);
     world.emit({ t: 'waveClear', n: m.wave });
+    if (m.wave === SURVIVAL.victoryWave && !m.victoryCleared) {
+      m.victoryCleared = true;
+      m.phase = 'victory';
+      world.emit({ t: 'victory', wave: m.wave });
+    }
     return;
   }
 
   if (checkTeamWipe(world)) return;
 
   if (isBossWave && !m.bossSpawned && m.toSpawn <= Math.ceil(m.waveTotal * 0.75)) {
-    const sp = pickZombieSpawn(world);
-    world.spawnZombie('boss', sp.x, sp.y, hpScale(m.wave), speedScale(m.wave));
+    const roster = bossWaveRoster(m.wave);
+    const hp = hpScale(m.wave);
+    const spd = speedScale(m.wave);
+    let roarPos = { x: 0, y: 0 };
+    for (let i = 0; i < roster.length; i++) {
+      const sp = pickZombieSpawn(world);
+      const jx = roster.length > 1 ? world.rng.range(-0.6, 0.6) : 0;
+      const jy = roster.length > 1 ? world.rng.range(-0.6, 0.6) : 0;
+      world.spawnZombie(roster[i], sp.x + jx, sp.y + jy, hp, spd);
+      roarPos = sp;
+    }
     m.bossSpawned = true;
-    world.emit({ t: 'bossRoar', x: sp.x, y: sp.y });
+    world.emit({ t: 'bossRoar', x: roarPos.x, y: roarPos.y });
   }
 
   if (m.toSpawn > 0 && world.zombies.length < SURVIVAL.maxAlive) {
@@ -405,6 +425,19 @@ export function forceFinishPerkSelect(world: World): boolean {
     world.mode.restTimer = 1.5;
     world.mode.perkSelectElapsed = 0;
     world.survivalCheckpoint = captureSurvivalCheckpoint(world, world.mode.wave + 1);
+  }
+  return true;
+}
+
+export function continueAfterVictory(world: World): boolean {
+  if (world.mode.kind !== 'survival' || world.mode.phase !== 'victory') return false;
+  const hasPendingPerks = world.players.some((p) => p.pendingPerks && p.pendingPerks.length > 0);
+  if (hasPendingPerks) {
+    world.mode.phase = 'perk_select';
+    world.mode.perkSelectElapsed = 0;
+  } else {
+    world.mode.phase = 'rest';
+    world.mode.restTimer = 2.0;
   }
   return true;
 }

@@ -12,5 +12,6 @@ export interface GameSession {
   hasBulletLineOfSight(fromX: number, fromY: number, toX: number, toY: number): boolean;
   pickPerk(playerId: number, perkId: PerkId): void;
   forceStartNextWave(): void;
+  continueAfterVictory(): void;
   dispose(): void;
 }

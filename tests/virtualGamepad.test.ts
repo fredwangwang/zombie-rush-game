@@ -205,13 +205,13 @@ describe('mobile auto-aim & fire', () => {
     expect(next.fire).toBe(true);
   });
 
-  it('overrides aim/fire with a normalized target vector while preserving other inputs', () => {
+  it('aims and fires at the target when manual aim is idle, preserving other inputs', () => {
     const base = {
       ...emptyInput(),
       moveX: 0.75,
       moveY: -0.25,
       aimX: 0,
-      aimY: -1,
+      aimY: 0,
       fire: false,
       place: true,
       weaponNext: true,
@@ -230,7 +230,45 @@ describe('mobile auto-aim & fire', () => {
     expect(result.weaponSlot).toBe(3);
     expect(result.strafe).toBe(true);
     expect(base.fire).toBe(false);
-    expect(base.aimY).toBe(-1);
+    expect(base.aimY).toBe(0);
+  });
+
+  it('lets manual aim override the auto-aim direction while AUTO keeps firing', () => {
+    const base = {
+      ...emptyInput(),
+      moveX: 0.75,
+      moveY: -0.25,
+      aimX: 0.6,
+      aimY: -0.8,
+      fire: false,
+      place: true,
+      weaponNext: true,
+      weaponSlot: 3,
+      strafe: true,
+    };
+    const result = applyAutoAimToInput(base, { x: 1, y: 2, alive: true }, [zombie(5, 4, 6)]);
+
+    expect(result.aimX).toBe(0.6);
+    expect(result.aimY).toBe(-0.8);
+    expect(result.fire).toBe(true);
+    expect(result.moveX).toBe(0.75);
+    expect(result.moveY).toBe(-0.25);
+    expect(result.place).toBe(true);
+    expect(result.weaponNext).toBe(true);
+    expect(result.weaponSlot).toBe(3);
+    expect(result.strafe).toBe(true);
+    expect(base.fire).toBe(false);
+  });
+
+  it('treats a single-axis manual aim as an override', () => {
+    const result = applyAutoAimToInput(
+      { ...emptyInput(), aimX: 0.5, aimY: 0 },
+      { x: 1, y: 2, alive: true },
+      [zombie(5, 4, 6)],
+    );
+    expect(result.aimX).toBe(0.5);
+    expect(result.aimY).toBe(0);
+    expect(result.fire).toBe(true);
   });
 
   it('leaves manual input untouched with no live targets or while the player is dead', () => {

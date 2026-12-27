@@ -156,8 +156,9 @@ export function findNearestZombie(
 }
 
 /**
- * Mobile auto-aim: override aim/fire with the nearest living zombie while preserving movement
- * and one-shot buttons. With no target (or while the player is dead) the manual input is untouched.
+ * Mobile auto-aim: aim/fire at the nearest living zombie while preserving movement and
+ * one-shot buttons. An active manual aim vector takes priority over the target direction,
+ * while AUTO keeps auto-firing. With no target (or while the player is dead) input is untouched.
  */
 export function applyAutoAimToInput(
   input: PlayerInput,
@@ -168,6 +169,11 @@ export function applyAutoAimToInput(
   if (!player.alive) return input;
   const target = findNearestZombie(player, zombies, hasLineOfSight);
   if (!target) return input;
+
+  // The right stick is the manual override: keep its direction and only keep AUTO firing.
+  if (input.aimX !== 0 || input.aimY !== 0) {
+    return { ...input, fire: true };
+  }
 
   const dx = target.x - player.x;
   const dy = target.y - player.y;

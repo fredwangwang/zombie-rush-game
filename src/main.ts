@@ -157,6 +157,9 @@ function boot(): void {
       sfx.playUiClick();
       openMenu();
     },
+    onOverlayChange: () => {
+      updateTouchVisibility();
+    },
   });
 
   const useBroadcast = new URLSearchParams(window.location.search).get('transport') === 'broadcast';
@@ -344,7 +347,7 @@ function boot(): void {
     const touchOn = isTouchActive();
     hud.setTouchActive(touchOn);
     const hasKbmLocal = !session || localEntries.some((e) => e.device === 'kbm');
-    virtualGamepad.setVisible(screen === 'playing' && touchOn && hasKbmLocal);
+    virtualGamepad.setVisible(screen === 'playing' && touchOn && hasKbmLocal && !hud.isOverlayOpen());
   };
 
   try {

@@ -172,6 +172,13 @@ interface CornerView {
   ammoEl: HTMLElement;
   slots: HTMLDivElement[];
   perkBarEl: HTMLDivElement;
+  lastPerkHtml: string;
+  lastColor: string;
+  lastHpWidth: string;
+  lastArmorWidth: string;
+  lastArmorTag: string;
+  lastChargeWidth: string;
+  lastStatusColor: string;
 }
 
 function createCornerView(idx: number): CornerView {
@@ -272,6 +279,13 @@ function createCornerView(idx: number): CornerView {
     ammoEl,
     slots,
     perkBarEl,
+    lastPerkHtml: '',
+    lastColor: '',
+    lastHpWidth: '',
+    lastArmorWidth: '',
+    lastArmorTag: '',
+    lastChargeWidth: '',
+    lastStatusColor: '',
   };
 }
 
@@ -281,6 +295,7 @@ export interface HudHooks {
   onForceStartWave?: () => void;
   onContinueAfterVictory?: () => void;
   onVictoryQuit?: () => void;
+  onOverlayChange?: (open: boolean) => void;
 }
 
 export class HudView {
@@ -297,6 +312,7 @@ export class HudView {
   private perkOverlayEl: HTMLDivElement;
   private lastPerkSig = '';
   private activePerkTarget: { pid: number; choices: PerkId[] } | null = null;
+  private overlayOpen = false;
   private hooks: HudHooks;
 
   constructor(root: HTMLElement, hooksOrCb?: HudHooks | (() => void)) {
@@ -360,6 +376,16 @@ export class HudView {
     this.setVisible(false);
   }
 
+  isOverlayOpen(): boolean {
+    return this.overlayOpen;
+  }
+
+  private setOverlayOpen(open: boolean): void {
+    if (this.overlayOpen === open) return;
+    this.overlayOpen = open;
+    this.hooks.onOverlayChange?.(open);
+  }
+
   setVisible(visible: boolean): void {
     this.root.style.display = visible ? 'block' : 'none';
     if (!visible) {
@@ -368,6 +394,7 @@ export class HudView {
       this.perkOverlayEl.style.display = 'none';
       this.activePerkTarget = null;
       this.lastPerkSig = '';
+      this.setOverlayOpen(false);
     }
   }
 
@@ -516,6 +543,7 @@ export class HudView {
       const m = state.mode;
       const sig = `victory|${m.wave}|${m.totalKills}|${canForceStart ? 'H' : 'C'}`;
       if (this.perkOverlayEl.style.display !== 'flex') this.perkOverlayEl.style.display = 'flex';
+      this.setOverlayOpen(true);
       if (sig === this.lastPerkSig) return;
       this.lastPerkSig = sig;
 
@@ -555,6 +583,7 @@ export class HudView {
         this.lastPerkSig = '';
       }
       this.activePerkTarget = null;
+      this.setOverlayOpen(false);
       return;
     }
 
@@ -574,6 +603,7 @@ export class HudView {
 
     const sig = `${pendingLocal?.id ?? 0}|${pendingLocal?.pendingPerks?.join(',') ?? ''}|${done}/${total}|${canForceNow ? 'F' : remainForce}`;
     if (this.perkOverlayEl.style.display !== 'flex') this.perkOverlayEl.style.display = 'flex';
+    this.setOverlayOpen(true);
     if (sig === this.lastPerkSig) return;
     this.lastPerkSig = sig;
 
@@ -652,9 +682,12 @@ export class HudView {
     autoAimOn: boolean,
   ): void {
     const col = appearanceHexColor(p.appearance, p.slot);
-    c.root.style.borderLeftColor = col;
+    if (c.lastColor !== col) {
+      c.lastColor = col;
+      c.root.style.borderLeftColor = col;
+      c.nameEl.style.color = col;
+    }
 
-    c.nameEl.style.color = col;
     if (c.nameEl.textContent !== p.name) c.nameEl.textContent = p.name;
 
     const rightStat = isDm ? t('hud.kills', { n: p.kills }) : t('hud.score', { n: p.score });
@@ -665,23 +698,41 @@ export class HudView {
     const hpPct = Math.max(0, Math.min(100, (p.hp / Math.max(1, p.maxHp)) * 100));
     const hpClass = p.downed ? 'hp-fill down' : hpPct <= 30 ? 'hp-fill low' : 'hp-fill';
     if (c.hpFillEl.className !== hpClass) c.hpFillEl.className = hpClass;
-    c.hpFillEl.style.width = `${hpPct.toFixed(0)}%`;
+    const hpWidth = `${hpPct.toFixed(0)}%`;
+    if (c.lastHpWidth !== hpWidth) {
+      c.lastHpWidth = hpWidth;
+      c.hpFillEl.style.width = hpWidth;
+    }
 
     if (p.armor > 0) {
       const armorPct = Math.max(0, Math.min(100, (p.armor / Math.max(1, p.maxArmor)) * 100));
       const isThorns = p.armorKind === 'thorns';
-      c.armorRowEl.style.display = 'flex';
-      c.armorFillEl.className = isThorns ? 'armor-fill thorns' : 'armor-fill';
-      c.armorFillEl.style.width = `${armorPct.toFixed(0)}%`;
-      c.armorTagEl.className = isThorns ? 'armor-tag thorns' : 'armor-tag';
-      c.armorTagEl.textContent = `${t(isThorns ? 'hud.thorns' : 'hud.armor')} ${Math.ceil(p.armor)}`;
+      if (c.armorRowEl.style.display !== 'flex') c.armorRowEl.style.display = 'flex';
+      const armorClass = isThorns ? 'armor-fill thorns' : 'armor-fill';
+      if (c.armorFillEl.className !== armorClass) c.armorFillEl.className = armorClass;
+      const armorWidth = `${armorPct.toFixed(0)}%`;
+      if (c.lastArmorWidth !== armorWidth) {
+        c.lastArmorWidth = armorWidth;
+        c.armorFillEl.style.width = armorWidth;
+      }
+      const tagClass = isThorns ? 'armor-tag thorns' : 'armor-tag';
+      if (c.armorTagEl.className !== tagClass) c.armorTagEl.className = tagClass;
+      const armorTag = `${t(isThorns ? 'hud.thorns' : 'hud.armor')} ${Math.ceil(p.armor)}`;
+      if (c.lastArmorTag !== armorTag) {
+        c.lastArmorTag = armorTag;
+        c.armorTagEl.textContent = armorTag;
+      }
     } else if (c.armorRowEl.style.display !== 'none') {
       c.armorRowEl.style.display = 'none';
     }
 
     if (p.charge > 0.01) {
-      c.chargeTrackEl.style.display = 'block';
-      c.chargeFillEl.style.width = `${(p.charge * 100).toFixed(0)}%`;
+      if (c.chargeTrackEl.style.display !== 'block') c.chargeTrackEl.style.display = 'block';
+      const chargeWidth = `${(p.charge * 100).toFixed(0)}%`;
+      if (c.lastChargeWidth !== chargeWidth) {
+        c.lastChargeWidth = chargeWidth;
+        c.chargeFillEl.style.width = chargeWidth;
+      }
       const fillClass = p.weapon === 'grenade' ? 'charge-fill grenade' : 'charge-fill';
       if (c.chargeFillEl.className !== fillClass) c.chargeFillEl.className = fillClass;
     } else if (c.chargeTrackEl.style.display !== 'none') {
@@ -704,15 +755,18 @@ export class HudView {
     }
     if (statusText) {
       if (c.statusTextEl.textContent !== statusText) c.statusTextEl.textContent = statusText;
-      c.statusTextEl.style.color = statusColor;
-      c.statusTextEl.hidden = false;
+      if (c.lastStatusColor !== statusColor) {
+        c.lastStatusColor = statusColor;
+        c.statusTextEl.style.color = statusColor;
+      }
+      if (c.statusTextEl.hidden) c.statusTextEl.hidden = false;
     } else if (!c.statusTextEl.hidden) {
       c.statusTextEl.hidden = true;
       c.statusTextEl.textContent = '';
     }
     const autoText = t('hud.autoAimOn');
     if (c.autoEl.textContent !== autoText) c.autoEl.textContent = autoText;
-    c.autoEl.hidden = !autoAimOn;
+    if (c.autoEl.hidden !== !autoAimOn) c.autoEl.hidden = !autoAimOn;
     if (statusText || autoAimOn) {
       if (c.statusEl.style.display !== 'flex') c.statusEl.style.display = 'flex';
     } else if (c.statusEl.style.display !== 'none') {
@@ -753,7 +807,10 @@ export class HudView {
       }
     }
     const perkHtml = badges.join('');
-    if (c.perkBarEl.innerHTML !== perkHtml) {
+    // Compare against the cached raw string, not perkBarEl.innerHTML: browsers serialize
+    // inline hex colors as rgb(...), which would otherwise rebuild the perk bar every frame.
+    if (c.lastPerkHtml !== perkHtml) {
+      c.lastPerkHtml = perkHtml;
       c.perkBarEl.innerHTML = perkHtml;
       c.perkBarEl.style.display = badges.length > 0 ? 'flex' : 'none';
     }

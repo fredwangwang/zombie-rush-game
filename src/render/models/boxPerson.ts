@@ -1054,9 +1054,49 @@ const FUSE_COLOR = new THREE.Color(0xd9ff33);
 const RAGE_COLOR = new THREE.Color(0xff3333);
 const MATRIARCH_GLOW_HI = new THREE.Color(0xf4ff99);
 const OVERLORD_GLOW_HI = new THREE.Color(0xfff0aa);
+const BOSS_GLOW_HI = new THREE.Color(0xff5555);
 const TMP_COLOR = new THREE.Color();
 
 function makeZombieHeadGeo(kind: ZombieKind): THREE.BufferGeometry {
+  if (kind === 'boss') {
+    // Butcher Executioner: hulking stitched corpse skull, riveted iron butcher half-mask, tusks, jammed meat hooks & steel spikes
+    const parts: PartBox[] = [
+      // Massive rotting corpse cranium
+      { x: 0.0, y: 0.03, z: 0, w: 0.39, h: 0.36, d: 0.39, shade: 1, r: 0.56, g: 0.54, b: 0.42 },
+      // Bulging heavy brow ridge & dark socket recess
+      { x: 0.14, y: 0.09, z: 0, w: 0.14, h: 0.08, d: 0.38, rz: -0.1, shade: 1, r: 0.42, g: 0.4, b: 0.32 },
+      // Asymmetric rusted-iron butcher helmet cap & bolted brow band
+      { x: -0.04, y: 0.16, z: 0, w: 0.42, h: 0.13, d: 0.42, rz: 0.06, shade: 1, r: 0.24, g: 0.23, b: 0.25 },
+      { x: 0.03, y: 0.14, z: 0, w: 0.41, h: 0.055, d: 0.43, shade: 1, r: 0.42, g: 0.22, b: 0.16 }, // rusted iron band
+      // Iron rivets along helmet band
+      { x: 0.22, y: 0.14, z: -0.15, w: 0.04, h: 0.04, d: 0.04, shade: 1, r: 0.72, g: 0.72, b: 0.76 },
+      { x: 0.22, y: 0.14, z: 0.15, w: 0.04, h: 0.04, d: 0.04, shade: 1, r: 0.72, g: 0.72, b: 0.76 },
+      { x: 0.22, y: 0.14, z: 0, w: 0.045, h: 0.045, d: 0.045, shade: 1, r: 0.72, g: 0.72, b: 0.76 },
+      // Heavy riveted iron jaw-guard / muzzle cage over lower face (classic butcher nightmare!)
+      { x: 0.12, y: -0.13, z: 0, w: 0.26, h: 0.14, d: 0.34, rz: -0.08, shade: 1, r: 0.22, g: 0.21, b: 0.23 },
+      { x: 0.24, y: -0.12, z: -0.1, w: 0.04, h: 0.12, d: 0.045, shade: 1, r: 0.52, g: 0.52, b: 0.56 },
+      { x: 0.24, y: -0.12, z: 0.0, w: 0.04, h: 0.12, d: 0.045, shade: 1, r: 0.52, g: 0.52, b: 0.56 },
+      { x: 0.24, y: -0.12, z: 0.1, w: 0.04, h: 0.12, d: 0.045, shade: 1, r: 0.52, g: 0.52, b: 0.56 },
+      // Bloody jaw seam & protruding jagged ivory tusks
+      segPart(0.18, -0.07, -0.13, 0.28, 0.0, -0.14, 0.04, 0.04, 0.9, 0.85, 0.7),
+      segPart(0.18, -0.07, 0.13, 0.28, 0.0, 0.14, 0.04, 0.04, 0.9, 0.85, 0.7),
+      // Crossed surgical iron staples on cheek
+      segPart(0.16, 0.01, -0.2, 0.21, -0.05, -0.2, 0.032, 0.032, 0.78, 0.78, 0.82),
+      segPart(0.21, 0.01, -0.2, 0.16, -0.05, -0.2, 0.032, 0.032, 0.78, 0.78, 0.82),
+      // Asymmetric bloody patch across right brow
+      { x: 0.16, y: 0.06, z: 0.14, w: 0.09, h: 0.1, d: 0.1, shade: 1, r: 0.62, g: 0.1, b: 0.1 },
+      // Brutal thick iron spikes & jammed meat-bolt driven straight through the skull!
+      // Left curved iron spike-horn
+      segPart(0.0, 0.19, -0.16, -0.04, 0.34, -0.26, 0.088, 0.088, 0.34, 0.3, 0.28, 0.04),
+      segPart(-0.04, 0.34, -0.26, 0.06, 0.46, -0.3, 0.056, 0.056, 0.68, 0.64, 0.62, 0.04),
+      // Right jagged broken horn / jammed rusty meat hook
+      segPart(0.0, 0.19, 0.16, -0.02, 0.35, 0.25, 0.09, 0.09, 0.34, 0.3, 0.28, 0.04),
+      segPart(-0.02, 0.35, 0.25, 0.09, 0.43, 0.29, 0.054, 0.054, 0.72, 0.16, 0.14, 0.04),
+      // Blood-caked neck collar
+      { x: -0.01, y: -0.18, z: 0, w: 0.38, h: 0.08, d: 0.4, shade: 1, r: 0.38, g: 0.08, b: 0.08 },
+    ];
+    return mergeBoxParts(parts);
+  }
   if (kind === 'matriarch') {
     // Plague Queen: elongated alien carapace skull, jagged bone crown, purple frill, insectoid mandibles
     const parts: PartBox[] = [
@@ -1173,7 +1213,17 @@ function makeZombieBodyGeo(kind: ZombieKind): THREE.BufferGeometry {
       { x: 0, y: -0.22, z: 0, w: 0.3, h: 0.08, d: 0.42, shade: 0.55 }, // torn waist
     ]);
   }
-  if (kind === 'brute' || kind === 'boss') {
+  if (kind === 'boss') {
+    // Hulking hunched butcher torso: massive barrel chest, thick traps, heavy meaty back
+    return mergeBoxParts([
+      { x: 0.0, y: 0.0, z: 0, w: 0.42, h: 0.5, d: 0.58, shade: 1.0 }, // massive torso core
+      { x: 0.04, y: 0.14, z: 0, w: 0.46, h: 0.26, d: 0.64, shade: 1.08 }, // bulging pectoral mass
+      { x: -0.12, y: 0.18, z: 0, w: 0.28, h: 0.26, d: 0.54, rz: 0.18, shade: 0.85 }, // hunched butcher traps/back
+      { x: 0.1, y: -0.08, z: 0, w: 0.36, h: 0.28, d: 0.52, shade: 1.02 }, // thick gut
+      { x: 0, y: -0.22, z: 0, w: 0.4, h: 0.12, d: 0.54, shade: 0.54 }, // heavy waist
+    ]);
+  }
+  if (kind === 'brute') {
     return mergeBoxParts([
       { x: 0, y: 0.02, z: 0, w: 0.36, h: 0.48, d: 0.54, shade: 1.0 }, // massive torso
       { x: 0.03, y: 0.14, z: 0, w: 0.4, h: 0.26, d: 0.58, shade: 1.08 }, // muscular upper chest
@@ -1227,6 +1277,14 @@ function makeZombieArmGeo(kind: ZombieKind): THREE.BufferGeometry {
       { x: 0.48, y: -0.02, z: 0, w: 0.12, h: 0.17, d: 0.18, shade: 0.48 }, // armored fist
     ]);
   }
+  if (kind === 'boss') {
+    // Brutal thick butcher arms with iron shackles & wrapped forearm meat-cleaver grip
+    return mergeBoxParts([
+      { x: 0.14, y: 0.01, z: 0, w: 0.3, h: 0.22, d: 0.22, shade: 1.02 }, // huge bicep
+      { x: 0.34, y: -0.01, z: 0, w: 0.2, h: 0.21, d: 0.21, shade: 0.78 }, // meaty forearm
+      { x: 0.47, y: -0.02, z: 0, w: 0.12, h: 0.17, d: 0.18, shade: 0.55 }, // bloody knuckle fist
+    ]);
+  }
   const thick = kind === 'brute' || isBossKind(kind) ? 1.38 : 1.0;
   return mergeBoxParts([
     { x: 0.14, y: 0, z: 0, w: 0.28, h: 0.14 * thick, d: 0.14 * thick, shade: 1.0 }, // upper sleeve
@@ -1248,6 +1306,14 @@ function makeZombieLegGeo(kind: ZombieKind): THREE.BufferGeometry {
     return mergeBoxParts([
       { x: -0.02, y: -0.15, z: 0, w: 0.19, h: 0.3, d: 0.19, rz: 0.08, shade: 0.9 },
       { x: 0.04, y: -0.35, z: 0, w: 0.24, h: 0.12, d: 0.2, shade: 0.52 },
+    ]);
+  }
+  if (kind === 'boss') {
+    // Pillar-thick butcher legs with iron-banded boots & heavy knee plates
+    return mergeBoxParts([
+      { x: 0, y: -0.14, z: 0, w: 0.24, h: 0.3, d: 0.24, shade: 0.96 },
+      { x: 0.12, y: -0.12, z: 0, w: 0.07, h: 0.12, d: 0.16, shade: 0.6 }, // iron knee guard
+      { x: 0.03, y: -0.35, z: 0, w: 0.3, h: 0.15, d: 0.25, shade: 0.48 }, // heavy iron-toed boot
     ]);
   }
   const thick = kind === 'brute' || isBossKind(kind) ? 1.32 : 1.0;
@@ -1278,6 +1344,13 @@ function makeZombieEyesGeo(kind: ZombieKind): THREE.BufferGeometry {
       { x: 0.21, y: 0.14, z: 0, w: 0.04, h: 0.035, d: 0.06, shade: 1.0 },
     ]);
   }
+  if (kind === 'boss') {
+    // Deep-set furious glaring eyes framed under the bolted iron helmet band
+    return mergeBoxParts([
+      { x: 0.215, y: 0.04, z: -0.095, w: 0.05, h: 0.052, d: 0.09, rx: 0.22, shade: 1.15 },
+      { x: 0.215, y: 0.04, z: 0.095, w: 0.05, h: 0.052, d: 0.09, rx: -0.22, shade: 1.15 },
+    ]);
+  }
   return mergeBoxParts([
     { x: 0.19, y: 0.02, z: -0.08, w: 0.04, h: 0.055, d: 0.068, shade: 1.0 },
     { x: 0.19, y: 0.02, z: 0.08, w: 0.04, h: 0.055, d: 0.068, shade: 1.0 },
@@ -1301,16 +1374,64 @@ function makeFeatureGeo(kind: ZombieKind): THREE.BufferGeometry | null {
     ]);
   }
   if (kind === 'boss') {
-    return mergeBoxParts([
-      // Heavy crown horns
-      { x: 0.04, y: 0.25, z: -0.18, w: 0.11, h: 0.18, d: 0.11, shade: 1.0 },
-      { x: 0.08, y: 0.39, z: -0.24, w: 0.08, h: 0.16, d: 0.08, shade: 1.15 },
-      { x: 0.04, y: 0.25, z: 0.18, w: 0.11, h: 0.18, d: 0.11, shade: 1.0 },
-      { x: 0.08, y: 0.39, z: 0.24, w: 0.08, h: 0.16, d: 0.08, shade: 1.15 },
-      // Spiked shoulder ridges
-      { x: 0.06, y: -0.11, z: -0.32, w: 0.12, h: 0.18, d: 0.1, shade: 0.85 },
-      { x: 0.06, y: -0.11, z: 0.32, w: 0.12, h: 0.18, d: 0.1, shade: 0.85 },
-    ]);
+    // Unified body-centered (0, 0.64, 0) shaded executioner silhouette:
+    // Blood-soaked leather butcher apron, riveted spiked pauldron, massive iron meat hooks jutting from back,
+    // X-shaped harness chains, hanging chains, jammed back cleavers, and surgical chest staples!
+    const parts: PartBox[] = [
+      // Blood-stained heavy leather butcher apron (front bib + hanging lower skirt + fresh crimson splatters!)
+      { x: 0.24, y: 0.0, z: 0, w: 0.065, h: 0.46, d: 0.44, shade: 1, r: 0.3, g: 0.18, b: 0.14 },
+      { x: 0.25, y: -0.34, z: 0, w: 0.06, h: 0.3, d: 0.42, rz: -0.06, shade: 1, r: 0.26, g: 0.14, b: 0.11 },
+      // Fresh crimson blood stains smeared across front apron & hem
+      { x: 0.278, y: -0.06, z: -0.08, w: 0.025, h: 0.26, d: 0.18, shade: 1, r: 0.62, g: 0.07, b: 0.07 },
+      { x: 0.278, y: -0.28, z: 0.06, w: 0.025, h: 0.22, d: 0.2, rz: -0.06, shade: 1, r: 0.56, g: 0.06, b: 0.06 },
+      { x: 0.282, y: -0.44, z: 0, w: 0.024, h: 0.1, d: 0.4, rz: -0.06, shade: 1, r: 0.72, g: 0.08, b: 0.08 },
+      // Exposed rotting ribs / stitched chest wound above apron bib
+      segPart(0.24, 0.23, -0.14, 0.24, 0.13, -0.03, 0.04, 0.04, 0.84, 0.82, 0.7),
+      segPart(0.24, 0.23, 0.14, 0.24, 0.13, 0.03, 0.04, 0.04, 0.84, 0.82, 0.7),
+      // Heavy iron-studded butcher waist belt + buckle + side hanging meat-cleaver sheath straps
+      { x: 0.01, y: -0.2, z: 0, w: 0.44, h: 0.1, d: 0.58, shade: 1, r: 0.16, g: 0.15, b: 0.17 },
+      { x: 0.255, y: -0.2, z: 0, w: 0.07, h: 0.12, d: 0.15, shade: 1, r: 0.58, g: 0.58, b: 0.62 },
+      // Crossed leather & iron harness straps over back and shoulders
+      segPart(0.23, 0.26, -0.22, -0.22, 0.28, -0.2, 0.08, 0.06, 0.24, 0.18, 0.16),
+      segPart(0.23, 0.26, 0.22, -0.22, 0.28, 0.2, 0.08, 0.06, 0.24, 0.18, 0.16),
+      segPart(-0.24, 0.28, -0.2, -0.23, -0.16, 0.2, 0.07, 0.045, 0.34, 0.34, 0.38),
+      segPart(-0.24, 0.28, 0.2, -0.23, -0.16, -0.2, 0.07, 0.045, 0.34, 0.34, 0.38),
+      // Rear bloody hip flaps
+      { x: -0.22, y: -0.34, z: -0.14, w: 0.08, h: 0.26, d: 0.2, rz: 0.16, shade: 1, r: 0.28, g: 0.12, b: 0.1 },
+      { x: -0.22, y: -0.34, z: 0.14, w: 0.08, h: 0.26, d: 0.2, rz: 0.16, shade: 1, r: 0.28, g: 0.12, b: 0.1 },
+      // Massive asymmetric LEFT spiked rusted-iron pauldron (brutal tank shoulder!)
+      { x: 0.02, y: 0.26, z: -0.34, w: 0.36, h: 0.2, d: 0.26, rx: -0.26, shade: 1, r: 0.24, g: 0.22, b: 0.24 },
+      { x: 0.02, y: 0.33, z: -0.36, w: 0.32, h: 0.065, d: 0.24, rx: -0.28, shade: 1, r: 0.48, g: 0.22, b: 0.16 },
+      segPart(0.06, 0.34, -0.38, 0.08, 0.56, -0.5, 0.075, 0.075, 0.62, 0.62, 0.66),
+      segPart(-0.08, 0.32, -0.38, -0.16, 0.52, -0.48, 0.068, 0.068, 0.62, 0.62, 0.66),
+      segPart(0.02, 0.24, -0.46, 0.02, 0.22, -0.62, 0.06, 0.06, 0.62, 0.62, 0.66),
+      // Heavy iron collar cuff & strap on RIGHT shoulder (leaves bloody flesh exposed!)
+      { x: 0.02, y: 0.26, z: 0.31, w: 0.28, h: 0.11, d: 0.18, rx: 0.22, shade: 1, r: 0.28, g: 0.24, b: 0.24 },
+      segPart(0.0, 0.28, 0.36, 0.0, 0.44, 0.44, 0.06, 0.06, 0.62, 0.62, 0.66),
+      // Iron chain hanging from left hip belt
+      { x: -0.02, y: -0.32, z: -0.32, w: 0.055, h: 0.1, d: 0.08, shade: 1, r: 0.5, g: 0.5, b: 0.54 },
+      { x: -0.02, y: -0.41, z: -0.33, w: 0.08, h: 0.1, d: 0.055, shade: 1, r: 0.42, g: 0.42, b: 0.46 },
+      { x: -0.02, y: -0.5, z: -0.32, w: 0.055, h: 0.1, d: 0.08, shade: 1, r: 0.56, g: 0.14, b: 0.14 },
+      // Iron meat-hook racks flaring wide out of the butcher's hunched back (clean wide silhouette!)
+      // Left giant slaughterhouse hook
+      segPart(-0.18, 0.2, -0.24, -0.36, 0.52, -0.44, 0.078, 0.078, 0.34, 0.3, 0.3, 0.05),
+      segPart(-0.36, 0.52, -0.44, -0.34, 0.8, -0.48, 0.064, 0.064, 0.44, 0.42, 0.46, 0.05),
+      segPart(-0.34, 0.8, -0.48, -0.14, 0.86, -0.42, 0.054, 0.054, 0.58, 0.58, 0.62, 0.04),
+      segPart(-0.14, 0.86, -0.42, -0.06, 0.72, -0.38, 0.042, 0.042, 0.78, 0.12, 0.12, 0.04),
+      // Right giant slaughterhouse hook
+      segPart(-0.18, 0.2, 0.24, -0.34, 0.5, 0.42, 0.078, 0.078, 0.34, 0.3, 0.3, 0.05),
+      segPart(-0.34, 0.5, 0.42, -0.32, 0.76, 0.46, 0.064, 0.064, 0.44, 0.42, 0.46, 0.05),
+      segPart(-0.32, 0.76, 0.46, -0.12, 0.82, 0.4, 0.054, 0.054, 0.58, 0.58, 0.62, 0.04),
+      segPart(-0.12, 0.82, 0.4, -0.05, 0.68, 0.36, 0.042, 0.042, 0.78, 0.12, 0.12, 0.04),
+      // Heavy iron chain draped between the two wide back meat hooks!
+      segPart(-0.36, 0.52, -0.44, -0.38, 0.38, 0.0, 0.046, 0.046, 0.54, 0.54, 0.58, 0.04),
+      segPart(-0.38, 0.38, 0.0, -0.34, 0.5, 0.42, 0.046, 0.046, 0.54, 0.54, 0.58, 0.04),
+      // Bloody spare meat cleaver wedged diagonally into his back flesh!
+      segPart(-0.22, 0.14, 0.04, -0.32, 0.42, -0.08, 0.05, 0.05, 0.36, 0.22, 0.14, 0.02), // handle
+      { x: -0.27, y: 0.2, z: 0.0, w: 0.16, h: 0.24, d: 0.036, ry: 0.35, rz: 0.48, shade: 1, r: 0.72, g: 0.74, b: 0.78 }, // embedded blade
+      { x: -0.27, y: 0.16, z: 0.0, w: 0.06, h: 0.24, d: 0.042, ry: 0.35, rz: 0.48, shade: 1, r: 0.76, g: 0.1, b: 0.1 }, // blood edge
+    ];
+    return mergeBoxParts(parts);
   }
   if (kind === 'matriarch') {
     // Unified body-centered (0, 0.64, 0) shaded carapace parts:
@@ -1441,6 +1562,13 @@ function makeFeatureGeo(kind: ZombieKind): THREE.BufferGeometry | null {
 }
 
 function makeGlowGeo(kind: ZombieKind): THREE.BufferGeometry | null {
+  if (kind === 'boss') {
+    // Subtle smoldering crimson heart-wound glow between the ribs
+    return mergeBoxParts([
+      { x: 0.22, y: 0.19, z: 0, w: 0.05, h: 0.12, d: 0.12, rx: 0.785, shade: 1, r: 0.9, g: 0.14, b: 0.1 },
+      { x: 0.23, y: 0.19, z: 0, w: 0.035, h: 0.06, d: 0.06, rx: 0.785, shade: 1, r: 1.0, g: 0.42, b: 0.24 },
+    ]);
+  }
   if (kind === 'matriarch') {
     // Emissive pulsating brood sacs (smooth layered cluster), chest venom core, attached scythe poison tips & spores
     const parts: PartBox[] = [
@@ -1525,10 +1653,27 @@ function makeGlowGeo(kind: ZombieKind): THREE.BufferGeometry | null {
 }
 
 function makeBossCleaverGeo(): THREE.BufferGeometry {
+  // Brutal Executioner Great Cleaver: angled forward-outward so his masked face & bloody apron stay clearly readable
   return mergeBoxParts([
-    { x: 0.42, y: -0.02, z: 0.0, w: 0.08, h: 0.28, d: 0.07, shade: 0.55, r: 0.36, g: 0.24, b: 0.15 }, // handle
-    { x: 0.54, y: 0.22, z: 0.0, w: 0.26, h: 0.48, d: 0.04, shade: 1.0, r: 0.78, g: 0.82, b: 0.88 }, // steel blade
-    { x: 0.65, y: 0.22, z: 0.0, w: 0.07, h: 0.48, d: 0.046, shade: 1.0, r: 0.78, g: 0.12, b: 0.12 }, // bloody edge
+    // Pommel iron ring + wrapped leather handle
+    { x: 0.42, y: -0.2, z: 0.08, w: 0.1, h: 0.1, d: 0.055, rz: 0.785, shade: 1, r: 0.52, g: 0.52, b: 0.56 },
+    segPart(0.42, -0.16, 0.08, 0.58, 0.08, 0.14, 0.08, 0.07, 0.34, 0.22, 0.14),
+    // Riveted dark-iron guard collar
+    { x: 0.58, y: 0.08, z: 0.14, w: 0.2, h: 0.075, d: 0.1, rz: -0.58, shade: 1, r: 0.22, g: 0.2, b: 0.22 },
+    // Massive thick cleaver steel slab sweeping forward
+    segPart(0.62, 0.09, 0.14, 1.06, 0.68, 0.18, 0.29, 0.046, 0.76, 0.79, 0.84, 0.02),
+    // Dark forged spine reinforcement bar along back edge
+    segPart(0.51, 0.16, 0.14, 0.94, 0.74, 0.18, 0.068, 0.064, 0.24, 0.24, 0.28, 0.02),
+    // Wicked butcher hanging-hook spur projecting from the back tip
+    segPart(0.92, 0.73, 0.18, 0.83, 0.87, 0.18, 0.056, 0.042, 0.56, 0.58, 0.62, 0.02),
+    // Gore-soaked crimson leading edge & jagged blood smears along blade belly
+    segPart(0.75, 0.0, 0.14, 1.18, 0.59, 0.18, 0.078, 0.052, 0.78, 0.08, 0.08, 0.02),
+    segPart(0.78, -0.01, 0.14, 1.2, 0.58, 0.18, 0.032, 0.056, 0.95, 0.18, 0.16, 0.02),
+    { x: 0.94, y: 0.36, z: 0.16, w: 0.14, h: 0.2, d: 0.05, rz: -0.64, shade: 1, r: 0.58, g: 0.08, b: 0.08 },
+    // Dark blood-pit cutout / rivet studs on flat face
+    { x: 0.92, y: 0.52, z: 0.17, w: 0.085, h: 0.085, d: 0.056, rz: -0.64, shade: 1, r: 0.16, g: 0.11, b: 0.11 },
+    { x: 0.74, y: 0.26, z: 0.15, w: 0.042, h: 0.042, d: 0.06, shade: 1, r: 0.42, g: 0.42, b: 0.46 },
+    { x: 0.82, y: 0.37, z: 0.16, w: 0.042, h: 0.042, d: 0.06, shade: 1, r: 0.42, g: 0.42, b: 0.46 },
   ]);
 }
 
@@ -1591,7 +1736,7 @@ const FEATURE_COLORS: Record<ZombieKind, number> = {
   bloater: 0xbef264,
   spitter: 0x84cc16,
   devil: 0x2a0808,
-  boss: 0xe5e5e5,
+  boss: 0xffffff,
   matriarch: 0xffffff,
   overlord: 0xffffff,
 };
@@ -1603,7 +1748,7 @@ const BOSS_BAR_COLORS: Partial<Record<ZombieKind, number>> = {
 };
 
 const BOSS_BAR_HEIGHTS: Partial<Record<ZombieKind, number>> = {
-  boss: 4.35,
+  boss: 5.05,
   matriarch: 5.05,
   overlord: 6.0,
 };
@@ -1660,8 +1805,8 @@ export class ZombieBatchRenderer {
         legR: makeInst(makeZombieLegGeo(kind), vMat(), false),
         eyes: makeInst(makeZombieEyesGeo(kind), bMat(), false),
         count: 0,
-        // Matriarch & Overlord use full vertex-colored heads (white base lets multi-tone bone/obsidian/gold read crisply)
-        headBase: new THREE.Color(kind === 'matriarch' || kind === 'overlord' ? 0xffffff : def.headColor),
+        // Bosses use full vertex-colored heads (white base lets multi-tone iron/bone/obsidian/gold read crisply)
+        headBase: new THREE.Color(isBossKind(kind) ? 0xffffff : def.headColor),
         bodyBase: new THREE.Color(def.bodyColor),
         legBase: new THREE.Color(def.legColor),
         eyeColor: new THREE.Color(EYE_COLORS[kind]),
@@ -1993,10 +2138,10 @@ export class ZombieBatchRenderer {
       setPart(b.legL, 0, 0.42, -0.11, 0, 0, swing);
       setPart(b.legR, 0, 0.42, 0.11, 0, 0, -swing);
       if (b.feature) {
-        if (z.kind === 'matriarch' || z.kind === 'overlord') {
+        if (isBossKind(z.kind)) {
           setPart(b.feature, 0, 0.64, 0, 0, 0, 0);
         } else {
-          const headMounted = z.kind === 'devil' || z.kind === 'boss' || z.kind === 'runner';
+          const headMounted = z.kind === 'devil' || z.kind === 'runner';
           setPart(b.feature, 0, 1.05, 0, 0, 0, headMounted ? headRz : 0);
         }
       }
@@ -2004,7 +2149,9 @@ export class ZombieBatchRenderer {
         const breath =
           z.kind === 'matriarch'
             ? 1 + 0.045 * Math.sin(time * 4.2 + z.id * 1.7)
-            : 1 + 0.025 * Math.sin(time * 5.8 + z.id * 1.3);
+            : z.kind === 'boss'
+              ? 1 + 0.05 * Math.sin(time * 3.4 + z.id * 1.1)
+              : 1 + 0.025 * Math.sin(time * 5.8 + z.id * 1.3);
         setPart(b.glow, 0, 0.64, 0, 0, 0, 0, breath);
       }
       if (b.weapon) setPart(b.weapon, armRX, 0.78, armSpreadZ, 0, armRRy, armRRz);
@@ -2036,7 +2183,7 @@ export class ZombieBatchRenderer {
       if (b.feature) {
         if (z.kind === 'bloater' && z.state === 'fuse' && Math.floor(time * 22) % 2 === 0) {
           b.feature.setColorAt(idx, WHITE);
-        } else if (z.kind === 'matriarch' || z.kind === 'overlord') {
+        } else if (isBossKind(z.kind)) {
           setTint(b.feature, b.featureBase);
         } else {
           b.feature.setColorAt(idx, b.featureBase);
@@ -2044,7 +2191,12 @@ export class ZombieBatchRenderer {
       }
       if (b.glow) {
         const rage = z.state === 'windup' || z.state === 'slam' || z.state === 'charge';
-        const hi = z.kind === 'matriarch' ? MATRIARCH_GLOW_HI : OVERLORD_GLOW_HI;
+        const hi =
+          z.kind === 'matriarch'
+            ? MATRIARCH_GLOW_HI
+            : z.kind === 'boss'
+              ? BOSS_GLOW_HI
+              : OVERLORD_GLOW_HI;
         const p = 0.5 + 0.5 * Math.sin(time * (z.kind === 'matriarch' ? 4.5 : 6.2) + z.id);
         TMP_COLOR.copy(b.glowBase).lerp(hi, rage ? 0.8 : 0.25 * p);
         b.glow.setColorAt(idx, TMP_COLOR);

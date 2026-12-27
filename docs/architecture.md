@@ -1,0 +1,45 @@
+# Architecture & Details — Zombie Rush
+
+Detailed module notes, networking/lobby behavior, UI/render specifics, and test inventory split out from `AGENTS.md`.
+
+## Entry & Storage Details
+- `src/main.ts` — App bootstrap, screen state machine (`menu`, lobbies, `lobby-test`, `char-editor`, `playing`, `paused`, `test-panel`, `gameover`, `settings`, `help`, `leaderboard`), input/audio/renderer/session wiring, `VirtualGamepad` visibility & live updates, `F2` live test panel, `F3` debug overlay, `window.__debug`, `?transport=broadcast`, and `#join=CODE` invite hash. Records each completed Survival/Deathmatch run once at the Game Over transition.
+- `src/storage.ts` — `localStorage` prefs (`lang`, `theme`: `'arcade'|'comic'` local-only via `applyTheme`, `quality`, `volume`, `aimAssist`, `touchControls`: `'auto'|'on'|'off'`, per-slot `appearances`, per-slot custom player `names` — `''` falls back to `P1`..`P4`, optional custom PeerJS/TURN), per-map Survival high scores, and the local per-player leaderboard (`zombie-rush:leaderboard:v1`, top 50 per mode, ranked separately: Survival by score/wave, Deathmatch by kills/score; run-id + player-index entry ids make recording idempotent).
+
+## Networking & Names Details
+- `src/game/HostSession.ts` — Authoritative host (up to 4 players), broadcasts JSON `MSG_EVENTS` (reliable) and binary `MSG_SNAPSHOT` at 20Hz (every 3 ticks, unreliable). Every local roster offer's `name` is sanitized (`sanitizePlayerName`, fallback `P{slot+1}`), so custom names sync to all peers and into `PlayerSpec.name`. A blank offer name means "auto": the host assigns `P{slot+1}` from the player's real room slot, so the host is `P1`, the first joiner `P2`, the next `P3` (never every device's local `P1`).
+- `src/game/ClientSession.ts` — Sends binary `MSG_INPUT`, applies snapshots to `SnapshotInterpolator` & `PlayerPredictor`, triggers immediate local muzzle/flame feedback. Only the first accepted `MSG_WELCOME` fires `onWelcome`; later WELCOME acks for local-offer updates (appearance/device changes) only call `onLobbyChange`, so they never bounce the client out of screens like `char-editor`.
+- `src/net/protocol.ts` — `PROTOCOL_VERSION = 1`, message IDs, JSON helpers, binary `encodeInputs` / `decodeInputs`. `LobbyPlayerInfo.localIndex` (optional) is the owning device's local roster index, letting each device show Customize on its own online roster rows.
+- `src/net/names.ts` — `MAX_PLAYER_NAME_LENGTH = 16`, `cleanPlayerName` / `sanitizePlayerName`: trims, collapses whitespace, strips control/invisible format chars, caps by code point (emoji-safe), blank → `P1`..`P4` fallback. Used by storage, lobby offers and the host. `LocalRosterEntry.autoName` marks placeholder names; those offers send `''`, and `main.ts` `syncLocalAutoNames()` copies the host-assigned `P{slot+1}` back onto the device's own rows.
+- `src/net/iceServers.ts` — `buildIceServers(prefs)` RTCIceServer list: Google/Cloudflare/Twilio STUN + built-in free community TURN relay `turn.evan-brass.net` (UDP, TCP, TURN-over-TLS 443; `user`/`password`) + optional custom TURN URLs from settings (comma/whitespace separated, deduped). PeerJS's own default TURN list is dead and `config` replaces it, so never pass a STUN-only config: without the relay only same-LAN/hole-punched peers can connect. UI maps `PeerConnectError.code` to localized timeout / room-not-found / network hints.
+
+## Rendering & UI Details
+- `src/render/Renderer.ts` — Quality presets (`low`/`medium`/`high`), `precompile()` shader warmup on `loadMap`/`setQuality`, scissor/viewport split-screen (`computeViewports`, 1P full / 2P L-R / 3P 2-top+1-bottom / 4P 2×2) with per-pane `GameCamera` & `screenToWorldForPlayer()`, per-player `flamerTimers`, entity mesh maps, viewport-clipped projected DOM world tags tinted by custom appearance color.
+- `src/render/effects.ts` — Exact 3D barrel-tip muzzle alignment (`weaponMuzzleWorldPos` via `ShooterVisualInfo`), thinner tracers, range-scaled flame jets, muzzle flash bursts, ejected brass/shell casings, directional blood & reflected wall/prop sparks, player death blood burst & crimson ring, thorns reflect burst, shockwave rings, scorch/blood decals (`MAX_DECALS = 300`), persistent flash `PointLight`s (`intensity`-modulated, never `visible`-toggled mid-combat) + pinned `warmupGroup`.
+- `src/render/models/boxPerson.ts` — `createPlayerRig`/`applyPlayerAppearance`/`updatePlayerRig` (modular hats, faces, outfit/hat/skin colors, chest gear accents, Kevlar & Thorns armor overlays, two-handed pose, smooth `flamerBlend` hold stance with no per-shot recoil jump, recoil kick, `PLAYER_DEATH_ANIM` backward-collapse death animation & respawn reset) and `ZombieBatchRenderer` (`InstancedMesh` per kind, shaded merged anatomy, glowing eyes, per-kind features, boss cleaver, melee/spit/slam/windup animations, physical hit flinch without white highlight).
+- `src/ui/mainMenu.ts` — Open left-aligned menu over the live 3D map with top-right theme/`?`/language toggles, comic burst emblem, no bottom controls dump, and a `.menu-footer` with GitHub Star / Report an Issue links opening the repo / repo issues in a new tab.
+- `src/ui/lobby.ts` — `.player-row-main`/`.player-row-actions` layout without duplicate local-player badge rows; local player Customize buttons on own online roster rows & appearance color dots; editable `data-name` name inputs on this device's own rows (commit on change/Enter, Escape cancels, persisted to `prefs.names` and pushed via `onRenameLocal` → local offers); `LocalRosterEntry.autoName` marks not-yet-customized placeholder names; keeps `.lobby-panel` scrollTop/focus across re-renders; `sameLobbyView` + `updateLobbyPings` patch ping-only lobby snapshots in place; pasting an invite URL extracts `#join=CODE`/`?join=CODE`/`?room=CODE`, fills the room-code field and immediately joins.
+- `src/ui/styles.css` — Token-driven dual local UI themes via `data-theme="arcade"` (hard-edge dark arcade default) and `data-theme="comic"` (bright comic halftone/ink outline); `:focus-visible` outlines only; `--preview-bg-size` guards single-layer vs dotted preview backgrounds.
+
+## Test Inventory
+### Vitest (`tests/`)
+- `collision.test.ts`, `flowfield.test.ts`, `combo.test.ts`, `survival.test.ts`, `codec.test.ts`
+- `weapons.test.ts` — hitscan, shotgun, railgun pierce, grenade hold-charge scaling & capped throw speed, grenade bounce collisions vs zombies/barrels/barricades/players, explosions, barrel chain, mine delayed trigger & non-chain, player self-blast damage, knockback/stagger, zombie hit-frame melee, cooldown anti-double-shot, staged weapon upgrades, Kevlar & Thorns armor, destructible barricades, indiscriminate devil fireball.
+- `testMode.test.ts` — sandbox weapon levels/loadout, infinite ammo, ratio/random/single zombie spawning, invincibility, codec roundtrip.
+- `appearance.test.ts` — appearance bit-packing, sanitization, P1–P4 presets, randomizer, `PlayerRig` visibility/colors, smooth flamer hold animation.
+- `renderFeedback.test.ts` — no zombie hurt highlight, attack limb animation, client attack timer interpolation, persistent `PointLight`s, split-screen `computeViewports`, player death animation & `pdeath` effects.
+- `virtualGamepad.test.ts` — stick deadzone/fire threshold, touch detection, `auto`/`on`/`off` mode, input merging, nearest-zombie auto-aim target selection/override and wall-occlusion filtering.
+- `determinism.test.ts` — 3000-tick hash check.
+- `netSession.test.ts` — 1 host + 2 clients under latency/loss; only first accepted WELCOME fires `onWelcome`; blank offers get slot-based `P1`/`P2`/`P3` defaults, custom names and later appearance-only updates preserve them, and a freed slot is renumbered for the next blank joiner.
+- `lobbyView.test.ts` — `sameLobbyView` ignores ping-only changes, rebuilds on roster/settings changes.
+- `iceServers.test.ts` — STUN + public TURN relay defaults, custom TURN merging/dedupe.
+- `names.test.ts` — name trimming/control-char stripping, emoji-safe 16 code point cap, fallback handling.
+- `storage.test.ts` — legacy prefs without names migrate to blanks, sanitized/padded names round-trip, `theme` default/round-trip/invalid fallback; leaderboard per-mode ranking, idempotent run recording, sanitization, top-50 caps and clearing.
+
+### Playwright E2E (`e2e/smoke.spec.ts`)
+- Singleplayer (also asserts main-menu GitHub Star / Issue links point at the repo / its issues in a new tab).
+- Fake gamepad co-op.
+- 2-page `?transport=broadcast` networking (default host `P1` / first joiner `P2` in both lobbies, rename joined player, HTML-special characters shown literally on both peers, custom name carried into `PlayerSpec.name`).
+- 390×844 mobile-portrait client lobby test (scroll survives ping broadcasts, own-row Customize opens `char-editor`, appearance swatch round-trip stays in the editor and syncs the new color to both lobbies).
+- Local leaderboard test (seed localStorage records, escape player names, switch mode, two-click clear).
+- Dual-theme test (client toggles `bright comic` via menu and pause screen while host stays on `arcade`, saving `08-comic-*`–`11-comic-*` screenshots).

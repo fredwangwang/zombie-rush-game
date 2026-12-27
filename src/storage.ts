@@ -321,3 +321,32 @@ export function clearLeaderboard(mode?: LeaderboardMode): void {
   }
   writeLeaderboard(loadLeaderboard().filter((entry) => entry.mode !== mode));
 }
+
+const CLIENT_TOKEN_KEY = 'zombie-rush:client-token:v1';
+
+/**
+ * Stable per-browser identifier sent in MSG_HELLO so a player who dropped out
+ * mid-game (e.g. mobile background kill or tab reload) can reconnect and reclaim
+ * their weapon unlocks and score.
+ */
+export function getOrCreateClientToken(): string {
+  try {
+    const existing = localStorage.getItem(CLIENT_TOKEN_KEY)?.trim() ?? '';
+    if (existing.length >= 8 && existing.length <= 64) return existing;
+  } catch {
+    // ignore storage errors
+  }
+  const bytes = new Uint8Array(12);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  const token = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  try {
+    localStorage.setItem(CLIENT_TOKEN_KEY, token);
+  } catch {
+    // ignore storage errors
+  }
+  return token;
+}

@@ -40,6 +40,11 @@ export class SnapshotInterpolator {
     for (const [id, name] of playerNames) this.playerNames.set(id, name);
   }
 
+  /** Sync latest player names when someone joins or reconnects mid-game. */
+  setPlayers(players: readonly { id: number; name: string }[]): void {
+    for (const p of players) this.playerNames.set(p.id, p.name);
+  }
+
   push(snap: DecodedSnapshot): void {
     if (snap.tick <= this.latestTick) return; // ignore out-of-order / duplicate UDP-style packets
     this.latestTick = snap.tick;

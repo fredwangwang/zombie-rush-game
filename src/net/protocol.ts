@@ -46,6 +46,8 @@ export interface LobbySnapshot {
 export interface HelloMsg {
   v: number;
   players: LocalPlayerOffer[];
+  /** Stable per-browser token used to match disconnected players on mid-game reconnect. */
+  clientToken?: string;
 }
 
 export interface WelcomeMsg {

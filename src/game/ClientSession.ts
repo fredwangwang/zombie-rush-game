@@ -62,14 +62,16 @@ export class ClientSession implements GameSession {
   private hooks: ClientHooks;
   private latestView: ViewState | null = null;
   private initialOffers: LocalPlayerOffer[];
+  private readonly clientToken?: string;
   private helloSent = false;
   /** True once the host has accepted this client's initial HELLO. */
   private joined = false;
 
-  constructor(transport: Transport, initialOffers: LocalPlayerOffer[], hooks: ClientHooks = {}) {
+  constructor(transport: Transport, initialOffers: LocalPlayerOffer[], hooks: ClientHooks = {}, clientToken?: string) {
     this.transport = transport;
     this.initialOffers = initialOffers;
     this.hooks = hooks;
+    this.clientToken = clientToken;
 
     this.unsubs.push(
       transport.onPeerJoin((peerId) => {
@@ -108,7 +110,11 @@ export class ClientSession implements GameSession {
   private sendHello(): void {
     if (!this.hostPeerId || this.helloSent) return;
     this.helloSent = true;
-    const msg: HelloMsg = { v: PROTOCOL_VERSION, players: this.initialOffers };
+    const msg: HelloMsg = {
+      v: PROTOCOL_VERSION,
+      players: this.initialOffers,
+      ...(this.clientToken ? { clientToken: this.clientToken } : {}),
+    };
     this.transport.send(this.hostPeerId, encodeJson(MSG_HELLO, msg), 'reliable');
   }
 
@@ -147,6 +153,7 @@ export class ClientSession implements GameSession {
     if (type === MSG_LOBBY) {
       const snap = decodeJson<LobbySnapshot>(data);
       this.lobby = snap;
+      this.interpolator?.setPlayers(snap.players);
       this.hooks.onLobbyChange?.(snap);
       return;
     }

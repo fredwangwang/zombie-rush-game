@@ -226,6 +226,7 @@ export const zh = {
   'toast.roomCodeTaken': '房间码暂时被占用，请稍等几秒再试。',
   'toast.connectNetwork': '网络连接失败：请检查网络（代理/防火墙）后重试。',
   'toast.peerJoined': '新玩家已连接',
+  'toast.peerReconnected': '{name} 已重新连接',
   'toast.testSpawned': '已生成 {n} 只僵尸',
   'toast.testCleared': '已清空场上僵尸',
   'toast.testRefilled': '已恢复满血量、护甲与弹药',

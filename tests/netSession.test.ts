@@ -340,4 +340,252 @@ describe('network HostSession + ClientSession over LoopbackTransport', () => {
     c3.dispose();
     host.dispose();
   });
+
+  it('allows a new player to join mid-game at a spawn point and syncs their name to existing clients', () => {
+    const hub = new LoopbackHub();
+    const host = new HostSession(hub.createEndpoint('host'), 'MID123', { ...DEFAULT_SETTINGS, mode: 'survival', mapId: 'warehouse' });
+    host.setHostLocalPlayers([{ localIndex: 0, name: 'Host', aimAssist: false }]);
+
+    let c1Started = false;
+    const c1 = new ClientSession(
+      hub.createEndpoint('c1'),
+      [{ localIndex: 0, name: 'Alice', aimAssist: false }],
+      { onGameStart: () => { c1Started = true; } },
+      'tok-alice',
+    );
+    hub.connect('host', 'c1');
+    hub.flush();
+
+    host.startGame(42);
+    hub.flush();
+    expect(c1Started).toBe(true);
+
+    // Mid-game join by Bob
+    let c2Welcome: WelcomeMsg | undefined;
+    let c2Started = false;
+    const c2 = new ClientSession(
+      hub.createEndpoint('c2'),
+      [{ localIndex: 0, name: 'Bob', aimAssist: false }],
+      {
+        onWelcome: (m) => { c2Welcome = m; },
+        onGameStart: () => { c2Started = true; },
+      },
+      'tok-bob',
+    );
+    hub.connect('host', 'c2');
+    hub.flush();
+
+    expect(c2Welcome?.ok).toBe(true);
+    expect(c2Started).toBe(true);
+    expect(host.world!.players.length).toBe(3);
+
+    const bobId = c2.localPlayerIds[0];
+    const bob = host.world!.getPlayer(bobId)!;
+    const expectedSpawn = host.world!.grid.playerSpawns[bob.slot % host.world!.grid.playerSpawns.length];
+    expect(bob.name).toBe('Bob');
+    expect(bob.x).toBeCloseTo(expectedSpawn.x, 4);
+    expect(bob.y).toBeCloseTo(expectedSpawn.y, 4);
+    expect(bob.score).toBe(0);
+    expect(bob.unlocked).toBe(1);
+    expect(bob.alive).toBe(true);
+
+    // Advance a few ticks so both clients receive snapshots
+    for (let i = 0; i < 12; i++) {
+      host.stepTick(new Map([[host.localPlayerIds[0], emptyInput()]]));
+      hub.step(DT * 1000);
+      c1.getViewState(DT);
+      c2.getViewState(DT);
+    }
+    hub.flush();
+    const viewOnAlice = c1.getViewState(0.1)!;
+    const bobOnAlice = viewOnAlice.players.find((p) => p.id === bobId);
+    expect(bobOnAlice?.name).toBe('Bob');
+
+    const viewOnBob = c2.getViewState(0.1)!;
+    expect(viewOnBob.players.find((p) => p.id === bobId)?.name).toBe('Bob');
+
+    c1.dispose();
+    c2.dispose();
+    host.dispose();
+  });
+
+  it('restores a disconnected player weapons, unlocks, ammo, score, kills and perks at spawn point on reconnect', () => {
+    const hub = new LoopbackHub();
+    const reconnected: string[] = [];
+    const host = new HostSession(
+      hub.createEndpoint('host'),
+      'REC456',
+      { ...DEFAULT_SETTINGS, mode: 'survival', mapId: 'warehouse' },
+      { onPeerReconnected: (names) => reconnected.push(...names) },
+    );
+    host.setHostLocalPlayers([{ localIndex: 0, name: 'Host', aimAssist: false }]);
+
+    const c1 = new ClientSession(
+      hub.createEndpoint('c1'),
+      [{ localIndex: 0, name: 'Alice', aimAssist: false }],
+      {},
+      'tok-alice-reconnect',
+    );
+    hub.connect('host', 'c1');
+    hub.flush();
+
+    host.startGame(99);
+    hub.flush();
+
+    const origId = c1.localPlayerIds[0];
+    const pBefore = host.world!.getPlayer(origId)!;
+    const origSlot = pBefore.slot;
+    pBefore.x = 20;
+    pBefore.y = 14;
+    pBefore.hp = 35;
+    pBefore.unlocked = 0b1111; // pistol + uzi + shotgun + grenade
+    pBefore.levels[1] = 3;
+    pBefore.levels[2] = 2;
+    pBefore.ammo[1] = 88;
+    pBefore.ammo[2] = 17;
+    pBefore.weapon = 'shotgun';
+    pBefore.score = 12345;
+    pBefore.kills = 42;
+    pBefore.deaths = 1;
+    pBefore.bestCombo = 19;
+    pBefore.perks = { piercing: 2 };
+
+    // Disconnect Alice
+    hub.disconnect('host', 'c1');
+    hub.flush();
+    expect(host.world!.getPlayer(origId)).toBeUndefined();
+
+    // Reconnect Alice with the same token (e.g. reopened share link on phone)
+    let c1bStarted = false;
+    const c1b = new ClientSession(
+      hub.createEndpoint('c1b'),
+      [{ localIndex: 0, name: 'Alice', aimAssist: false }],
+      { onGameStart: () => { c1bStarted = true; } },
+      'tok-alice-reconnect',
+    );
+    hub.connect('host', 'c1b');
+    hub.flush();
+
+    expect(c1bStarted).toBe(true);
+    expect(reconnected).toEqual(['Alice']);
+    expect(c1b.localPlayerIds).toEqual([origId]);
+
+    const pAfter = host.world!.getPlayer(origId)!;
+    const sp = host.world!.grid.playerSpawns[origSlot % host.world!.grid.playerSpawns.length];
+    expect(pAfter.slot).toBe(origSlot);
+    expect(pAfter.x).toBeCloseTo(sp.x, 4);
+    expect(pAfter.y).toBeCloseTo(sp.y, 4);
+    expect(pAfter.alive).toBe(true);
+    expect(pAfter.hp).toBe(pAfter.maxHp);
+    expect(pAfter.invuln).toBeGreaterThan(0);
+    expect(pAfter.unlocked).toBe(0b1111);
+    expect(pAfter.levels[1]).toBe(3);
+    expect(pAfter.levels[2]).toBe(2);
+    expect(pAfter.ammo[0]).toBe(-1); // pistol stays infinite
+    expect(pAfter.ammo[1]).toBe(88);
+    expect(pAfter.ammo[2]).toBe(17);
+    expect(pAfter.weapon).toBe('shotgun');
+    expect(pAfter.score).toBe(12345);
+    expect(pAfter.kills).toBe(42);
+    expect(pAfter.deaths).toBe(1);
+    expect(pAfter.bestCombo).toBe(19);
+    expect(pAfter.perks).toEqual({ piercing: 2 });
+
+    c1.dispose();
+    c1b.dispose();
+    host.dispose();
+  });
+
+  it('treats a duplicate clientToken as a new player while the original owner is still connected', () => {
+    const hub = new LoopbackHub();
+    const host = new HostSession(hub.createEndpoint('host'), 'DUP789', { ...DEFAULT_SETTINGS, mode: 'survival', mapId: 'warehouse' });
+    host.setHostLocalPlayers([{ localIndex: 0, name: 'Host', aimAssist: false }]);
+
+    const tab1 = new ClientSession(hub.createEndpoint('tab1'), [{ localIndex: 0, name: 'Tab1', aimAssist: false }], {}, 'shared-tok');
+    hub.connect('host', 'tab1');
+    hub.flush();
+    host.startGame(7);
+    hub.flush();
+
+    const p1 = host.world!.getPlayer(tab1.localPlayerIds[0])!;
+    p1.score = 500;
+    p1.unlocked = 0b111;
+
+    // Second tab sharing the same localStorage token joins mid-game
+    const tab2 = new ClientSession(hub.createEndpoint('tab2'), [{ localIndex: 0, name: 'Tab2', aimAssist: false }], {}, 'shared-tok');
+    hub.connect('host', 'tab2');
+    hub.flush();
+
+    expect(tab2.localPlayerIds[0]).not.toBe(tab1.localPlayerIds[0]);
+    const p2 = host.world!.getPlayer(tab2.localPlayerIds[0])!;
+    expect(p2.score).toBe(0);
+    expect(p2.unlocked).toBe(1);
+    expect(host.world!.getPlayer(tab1.localPlayerIds[0])!.score).toBe(500);
+
+    tab1.dispose();
+    tab2.dispose();
+    host.dispose();
+  });
+
+  it('keeps requested custom names when unique and assigns a free P{n} name only on collision', () => {
+    const hub = new LoopbackHub();
+    const host = new HostSession(hub.createEndpoint('host'), 'UNQ123', { ...DEFAULT_SETTINGS, mode: 'survival', mapId: 'warehouse' });
+    host.setHostLocalPlayers([{ localIndex: 0, name: 'Alice', aimAssist: false }]);
+
+    // Unique custom name + appearance are preserved
+    const bob = new ClientSession(
+      hub.createEndpoint('bob'),
+      [
+        {
+          localIndex: 0,
+          name: 'Bob',
+          aimAssist: false,
+          appearance: { color: 3, hat: 2, hatColor: 1, face: 1, skin: 2, gear: 1 },
+        },
+      ],
+      {},
+    );
+    hub.connect('host', 'bob');
+    hub.flush();
+    expect(host.getLobby().players.map((p) => `${p.slot}:${p.name}`)).toEqual(['0:Alice', '1:Bob']);
+    expect(host.getLobby().players[1].appearance).toMatchObject({ color: 3, hat: 2, hatColor: 1, face: 1, skin: 2, gear: 1 });
+
+    // Updating appearance keeps Bob's own name (does not self-collide)
+    bob.updateLocalPlayers([
+      {
+        localIndex: 0,
+        name: 'Bob',
+        aimAssist: false,
+        appearance: { color: 5, hat: 2, hatColor: 1, face: 1, skin: 2, gear: 1 },
+      },
+    ]);
+    hub.flush();
+    expect(host.getLobby().players.map((p) => p.name)).toEqual(['Alice', 'Bob']);
+
+    // Case-insensitive duplicate name falls back to host-assigned P{slot+1}
+    const aliceClone = new ClientSession(
+      hub.createEndpoint('clone'),
+      [{ localIndex: 0, name: 'alice', aimAssist: false }],
+      {},
+    );
+    hub.connect('host', 'clone');
+    hub.flush();
+    expect(host.getLobby().players.map((p) => `${p.slot}:${p.name}`)).toEqual(['0:Alice', '1:Bob', '2:P3']);
+
+    // If preferred P4 is already taken, fallback picks the first free P{n}
+    host.setHostLocalPlayers([{ localIndex: 0, name: 'P4', aimAssist: false }]);
+    const bobClone = new ClientSession(
+      hub.createEndpoint('bob2'),
+      [{ localIndex: 0, name: 'bob', aimAssist: false }],
+      {},
+    );
+    hub.connect('host', 'bob2');
+    hub.flush();
+    expect(host.getLobby().players.map((p) => `${p.slot}:${p.name}`)).toEqual(['0:P4', '1:Bob', '2:P3', '3:P1']);
+
+    bob.dispose();
+    aliceClone.dispose();
+    bobClone.dispose();
+    host.dispose();
+  });
 });

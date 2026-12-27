@@ -228,6 +228,7 @@ export const en: Record<TranslationKey, string> = {
   'toast.roomCodeTaken': 'That room code is temporarily in use. Wait a few seconds and try again.',
   'toast.connectNetwork': 'Network connection failed. Check your network (proxy/firewall) and try again.',
   'toast.peerJoined': 'Remote peer connected',
+  'toast.peerReconnected': '{name} reconnected',
   'toast.testSpawned': 'Spawned {n} zombies',
   'toast.testCleared': 'Cleared all zombies',
   'toast.testRefilled': 'Restored HP, armor & ammo',

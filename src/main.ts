@@ -36,6 +36,7 @@ import {
 } from './sim/types';
 import {
   applyTheme,
+  getOrCreateClientToken,
   loadPrefs,
   recordLeaderboardRun,
   saveMapRecord,
@@ -574,10 +575,29 @@ function boot(): void {
     renderCurrentScreen();
   };
 
+  const copyRoomInvite = (): void => {
+    const url = `${window.location.origin}${window.location.pathname}${window.location.search}#join=${roomCode}`;
+    void navigator.clipboard?.writeText(url).catch(() => undefined);
+  };
+
+  const triggerReconnect = (kind: 'host' | 'client', allowRecreate: boolean): void => {
+    const active = kind === 'host' ? hostSession : clientSession;
+    const tr = active?.transport;
+    if (tr instanceof PeerTransport && tr.ensureConnected(true)) return;
+    if (!allowRecreate) return;
+    if (kind === 'host' && roomCode) {
+      void openHostLobby(roomCode);
+    } else if (kind === 'client' && roomCode) {
+      void joinOnlineRoom(roomCode);
+    }
+  };
+
   const handleSignalingState = (next: SignalingState, lobbyScreen: Screen): void => {
     if (signalingState === next) return;
     signalingState = next;
-    if (screen === lobbyScreen) renderCurrentScreen();
+    if (screen === lobbyScreen || (screen === 'paused' && (session?.kind === 'host' || session?.kind === 'client'))) {
+      renderCurrentScreen();
+    }
   };
 
   const openHostLobby = async (preserveCode?: string): Promise<void> => {
@@ -625,6 +645,7 @@ function boot(): void {
           else renderCurrentScreen();
         },
         onPeerJoined: () => showToast(t('toast.peerJoined')),
+        onPeerReconnected: (names) => showToast(t('toast.peerReconnected', { name: names.join(', ') })),
         onPeerLeft: (names) => showToast(t('toast.peerDisconnected', { name: names.join(', ') })),
       });
       hostSession.setHostLocalPlayers(makeLocalOffers());
@@ -684,61 +705,66 @@ function boot(): void {
         return;
       }
 
-      clientSession = new ClientSession(tr, makeLocalOffers(), {
-        onWelcome: (msg) => {
-          connecting = false;
-          if (!msg.ok) {
-            if (msg.reason === 'version') {
-              joinError = t('toast.protoMismatch', { local: PROTOCOL_VERSION, remote: msg.v });
-            } else if (msg.reason === 'full') {
-              joinError = t('toast.roomFull');
-            } else {
-              joinError = t('toast.connectError', { msg: msg.reason ?? 'rejected' });
+      clientSession = new ClientSession(
+        tr,
+        makeLocalOffers(),
+        {
+          onWelcome: (msg) => {
+            connecting = false;
+            if (!msg.ok) {
+              if (msg.reason === 'version') {
+                joinError = t('toast.protoMismatch', { local: PROTOCOL_VERSION, remote: msg.v });
+              } else if (msg.reason === 'full') {
+                joinError = t('toast.roomFull');
+              } else {
+                joinError = t('toast.connectError', { msg: msg.reason ?? 'rejected' });
+              }
+              cleanupNetwork();
+              screen = 'join-prompt';
+              renderCurrentScreen();
+              return;
             }
-            cleanupNetwork();
-            screen = 'join-prompt';
+            if (msg.lobby) {
+              activeLobby = msg.lobby;
+              syncLocalAutoNames();
+              settings = { ...msg.lobby.settings };
+              renderer.loadMap(getMap(settings.mapId));
+            }
+            screen = 'lobby-client';
             renderCurrentScreen();
-            return;
-          }
-          if (msg.lobby) {
-            activeLobby = msg.lobby;
+          },
+          onLobbyChange: (lobby) => {
+            activeLobby = lobby;
             syncLocalAutoNames();
-            settings = { ...msg.lobby.settings };
-            renderer.loadMap(getMap(settings.mapId));
-          }
-          screen = 'lobby-client';
-          renderCurrentScreen();
+            if (lobby.settings.mapId !== settings.mapId) {
+              renderer.loadMap(getMap(lobby.settings.mapId));
+            }
+            settings = { ...lobby.settings };
+            if (screen !== 'lobby-client') return;
+            // Only rebuild the lobby when something visible changed; ping-only snapshots are patched.
+            if (sameLobbyView(renderedLobby, lobby)) updateLobbyPings(uiRoot, lobby.players);
+            else renderCurrentScreen();
+          },
+          onGameStart: (msg) => {
+            if (!clientSession) return;
+            settings = { ...msg.settings };
+            renderer.loadMap(getMap(msg.settings.mapId));
+            session = clientSession;
+            applyLocalBindings(clientSession.localPlayerIds);
+            enterPlaying();
+          },
+          onReturnLobby: () => {
+            stopSession(true);
+            screen = 'lobby-client';
+            renderCurrentScreen();
+          },
+          onHostDisconnect: () => {
+            showToast(t('toast.hostDisconnected'), 4500);
+            openMenu();
+          },
         },
-        onLobbyChange: (lobby) => {
-          activeLobby = lobby;
-          syncLocalAutoNames();
-          if (lobby.settings.mapId !== settings.mapId) {
-            renderer.loadMap(getMap(lobby.settings.mapId));
-          }
-          settings = { ...lobby.settings };
-          if (screen !== 'lobby-client') return;
-          // Only rebuild the lobby when something visible changed; ping-only snapshots are patched.
-          if (sameLobbyView(renderedLobby, lobby)) updateLobbyPings(uiRoot, lobby.players);
-          else renderCurrentScreen();
-        },
-        onGameStart: (msg) => {
-          if (!clientSession) return;
-          settings = { ...msg.settings };
-          renderer.loadMap(getMap(msg.settings.mapId));
-          session = clientSession;
-          applyLocalBindings(clientSession.localPlayerIds);
-          enterPlaying();
-        },
-        onReturnLobby: () => {
-          stopSession(true);
-          screen = 'lobby-client';
-          renderCurrentScreen();
-        },
-        onHostDisconnect: () => {
-          showToast(t('toast.hostDisconnected'), 4500);
-          openMenu();
-        },
-      });
+        getOrCreateClientToken(),
+      );
     } catch (err) {
       connecting = false;
       joinError = connectErrorText(err);
@@ -862,22 +888,10 @@ function boot(): void {
           if (variant === 'host') startHostGame();
           else startLocalGame();
         },
-        onCopyInvite: () => {
-          const url = `${window.location.origin}${window.location.pathname}${window.location.search}#join=${roomCode}`;
-          void navigator.clipboard?.writeText(url).catch(() => undefined);
-        },
+        onCopyInvite: copyRoomInvite,
         onReconnect:
           variant === 'host' || variant === 'client'
-            ? () => {
-                const active = variant === 'host' ? hostSession : clientSession;
-                const tr = active?.transport;
-                if (tr instanceof PeerTransport && tr.ensureConnected(true)) return;
-                if (variant === 'host' && roomCode) {
-                  void openHostLobby(roomCode);
-                } else if (variant === 'client' && roomCode) {
-                  void joinOnlineRoom(roomCode);
-                }
-              }
+            ? () => triggerReconnect(variant, true)
             : undefined,
         onBack: () => {
           openMenu();
@@ -971,11 +985,16 @@ function boot(): void {
       });
     } else if (screen === 'paused') {
       const isTest = getActiveTestSession() !== null;
+      const onlineKind = session?.kind === 'host' || session?.kind === 'client' ? session.kind : null;
       renderPause(uiRoot, {
         theme: prefs.theme,
         autoFocus: autoFocusPause,
         canRestart: session?.kind === 'local' || session?.kind === 'host',
         isTestMode: isTest,
+        roomCode: onlineKind && roomCode ? roomCode : undefined,
+        signalingState: onlineKind ? signalingState : undefined,
+        onCopyInvite: onlineKind && roomCode ? copyRoomInvite : undefined,
+        onReconnect: onlineKind ? () => triggerReconnect(onlineKind, false) : undefined,
         onOpenTestPanel: openTestPanel,
         onToggleTheme: toggleLocalTheme,
         onResume: resumeGame,

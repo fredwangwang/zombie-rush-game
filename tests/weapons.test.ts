@@ -143,6 +143,27 @@ describe('weapons and explosions', () => {
     expect(grenadeThrowSpeed(WEAPONS.grenade, 4, 1)).toBe(projSpeedFor(WEAPONS.grenade, 4));
   });
 
+  it('keeps the aimed direction when a charged grenade is released while walking', () => {
+    const w = createArenaWorld();
+    giveWeapon(w, 'grenade', 5);
+    const p = w.players[0];
+    p.x = p.prevX = 14.5;
+    p.y = p.prevY = 14.5;
+
+    // Charge while aiming right and walking down (the touch layout after dropping the aim stick).
+    const charging: PlayerInput = { ...emptyInput(), aimX: 1, aimY: 0, moveX: 0, moveY: 1, fire: true };
+    for (let i = 0; i < 8; i++) w.step(new Map([[1, charging]]));
+    expect(p.charge).toBeGreaterThan(0);
+
+    // The aim stick returning to neutral must not snap the facing to the walk direction.
+    const releasing: PlayerInput = { ...emptyInput(), moveX: 0, moveY: 1 };
+    w.step(new Map([[1, releasing]]));
+    expect(w.projectiles.length).toBe(1);
+    const proj = w.projectiles[0];
+    expect(proj.vx).toBeGreaterThan(0);
+    expect(Math.abs(proj.vy)).toBeLessThan(Math.abs(proj.vx) * 0.05);
+  });
+
   it('bounces grenades off zombies, solid props, and other players', () => {
     const injectGrenade = (w: World, x = 13.5, y = 14.5): number => {
       const id = w.newId();

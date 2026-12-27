@@ -46,8 +46,12 @@ export function movePlayer(grid: Grid, p: Player, input: PlayerInput, dt: number
   }
   p.moving = moving;
   if (moving) p.walkPhase += dt * 11 * Math.min(1, len);
+  // A charged grenade is released on the tick fire drops. On touch, lifting the aim stick clears
+  // aimX/aimY in that same sample, so don't let the walk direction overwrite the aim facing before
+  // the throw is launched.
+  const chargingGrenade = p.weapon === 'grenade' && p.charge > 0;
   if (input.aimX !== 0 || input.aimY !== 0) p.angle = Math.atan2(input.aimY, input.aimX);
-  else if (moving && !input.strafe) p.angle = Math.atan2(my, mx);
+  else if (moving && !input.strafe && !chargingGrenade) p.angle = Math.atan2(my, mx);
 }
 
 export function hasWeapon(p: Player, i: number): boolean {

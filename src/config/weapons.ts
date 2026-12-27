@@ -145,15 +145,18 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     ],
   },
   railgun: {
-    ...base, id: 'railgun', kind: 'rail', damage: 310, fireInterval: 0.95, range: 28, pierce: true, chargeTime: 0.6, knockback: 11,
+    ...base, id: 'railgun', kind: 'rail', damage: 390, fireInterval: 0.95, range: 28, pierce: true, chargeTime: 0.45, knockback: 11,
     ammoPerCrate: 4, maxAmmo: 18, startAmmo: 8, unlockCombo: 60, color: 0x66ccff,
     upgrades: [
-      { damage: 380, fireInterval: 0.76, chargeTime: 0.46, range: 32, knockback: 13, maxAmmo: 26, ammoPerCrate: 6 },
-      { damage: 460, fireInterval: 0.6, chargeTime: 0.34, range: 36, knockback: 15, maxAmmo: 36, ammoPerCrate: 8 },
-      { damage: 560, fireInterval: 0.46, chargeTime: 0.24, range: 42, knockback: 17, maxAmmo: 48, ammoPerCrate: 10 },
+      { damage: 475, fireInterval: 0.76, chargeTime: 0.35, range: 32, knockback: 13, maxAmmo: 26, ammoPerCrate: 6 },
+      { damage: 575, fireInterval: 0.6, chargeTime: 0.26, range: 36, knockback: 15, maxAmmo: 36, ammoPerCrate: 8 },
+      { damage: 700, fireInterval: 0.46, chargeTime: 0.18, range: 42, knockback: 17, maxAmmo: 48, ammoPerCrate: 10 },
     ],
   },
 };
+
+/** Railgun hits chill every zombie in the beam: movement speed multiplier for `duration` seconds. */
+export const RAILGUN_SLOW = { duration: 2, speedMult: 0.55 } as const;
 
 /** Upgrade levels: reached at unlockCombo + UPGRADE_STEP * (level - 1). */
 export const UPGRADE_STEP = 15;

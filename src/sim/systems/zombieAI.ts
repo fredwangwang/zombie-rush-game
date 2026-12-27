@@ -1,4 +1,5 @@
 import { SURVIVAL } from '../../config/balance';
+import { RAILGUN_SLOW } from '../../config/weapons';
 import { BOSS_ABILITIES, ZOMBIES } from '../../config/zombies';
 import { DIR_X, DIR_Y } from '../flowfield';
 import { OCC_BARREL, OCC_BARRICADE } from '../grid';
@@ -145,13 +146,14 @@ function updateBoss(world: World, z: Zombie, dt: number): boolean {
 
   if (z.state === 'charge') {
     z.stateTimer -= dt;
-    const vx = Math.cos(z.angle) * BOSS_ABILITIES.chargeSpeed;
-    const vy = Math.sin(z.angle) * BOSS_ABILITIES.chargeSpeed;
+    const slowMul = z.slow > 0 ? RAILGUN_SLOW.speedMult : 1;
+    const vx = Math.cos(z.angle) * BOSS_ABILITIES.chargeSpeed * slowMul;
+    const vy = Math.sin(z.angle) * BOSS_ABILITIES.chargeSpeed * slowMul;
     // Smash barricades/barrels in path
     const prop = blockingProp(world, z, Math.cos(z.angle), Math.sin(z.angle));
     if (prop) damagePlaceable(world, prop, 400, -1);
     const hitWall = moveCircle(world.grid, z, z.radius, vx * dt, vy * dt);
-    z.walkPhase += dt * 16;
+    z.walkPhase += dt * 16 * slowMul;
     for (const p of world.players) {
       if (!world.isTargetable(p)) continue;
       const pdx = p.x - z.x;
@@ -283,6 +285,8 @@ export function updateZombies(world: World, dt: number): void {
     z.attackCd = Math.max(0, z.attackCd - dt);
     z.rangedCd = Math.max(0, z.rangedCd - dt);
     z.hurtFlash = Math.max(0, z.hurtFlash - dt);
+    z.slow = Math.max(0, z.slow - dt);
+    const slowMul = z.slow > 0 ? RAILGUN_SLOW.speedMult : 1;
     if (z.state === 'attack' || z.state === 'spit') {
       z.stateTimer = Math.max(0, z.stateTimer - dt);
       if (z.state === 'attack' && !z.attackHit && z.stateTimer <= animDur * (1 - hitFrac)) {
@@ -328,9 +332,9 @@ export function updateZombies(world: World, dt: number): void {
       } else {
         const nx = (z.wanderX - z.x) / d;
         const ny = (z.wanderY - z.y) / d;
-        moveCircle(world.grid, z, z.radius, nx * z.speed * 0.35 * dt, ny * z.speed * 0.35 * dt);
+        moveCircle(world.grid, z, z.radius, nx * z.speed * 0.35 * slowMul * dt, ny * z.speed * 0.35 * slowMul * dt);
         z.angle = Math.atan2(ny, nx);
-        z.walkPhase += dt * 4;
+        z.walkPhase += dt * 4 * slowMul;
       }
       continue;
     }
@@ -373,8 +377,8 @@ export function updateZombies(world: World, dt: number): void {
 
     const [sx, sy] = steerDir(world, z, target.x, target.y, dist);
     if (moveScale > 0) {
-      moveCircle(world.grid, z, z.radius, sx * z.speed * moveScale * dt, sy * z.speed * moveScale * dt);
-      z.walkPhase += dt * (4 + z.speed * 3) * moveScale;
+      moveCircle(world.grid, z, z.radius, sx * z.speed * moveScale * slowMul * dt, sy * z.speed * moveScale * slowMul * dt);
+      z.walkPhase += dt * (4 + z.speed * 3) * moveScale * slowMul;
     }
     if (z.state !== 'attack') {
       z.angle = Math.atan2(dist < 3.5 ? dy : sy, dist < 3.5 ? dx : sx);

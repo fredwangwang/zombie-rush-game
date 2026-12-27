@@ -71,6 +71,29 @@ describe('zombie feedback, attack animations, and first-shot stability', () => {
     expect(bodyCol.getHex()).toBe(expectedBody.getHex());
   });
 
+  it('tints slowed zombies icy blue without turning them white', () => {
+    const w = createWorld();
+    const z = w.spawnZombie('walker', 15.5, 14.5);
+    z.angle = 0;
+    z.hurtFlash = 0;
+
+    const renderer = new ZombieBatchRenderer(false);
+    renderer.update([z], 1, 1.0);
+    const walkerMeshes = renderer.group.children.filter(
+      (c): c is THREE.InstancedMesh => c instanceof THREE.InstancedMesh && c.count === 1,
+    );
+    const normal = new THREE.Color();
+    walkerMeshes[0].getColorAt(0, normal);
+
+    z.slow = 2;
+    renderer.update([z], 1, 1.02);
+    const chilled = new THREE.Color();
+    walkerMeshes[0].getColorAt(0, chilled);
+    expect(chilled.equals(normal)).toBe(false);
+    expect(chilled.b).toBeGreaterThan(chilled.r);
+    expect(chilled.r).toBeLessThan(0.95);
+  });
+
   it('animates zombie pose and limbs during melee attack state', () => {
     const w = createWorld();
     const z = w.spawnZombie('boss', 15.5, 14.5);

@@ -318,7 +318,7 @@ export class World implements ViewState {
       id: this.newId(), kind, x, y, prevX: x, prevY: y, vx: 0, vy: 0, angle: this.rng.range(0, Math.PI * 2),
       radius: d.radius, hp: d.hp * hpMul, maxHp: d.hp * hpMul, speed: d.speed * speedMul * this.rng.range(0.9, 1.1),
       attackCd: 0, rangedCd: d.ranged ? this.rng.range(0.5, d.ranged.interval) : 0, specialCd: 3, state: 'chase', stateTimer: 0, attackHit: false,
-      burn: 0, burnOwner: -1, hurtFlash: 0, walkPhase: this.rng.range(0, 6), lastHitBy: -1, wanderX: x, wanderY: y,
+      burn: 0, burnOwner: -1, slow: 0, hurtFlash: 0, walkPhase: this.rng.range(0, 6), lastHitBy: -1, wanderX: x, wanderY: y,
     };
     this.zombies.push(z);
     return z;

@@ -3,6 +3,7 @@ import { DT } from '../src/config/balance';
 import { MAPS } from '../src/config/maps';
 import { warehouse } from '../src/config/maps/warehouse';
 import {
+  RAILGUN_SLOW,
   WEAPONS,
   ammoPerCrateFor,
   chargeTimeFor,
@@ -90,6 +91,65 @@ describe('weapons and explosions', () => {
     expect(z1.hp).toBeLessThan(z1.maxHp);
     expect(z2.hp).toBeLessThan(z2.maxHp);
     expect(z3.hp).toBeLessThan(z3.maxHp);
+  });
+
+  it('railgun hits harder, charges faster, and slows every zombie in the beam for a short time', () => {
+    expect(damageFor(WEAPONS.railgun, 1)).toBeGreaterThan(310);
+    expect(damageFor(WEAPONS.railgun, 4)).toBeGreaterThan(560);
+    expect(chargeTimeFor(WEAPONS.railgun, 1)).toBeLessThan(0.6);
+    expect(chargeTimeFor(WEAPONS.railgun, 4)).toBeLessThan(0.24);
+
+    const w = createArenaWorld();
+    giveWeapon(w, 'railgun', 5);
+    const p = w.players[0];
+    p.x = p.prevX = 12.5;
+    p.y = p.prevY = 14.5;
+    const z1 = w.spawnZombie('brute', 16.5, 14.5);
+    const z2 = w.spawnZombie('brute', 19.5, 14.5);
+    z1.hp = z1.maxHp = 5000;
+    z2.hp = z2.maxHp = 5000;
+    const startHp = z1.hp;
+
+    const fireInp: PlayerInput = { ...emptyInput(), aimX: 1, aimY: 0, fire: true };
+    let fired = false;
+    for (let i = 0; i < 60 && !fired; i++) {
+      const evs = w.step(new Map([[1, fireInp]]));
+      if (evs.some((e) => e.t === 'shot' && e.w === 'railgun')) fired = true;
+    }
+    expect(fired).toBe(true);
+    expect(startHp - z1.hp).toBeCloseTo(damageFor(WEAPONS.railgun, 1), 3);
+    expect(z1.slow).toBeGreaterThan(0);
+    expect(z2.slow).toBeGreaterThan(0);
+    expect(z1.slow).toBeLessThanOrEqual(RAILGUN_SLOW.duration);
+
+    // The slow wears off after its short duration when the zombie is not hit again.
+    for (let i = 0; i < Math.ceil(RAILGUN_SLOW.duration / DT) + 2; i++) {
+      w.step(new Map([[1, emptyInput()]]));
+    }
+    expect(z1.hp).toBeGreaterThan(0);
+    expect(z1.slow).toBe(0);
+    expect(z2.slow).toBe(0);
+  });
+
+  it('slowed zombies chase noticeably slower than identical unslowed zombies', () => {
+    const chaseDistance = (slow: number): number => {
+      const w = createArenaWorld();
+      const p = w.players[0];
+      p.x = p.prevX = 12.5;
+      p.y = p.prevY = 14.5;
+      const z = w.spawnZombie('walker', 19.5, 14.5);
+      z.hp = z.maxHp = 5000;
+      z.slow = slow;
+      const startX = z.x;
+      for (let i = 0; i < 30; i++) w.step(new Map([[1, emptyInput()]]));
+      return startX - z.x;
+    };
+
+    const normal = chaseDistance(0);
+    const slowed = chaseDistance(RAILGUN_SLOW.duration);
+    expect(normal).toBeGreaterThan(0.3);
+    expect(slowed).toBeGreaterThan(0);
+    expect(slowed / normal).toBeCloseTo(RAILGUN_SLOW.speedMult, 1);
   });
 
   it('charges grenade throws with hold time and caps distance at full power', () => {

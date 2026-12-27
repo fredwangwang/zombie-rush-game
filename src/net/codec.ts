@@ -90,6 +90,8 @@ export interface SnapZombie {
   state: ZombieState;
   hurt: boolean;
   burn: boolean;
+  /** Seconds of railgun slow left (quantized to 0.1s). */
+  slow: number;
 }
 
 export interface SnapProjectile {
@@ -219,6 +221,7 @@ interface ZombieBaseline {
   qa: number;
   qhp: number;
   meta: number;
+  qslow: number;
 }
 
 /**
@@ -345,8 +348,8 @@ export function encodeSnapshot(state: ViewState, baseline: Map<number, ZombieBas
     }
   }
 
-  // Zombies (9 bytes each; delta-compressed when baseline provided)
-  const sentZombies: { id: number; qx: number; qy: number; qa: number; qhp: number; meta: number }[] = [];
+  // Zombies (10 bytes each; delta-compressed when baseline provided)
+  const sentZombies: { id: number; qx: number; qy: number; qa: number; qhp: number; meta: number; qslow: number }[] = [];
   const currentIds = new Set<number>();
   for (const z of state.zombies) {
     if (z.hp <= 0) continue;
@@ -358,15 +361,16 @@ export function encodeSnapshot(state: ViewState, baseline: Map<number, ZombieBas
     const kindIdx = ZOMBIE_KINDS.indexOf(z.kind) & 7;
     const stateIdx = ZOMBIE_STATES.indexOf(z.state) & 7;
     const meta = kindIdx | (stateIdx << 3) | (z.hurtFlash > 0 ? 64 : 0) | (z.burn > 0 ? 128 : 0);
+    const qslow = Math.min(255, Math.max(0, Math.round(z.slow * 10)));
 
     if (baseline) {
       const prev = baseline.get(z.id);
-      if (prev && prev.qx === qx && prev.qy === qy && prev.qa === qa && prev.qhp === qhp && prev.meta === meta) {
+      if (prev && prev.qx === qx && prev.qy === qy && prev.qa === qa && prev.qhp === qhp && prev.meta === meta && prev.qslow === qslow) {
         continue;
       }
-      baseline.set(z.id, { qx, qy, qa, qhp, meta });
+      baseline.set(z.id, { qx, qy, qa, qhp, meta, qslow });
     }
-    sentZombies.push({ id: z.id, qx, qy, qa, qhp, meta });
+    sentZombies.push({ id: z.id, qx, qy, qa, qhp, meta, qslow });
   }
 
   const removedIds: number[] = [];
@@ -387,6 +391,7 @@ export function encodeSnapshot(state: ViewState, baseline: Map<number, ZombieBas
     w.u8(z.qa);
     w.u8(z.qhp);
     w.u8(z.meta);
+    w.u8(z.qslow);
   }
   w.u16(removedIds.length);
   for (const id of removedIds) w.u16(id);
@@ -597,6 +602,7 @@ export function decodeSnapshot(data: Uint8Array): DecodedSnapshot {
     const angle = dequantAngle(r.u8());
     const hpFrac = r.u8() / 255;
     const meta = r.u8();
+    const slow = r.u8() / 10;
     zombies.push({
       id,
       kind: ZOMBIE_KINDS[meta & 7] ?? 'walker',
@@ -607,6 +613,7 @@ export function decodeSnapshot(data: Uint8Array): DecodedSnapshot {
       state: ZOMBIE_STATES[(meta >> 3) & 7] ?? 'chase',
       hurt: (meta & 64) !== 0,
       burn: (meta & 128) !== 0,
+      slow,
     });
   }
 

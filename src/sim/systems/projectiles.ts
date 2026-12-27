@@ -6,6 +6,7 @@ import {
   knockbackFor,
   pelletsFor,
   projSpeedFor,
+  RAILGUN_SLOW,
   rangeFor,
   spreadDegFor,
   type WeaponDef,
@@ -209,6 +210,7 @@ export function fireRail(world: World, p: Player, def: WeaponDef, level: number)
     const t = rayCircle(origin.x, origin.y, dx, dy, z.x, z.y, z.radius + 0.14);
     if (t >= 0 && t <= wallDist) {
       world.damageZombie(z, dmg, p.id, dx * knock, dy * knock);
+      if (z.hp > 0) z.slow = Math.max(z.slow, RAILGUN_SLOW.duration);
       world.emit({ t: 'hit', x: origin.x + dx * t, y: origin.y + dy * t, target: 'zombie', a });
     }
   }

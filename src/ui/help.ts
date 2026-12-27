@@ -1,6 +1,7 @@
 import { COMBO, DROPS, PLAYER, SURVIVAL } from '../config/balance';
 import {
   MAX_WEAPON_LEVEL,
+  RAILGUN_SLOW,
   UPGRADE_STEP,
   WEAPONS,
   ammoPerCrateFor,
@@ -146,6 +147,10 @@ function renderWeaponsTab(): string {
   return `
     <p class="help-note">${t('help.weapons.note', { step: UPGRADE_STEP })}</p>
     <p class="help-note">${t('help.weapons.grenade')}</p>
+    <p class="help-note">${t('help.weapons.railgun', {
+      slowPct: Math.round((1 - RAILGUN_SLOW.speedMult) * 100),
+      sec: RAILGUN_SLOW.duration,
+    })}</p>
     <div class="help-table-wrap">
       <table class="help-table">
         <thead>

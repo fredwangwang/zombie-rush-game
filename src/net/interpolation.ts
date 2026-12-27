@@ -221,6 +221,7 @@ export class SnapshotInterpolator {
         attackHit: false,
         burn: z1.burn ? 1 : 0,
         burnOwner: -1,
+        slow: z1.slow,
         hurtFlash: z1.hurt ? 0.1 : 0,
         walkPhase: wp,
         lastHitBy: -1,

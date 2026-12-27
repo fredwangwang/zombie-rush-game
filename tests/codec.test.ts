@@ -44,6 +44,7 @@ describe('snapshot binary codec', () => {
 
     const z1 = w.spawnZombie('devil', 21.44, 9.81);
     z1.angle = 4.2;
+    z1.slow = 1.2;
     const z2 = w.spawnZombie('boss', 7.12, 22.66);
     z2.hp = z2.maxHp * 0.5;
 
@@ -90,6 +91,8 @@ describe('snapshot binary codec', () => {
     expect(dz1.kind).toBe('devil');
     expect(Math.abs(dz1.x - 21.44)).toBeLessThanOrEqual(0.01);
     expect(Math.abs(dz1.y - 9.81)).toBeLessThanOrEqual(0.01);
+    expect(dz1.slow).toBeCloseTo(1.2, 1);
+    expect(snap.zombies.find((z) => z.id === z2.id)!.slow).toBe(0);
 
     const dz2 = snap.zombies.find((z) => z.id === z2.id)!;
     expect(dz2.kind).toBe('boss');

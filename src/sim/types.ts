@@ -148,6 +148,8 @@ export interface Zombie {
   attackHit: boolean;
   burn: number;
   burnOwner: number;
+  /** Seconds of railgun slow remaining (0 = normal movement speed). */
+  slow: number;
   hurtFlash: number;
   walkPhase: number;
   lastHitBy: number;

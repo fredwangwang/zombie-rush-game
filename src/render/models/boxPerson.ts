@@ -934,6 +934,7 @@ interface ZombieKindBatch {
 
 const WHITE = new THREE.Color(0xffffff);
 const BURN_COLOR = new THREE.Color(0xff7722);
+const SLOW_COLOR = new THREE.Color(0x7fd4ff);
 const FUSE_COLOR = new THREE.Color(0xd9ff33);
 const RAGE_COLOR = new THREE.Color(0xff3333);
 const TMP_COLOR = new THREE.Color();
@@ -1463,6 +1464,9 @@ export class ZombieBatchRenderer {
           mesh.setColorAt(idx, TMP_COLOR);
         } else if (z.burn > 0) {
           TMP_COLOR.copy(base).lerp(BURN_COLOR, 0.5);
+          mesh.setColorAt(idx, TMP_COLOR);
+        } else if (z.slow > 0) {
+          TMP_COLOR.copy(base).lerp(SLOW_COLOR, 0.5);
           mesh.setColorAt(idx, TMP_COLOR);
         } else {
           mesh.setColorAt(idx, base);

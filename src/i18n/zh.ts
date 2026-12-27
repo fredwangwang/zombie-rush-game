@@ -306,6 +306,7 @@ export const zh = {
 
   'help.weapons.note': 'Lv.1 → Lv.4 数值随连击自动升级（每 +{step} 连击升一级）；“每箱”指一个弹药箱为该武器补充的数量。',
   'help.weapons.grenade': '手雷按住发射键蓄力：按得越久扔得越远，蓄满后自动投出（有速度上限）；提前松开则按当前蓄力投掷。手雷碰到墙壁/箱子、路障、木桶、僵尸和其他玩家都会反弹。',
+  'help.weapons.railgun': '电磁炮按住发射键蓄力，蓄满自动开火；光束可贯穿一条直线上的全部僵尸。被击中的僵尸会减速 {slowPct}%，持续 {sec}s。',
   'help.col.weapon': '武器',
   'help.col.unlock': '解锁连击',
   'help.col.power': '伤害 / 耐久',

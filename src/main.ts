@@ -14,7 +14,7 @@ import { deviceNeedsAimAssist, type DeviceId } from './input/types';
 import { VirtualGamepad, detectTouchDevice, shouldShowTouchControls } from './input/virtualGamepad';
 import { BroadcastTransport } from './net/BroadcastTransport';
 import { cleanPlayerName, sanitizePlayerName } from './net/names';
-import { PeerConnectError, PeerTransport } from './net/PeerTransport';
+import { PeerConnectError, PeerTransport, type SignalingState } from './net/PeerTransport';
 import { PROTOCOL_VERSION, type LobbySnapshot, type LocalPlayerOffer } from './net/protocol';
 import { generateRoomCode, normalizeRoomCode, type Transport } from './net/Transport';
 import { GameRenderer } from './render/Renderer';
@@ -185,6 +185,8 @@ function boot(): void {
   let roomCode = '';
   let joinError = '';
   let connecting = false;
+  let signalingState: SignalingState = 'connected';
+  let hiddenAt = 0;
   let autoFocusPause = false;
   let lastView: ViewState | null = null;
   let showDebug = false;
@@ -384,6 +386,7 @@ function boot(): void {
     renderedLobby = null;
     roomCode = '';
     connecting = false;
+    signalingState = 'connected';
   };
 
   const stopSession = (keepNet = false): void => {
@@ -571,12 +574,23 @@ function boot(): void {
     renderCurrentScreen();
   };
 
-  const openHostLobby = async (): Promise<void> => {
+  const handleSignalingState = (next: SignalingState, lobbyScreen: Screen): void => {
+    if (signalingState === next) return;
+    signalingState = next;
+    if (screen === lobbyScreen) renderCurrentScreen();
+  };
+
+  const openHostLobby = async (preserveCode?: string): Promise<void> => {
+    const keepState = typeof preserveCode === 'string' && preserveCode.length > 0;
+    const savedEntries = keepState ? localEntries : [newLocalEntry(0, 'kbm', 0)];
+    const savedNextIdx = keepState ? nextLocalIdx : 1;
+    const targetCode = keepState ? normalizeRoomCode(preserveCode) : generateRoomCode();
     cleanupNetwork();
-    localEntries = [newLocalEntry(0, 'kbm', 0)];
-    nextLocalIdx = 1;
-    roomCode = generateRoomCode();
+    localEntries = savedEntries;
+    nextLocalIdx = savedNextIdx;
+    roomCode = targetCode;
     connecting = true;
+    signalingState = 'connected';
     screen = 'lobby-host';
     renderCurrentScreen();
 
@@ -587,13 +601,19 @@ function boot(): void {
           const b = new BroadcastTransport(roomCode, true, () => resolve(b));
         });
       } else {
-        tr = await PeerTransport.createHost(roomCode, prefs, (msg) => showToast(t('toast.connectError', { msg })));
+        tr = await PeerTransport.createHost(
+          roomCode,
+          prefs,
+          (msg) => showToast(t('toast.connectError', { msg })),
+          (state) => handleSignalingState(state, 'lobby-host'),
+        );
       }
       if (screen !== 'lobby-host') {
         tr.close();
         return;
       }
       connecting = false;
+      signalingState = 'connected';
       hostSession = new HostSession(tr, roomCode, settings, {
         onLobbyChange: (lobby) => {
           activeLobby = lobby;
@@ -651,7 +671,12 @@ function boot(): void {
           });
         });
       } else {
-        tr = await PeerTransport.joinRoom(clean, prefs, (msg) => showToast(t('toast.connectError', { msg })));
+        tr = await PeerTransport.joinRoom(
+          clean,
+          prefs,
+          (msg) => showToast(t('toast.connectError', { msg })),
+          (state) => handleSignalingState(state, 'lobby-client'),
+        );
       }
 
       if (screen !== 'join-prompt') {
@@ -820,6 +845,7 @@ function boot(): void {
         onlinePlayers: variant === 'host' || variant === 'client' ? (activeLobby?.players ?? []) : undefined,
         onlineLocalIndex,
         connecting,
+        signalingState: variant === 'host' || variant === 'client' ? signalingState : undefined,
         onUpdateSettings: updateSettings,
         onAddDevice: (d) => {
           addLocalDevice(d);
@@ -840,6 +866,19 @@ function boot(): void {
           const url = `${window.location.origin}${window.location.pathname}${window.location.search}#join=${roomCode}`;
           void navigator.clipboard?.writeText(url).catch(() => undefined);
         },
+        onReconnect:
+          variant === 'host' || variant === 'client'
+            ? () => {
+                const active = variant === 'host' ? hostSession : clientSession;
+                const tr = active?.transport;
+                if (tr instanceof PeerTransport && tr.ensureConnected(true)) return;
+                if (variant === 'host' && roomCode) {
+                  void openHostLobby(roomCode);
+                } else if (variant === 'client' && roomCode) {
+                  void joinOnlineRoom(roomCode);
+                }
+              }
+            : undefined,
         onBack: () => {
           openMenu();
         },
@@ -1031,15 +1070,47 @@ function boot(): void {
     if (screen !== 'playing') renderCurrentScreen();
   });
 
+  // Recover PeerJS signaling when returning from mobile background / bfcache / offline
+  const ensureOnlineSignaling = (forceReconnect = false): void => {
+    if (connecting) return;
+    if (hostSession && hostSession.transport instanceof PeerTransport) {
+      const ok = hostSession.transport.ensureConnected(forceReconnect);
+      if (!ok && screen === 'lobby-host' && roomCode && hostSession.transport.getPeers().length === 0) {
+        void openHostLobby(roomCode);
+      }
+      return;
+    }
+    if (clientSession && clientSession.transport instanceof PeerTransport) {
+      clientSession.transport.ensureConnected(forceReconnect);
+    }
+  };
+
   // Auto-pause single / local multiplayer when window loses focus
   const handleFocusLoss = (): void => {
     if (screen === 'playing' && session?.kind === 'local') {
       openPause(true);
     }
   };
+  const handleForegroundReturn = (): void => {
+    const awayMs = hiddenAt > 0 ? Date.now() - hiddenAt : 0;
+    hiddenAt = 0;
+    // PeerJS uses a 5s heartbeat; a longer background suspend often leaves a half-open socket.
+    ensureOnlineSignaling(awayMs >= 5000);
+  };
   window.addEventListener('blur', handleFocusLoss);
+  window.addEventListener('pageshow', () => {
+    if (!document.hidden) handleForegroundReturn();
+  });
+  window.addEventListener('online', () => {
+    ensureOnlineSignaling(true);
+  });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) handleFocusLoss();
+    if (document.hidden) {
+      if (hiddenAt === 0) hiddenAt = Date.now();
+      handleFocusLoss();
+    } else {
+      handleForegroundReturn();
+    }
   });
 
   // Resize, F2 test panel & F3 debug overlay

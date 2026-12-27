@@ -3,6 +3,7 @@ import { mapsForMode } from '../config/maps';
 import { t, type TranslationKey } from '../i18n';
 import { gamepadIndexOf, isGamepadDevice, type DeviceId } from '../input/types';
 import { MAX_PLAYER_NAME_LENGTH } from '../net/names';
+import type { SignalingState } from '../net/PeerTransport';
 import type { LobbyPlayerInfo, LobbySnapshot } from '../net/protocol';
 import type { GameMode, GameSettings } from '../sim/types';
 import { loadRecords } from '../storage';
@@ -33,6 +34,7 @@ export interface LobbyViewProps {
   /** For online host/client: online player id -> this device's local roster index. */
   onlineLocalIndex?: Readonly<Record<number, number>>;
   connecting?: boolean;
+  signalingState?: SignalingState;
   onUpdateSettings: (patch: Partial<GameSettings>) => void;
   onAddDevice: (device: DeviceId) => void;
   onRemoveLocal: (localIndex: number) => void;
@@ -41,6 +43,7 @@ export interface LobbyViewProps {
   onRenameLocal?: (localIndex: number, name: string) => void;
   onStart: () => void;
   onCopyInvite?: () => void;
+  onReconnect?: () => void;
   onBack: () => void;
 }
 
@@ -205,17 +208,22 @@ export function renderLobby(root: HTMLElement, props: LobbyViewProps): void {
   // Room banner for online host/client
   let roomHtml = '';
   if (variant === 'host' || variant === 'client') {
+    const sigState = props.signalingState ?? 'connected';
+    let roomActionHtml = `<button class="small secondary" data-btn="copy">${t('lobby.copyLink')}</button>`;
+    if (props.connecting) {
+      roomActionHtml = `<div class="muted">${t('lobby.connecting')}</div>`;
+    } else if (sigState === 'reconnecting') {
+      roomActionHtml = `<div class="row" style="gap:8px;align-items:center"><span class="badge gold">${t('lobby.reconnecting')}</span><button class="small secondary" data-btn="copy">${t('lobby.copyLink')}</button></div>`;
+    } else if (sigState === 'disconnected') {
+      roomActionHtml = `<div class="row" style="gap:8px;align-items:center"><span class="badge red">${t('lobby.disconnected')}</span>${props.onReconnect ? `<button class="small primary" data-btn="reconnect">${t('lobby.reconnect')}</button>` : ''}</div>`;
+    }
     roomHtml = `
       <div class="room-banner">
         <div>
           <div class="muted">${t('lobby.roomCode')}</div>
           <div class="room-code" data-testid="room-code">${props.connecting ? '......' : (props.roomCode ?? '')}</div>
         </div>
-        ${
-          props.connecting
-            ? `<div class="muted">${t('lobby.connecting')}</div>`
-            : `<button class="small secondary" data-btn="copy">${t('lobby.copyLink')}</button>`
-        }
+        ${roomActionHtml}
       </div>
     `;
   }
@@ -351,6 +359,9 @@ export function renderLobby(root: HTMLElement, props: LobbyViewProps): void {
     props.onCopyInvite?.();
     const btn = root.querySelector('[data-btn="copy"]');
     if (btn) btn.textContent = t('lobby.copied');
+  });
+  root.querySelector('[data-btn="reconnect"]')?.addEventListener('click', () => {
+    props.onReconnect?.();
   });
 
   root.querySelector<HTMLSelectElement>('[data-ctl="mode"]')?.addEventListener('change', (e) => {

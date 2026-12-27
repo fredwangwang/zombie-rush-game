@@ -13,6 +13,12 @@ interface PeerPair {
 const SIGNALING_TIMEOUT_MS = 15000;
 /** Time to wait for the WebRTC data channel (includes the TURN relay fallback). */
 const CONNECTION_TIMEOUT_MS = 20000;
+/** Backoff delays for automatic signaling reconnection after a background drop. */
+const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000, 12000];
+/** Short delay before reconnecting after we actively closed a stale/half-open socket. */
+const FORCE_RECONNECT_DELAY_MS = 200;
+
+export type SignalingState = 'connected' | 'reconnecting' | 'disconnected';
 
 export type PeerConnectErrorCode =
   | 'signaling-timeout'
@@ -89,16 +95,29 @@ export class PeerTransport implements Transport {
   private joinHandlers = new Set<PeerHandler>();
   private leaveHandlers = new Set<PeerHandler>();
   private closed = false;
+  private signalingState: SignalingState = 'connected';
+  private reconnectAttempt = 0;
+  private reconnectTimer: number | null = null;
+  private lifecycleAttached = false;
+  private onError?: (msg: string) => void;
+  private onSignalingState?: (state: SignalingState) => void;
 
-  private constructor(peer: Peer) {
+  private constructor(peer: Peer, onError?: (msg: string) => void, onSignalingState?: (state: SignalingState) => void) {
     this.peer = peer;
+    this.onError = onError;
+    this.onSignalingState = onSignalingState;
   }
 
-  static createHost(code: string, prefs: UserPrefs, onError?: (msg: string) => void): Promise<PeerTransport> {
+  static createHost(
+    code: string,
+    prefs: UserPrefs,
+    onError?: (msg: string) => void,
+    onSignalingState?: (state: SignalingState) => void,
+  ): Promise<PeerTransport> {
     return new Promise((resolve, reject) => {
       const hostId = hostPeerIdForCode(normalizeRoomCode(code));
       const peer = new Peer(hostId, buildPeerOptions(prefs));
-      const tr = new PeerTransport(peer);
+      const tr = new PeerTransport(peer, onError, onSignalingState);
       let settled = false;
 
       const timer = window.setTimeout(() => {
@@ -114,6 +133,7 @@ export class PeerTransport implements Transport {
         if (!settled) {
           settled = true;
           window.clearTimeout(timer);
+          tr.attachLifecycle();
           resolve(tr);
         }
       });
@@ -122,23 +142,29 @@ export class PeerTransport implements Transport {
 
       peer.on('error', (err) => {
         const msg = err.message || String(err.type || 'Peer error');
+        const code = codeForPeerError(err.type);
         if (!settled) {
           settled = true;
           window.clearTimeout(timer);
           peer.destroy();
-          reject(new PeerConnectError(codeForPeerError(err.type), msg));
+          reject(new PeerConnectError(code, msg));
         } else {
-          onError?.(msg);
+          tr.handleRuntimeError(code, msg);
         }
       });
     });
   }
 
-  static joinRoom(code: string, prefs: UserPrefs, onError?: (msg: string) => void): Promise<PeerTransport> {
+  static joinRoom(
+    code: string,
+    prefs: UserPrefs,
+    onError?: (msg: string) => void,
+    onSignalingState?: (state: SignalingState) => void,
+  ): Promise<PeerTransport> {
     return new Promise((resolve, reject) => {
       const targetId = hostPeerIdForCode(normalizeRoomCode(code));
       const peer = new Peer(buildPeerOptions(prefs));
-      const tr = new PeerTransport(peer);
+      const tr = new PeerTransport(peer, onError, onSignalingState);
       let settled = false;
 
       const timer = window.setTimeout(() => {
@@ -151,6 +177,7 @@ export class PeerTransport implements Transport {
 
       peer.on('open', (id) => {
         tr.id = id;
+        if (settled) return;
         const rel = peer.connect(targetId, { label: 'rel', reliable: true, serialization: 'raw' });
         const unrel = peer.connect(targetId, { label: 'unrel', reliable: false, serialization: 'raw' });
         tr.attachConnection(rel);
@@ -159,6 +186,7 @@ export class PeerTransport implements Transport {
           if (!settled) {
             settled = true;
             window.clearTimeout(timer);
+            tr.attachLifecycle();
             resolve(tr);
           }
         });
@@ -166,16 +194,172 @@ export class PeerTransport implements Transport {
 
       peer.on('error', (err) => {
         const msg = err.message || String(err.type || 'Peer error');
+        const code = codeForPeerError(err.type);
         if (!settled) {
           settled = true;
           window.clearTimeout(timer);
           peer.destroy();
-          reject(new PeerConnectError(codeForPeerError(err.type), msg));
+          reject(new PeerConnectError(code, msg));
         } else {
-          onError?.(msg);
+          tr.handleRuntimeError(code, msg);
         }
       });
     });
+  }
+
+  getSignalingState(): SignalingState {
+    return this.signalingState;
+  }
+
+  /**
+   * Ensure the PeerJS signaling socket is connected.
+   * Returns `false` if the underlying Peer has been destroyed/closed and must be recreated.
+   * Pass `forceReconnect = true` after returning from a long mobile background suspend to
+   * replace potentially half-open WebSockets while preserving existing P2P DataChannels.
+   */
+  ensureConnected(forceReconnect = false): boolean {
+    if (this.closed || this.peer.destroyed) {
+      this.clearReconnectTimer();
+      this.setSignalingState('disconnected');
+      return false;
+    }
+
+    if (this.peer.disconnected) {
+      if (this.reconnectTimer === null) {
+        this.scheduleReconnect(true, FORCE_RECONNECT_DELAY_MS);
+      }
+      return true;
+    }
+
+    if (!this.peer.open) {
+      // Initial or in-flight reconnection already in progress.
+      return true;
+    }
+
+    if (forceReconnect || !this.isSocketHealthy()) {
+      try {
+        // Peer.disconnect() closes only the signaling socket; active DataChannels stay alive.
+        this.peer.disconnect();
+      } catch {
+        // Fall through to scheduling a reconnect.
+      }
+      this.scheduleReconnect(true, FORCE_RECONNECT_DELAY_MS);
+    }
+
+    return true;
+  }
+
+  private setSignalingState(next: SignalingState): void {
+    if (this.signalingState === next) return;
+    this.signalingState = next;
+    this.onSignalingState?.(next);
+  }
+
+  private clearReconnectTimer(): void {
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+  }
+
+  private isSocketHealthy(): boolean {
+    const sock = (this.peer as unknown as { socket?: { _socket?: WebSocket | null } }).socket;
+    const ws = sock?._socket;
+    return !!ws && ws.readyState === WebSocket.OPEN;
+  }
+
+  private attachLifecycle(): void {
+    if (this.lifecycleAttached) return;
+    this.lifecycleAttached = true;
+
+    this.peer.on('open', (id) => {
+      if (this.closed) return;
+      this.id = id;
+      this.reconnectAttempt = 0;
+      this.clearReconnectTimer();
+      this.setSignalingState('connected');
+    });
+
+    this.peer.on('disconnected', () => {
+      if (this.closed) return;
+      this.scheduleReconnect(false);
+    });
+
+    this.peer.on('close', () => {
+      if (this.closed) return;
+      this.clearReconnectTimer();
+      this.setSignalingState('disconnected');
+    });
+
+    // Cover the case where the signaling socket dropped during the short join handshake.
+    if (this.peer.destroyed) {
+      this.setSignalingState('disconnected');
+    } else if (this.peer.disconnected) {
+      this.scheduleReconnect(false);
+    } else {
+      this.setSignalingState('connected');
+    }
+  }
+
+  private handleRuntimeError(code: PeerConnectErrorCode, msg: string): void {
+    if (this.closed) return;
+    const isReconnectable = code === 'network' || code === 'unavailable-id';
+    if (isReconnectable && !this.peer.destroyed) {
+      this.scheduleReconnect(false);
+      return;
+    }
+    this.onError?.(msg);
+  }
+
+  private scheduleReconnect(resetAttempts: boolean, overrideDelayMs?: number): void {
+    if (this.closed) return;
+    if (this.peer.destroyed) {
+      this.clearReconnectTimer();
+      this.setSignalingState('disconnected');
+      return;
+    }
+    if (resetAttempts) {
+      this.clearReconnectTimer();
+      this.reconnectAttempt = 0;
+    } else if (this.reconnectTimer !== null) {
+      return;
+    }
+
+    if (this.reconnectAttempt >= RECONNECT_DELAYS_MS.length) {
+      this.setSignalingState('disconnected');
+      return;
+    }
+
+    const delay =
+      overrideDelayMs !== undefined ? overrideDelayMs : RECONNECT_DELAYS_MS[this.reconnectAttempt++];
+    if (overrideDelayMs !== undefined) {
+      this.reconnectAttempt = Math.max(this.reconnectAttempt, 1);
+    }
+    this.setSignalingState('reconnecting');
+    this.reconnectTimer = window.setTimeout(() => {
+      this.reconnectTimer = null;
+      this.tryReconnect();
+    }, delay);
+  }
+
+  private tryReconnect(): void {
+    if (this.closed) return;
+    if (this.peer.destroyed) {
+      this.setSignalingState('disconnected');
+      return;
+    }
+    if (!this.peer.disconnected) {
+      if (this.peer.open) {
+        this.reconnectAttempt = 0;
+        this.setSignalingState('connected');
+      }
+      return;
+    }
+    try {
+      this.peer.reconnect();
+    } catch {
+      this.scheduleReconnect(false);
+    }
   }
 
   private attachConnection(conn: DataConnection): void {
@@ -273,6 +457,7 @@ export class PeerTransport implements Transport {
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    this.clearReconnectTimer();
     for (const pair of this.pairs.values()) {
       try {
         pair.reliable?.close();

@@ -75,6 +75,50 @@ test.describe('Zombie Rush browser smoke tests', () => {
     await page.keyboard.press('Escape');
     await expect.poll(async () => page.evaluate(() => window.__debug?.getScreen())).toBe('playing');
 
+    // Desktop AUTO toggle (T) drives the HUD status badge.
+    const kbmAutoBadge = page.locator('.hud-corner.c0 .hud-auto');
+    await expect(kbmAutoBadge).toBeHidden();
+    await page.keyboard.press('KeyT');
+    await expect(kbmAutoBadge).toBeVisible();
+    await expect(kbmAutoBadge).toHaveText('AUTO ON');
+    await page.keyboard.press('KeyT');
+    await expect(kbmAutoBadge).toBeHidden();
+
+    expect(errors).toEqual([]);
+  });
+
+  test('desktop AUTO aims and fires without pointer input and shows its HUD status', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(msg.text());
+    });
+    page.on('pageerror', (err) => errors.push(String(err)));
+
+    await page.goto('/');
+    await page.click('[data-btn="test"]');
+    // Keep the player alive and supplied so a kill can only come from AUTO firing.
+    await page.selectOption('[data-ctl="invincible"]', 'on');
+    await page.selectOption('[data-ctl="infiniteAmmo"]', 'on');
+    await page.click('[data-btn="start"]');
+    await expect.poll(async () => page.evaluate(() => window.__debug?.getScreen())).toBe('playing');
+    await expect.poll(async () => page.evaluate(() => window.__debug?.getState()?.zombies ?? 0)).toBeGreaterThan(0);
+
+    const autoBadge = page.locator('.hud-corner.c0 .hud-auto');
+    await page.keyboard.press('KeyT');
+    await expect(autoBadge).toBeVisible();
+    await expect(autoBadge).toHaveText('AUTO ON');
+
+    // No mouse movement or click after enabling AUTO: the kill must come from auto-aim/fire.
+    await expect
+      .poll(async () => page.evaluate(() => window.__debug?.getState()?.players[0]?.kills ?? 0), { timeout: 15_000 })
+      .toBeGreaterThan(0);
+
+    // Stop the heavy test-mode scene before the next test starts its own game.
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => page.evaluate(() => window.__debug?.getScreen())).toBe('paused');
+    await page.click('[data-btn="quit"]');
+    await expect.poll(async () => page.evaluate(() => window.__debug?.getScreen())).toBe('menu');
+
     expect(errors).toEqual([]);
   });
 
@@ -145,13 +189,22 @@ test.describe('Zombie Rush browser smoke tests', () => {
     expect(before!.players.length).toBe(2);
     const p2StartX = before!.players[1].x;
 
-    // Push left stick right (+X) on fake gamepad -> P2 moves right
+    // Push left stick right (+X) on fake gamepad -> P2 moves right. Poll instead of
+    // sleeping a fixed duration so slow headless frames can't make the check flaky.
     await page.evaluate(() => (window as unknown as { __setPad: (p: unknown) => void }).__setPad({ axes: [0.95, 0, 0, 0] }));
-    await page.waitForTimeout(500);
+    await expect
+      .poll(async () => (await page.evaluate(() => window.__debug?.getState()))!.players[1].x, { timeout: 5_000 })
+      .toBeGreaterThan(p2StartX + 0.4);
     await page.evaluate(() => (window as unknown as { __setPad: (p: unknown) => void }).__setPad({ axes: [0, 0, 0, 0] }));
 
-    const after = await page.evaluate(() => window.__debug?.getState());
-    expect(after!.players[1].x).toBeGreaterThan(p2StartX + 0.4);
+    // L3 toggles AUTO for the gamepad player and shows it in that player's HUD corner.
+    const padAutoBadge = page.locator('.hud-corner.c1 .hud-auto');
+    await expect(padAutoBadge).toBeHidden();
+    await pressButton(10, 200);
+    await expect(padAutoBadge).toBeVisible();
+    await expect(padAutoBadge).toHaveText('AUTO ON');
+    await pressButton(10, 200);
+    await expect(padAutoBadge).toBeHidden();
 
     await page.screenshot({ path: path.join(SHOTS_DIR, '03-gamepad-coop.png') });
     expect(errors).toEqual([]);
@@ -226,12 +279,10 @@ test.describe('Zombie Rush browser smoke tests', () => {
     const hostP2Before = (await hostPage.evaluate(() => window.__debug?.getState()))!.players[1].x;
     await clientPage.bringToFront();
     await clientPage.keyboard.down('KeyD');
-    await clientPage.waitForTimeout(450);
+    await expect
+      .poll(async () => (await hostPage.evaluate(() => window.__debug?.getState()))!.players[1].x, { timeout: 5_000 })
+      .toBeGreaterThan(hostP2Before + 0.25);
     await clientPage.keyboard.up('KeyD');
-    await clientPage.waitForTimeout(200);
-
-    const hostP2After = (await hostPage.evaluate(() => window.__debug?.getState()))!.players[1].x;
-    expect(hostP2After).toBeGreaterThan(hostP2Before + 0.25);
 
     await clientPage.screenshot({ path: path.join(SHOTS_DIR, '05-online-client.png') });
     expect(hostErrors).toEqual([]);
@@ -312,6 +363,28 @@ test.describe('Zombie Rush mobile portrait online lobby', () => {
     await expect.poll(async () => (await readLocalColor(clientPage)).at(-1)).toBe(expectedColor);
     await expect.poll(async () => (await readLocalColor(hostPage)).at(-1)).toBe(expectedColor);
 
+    expect(errors).toEqual([]);
+  });
+
+  test('mobile AUTO button still toggles auto-aim and the HUD status badge', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(String(err)));
+    await page.goto('/');
+    await page.click('[data-btn="single"]');
+    await page.click('[data-btn="start"]');
+    await expect.poll(() => page.evaluate(() => window.__debug?.getScreen())).toBe('playing');
+    await expect(page.locator('#touch-controls')).toHaveClass(/\bshow\b/);
+
+    const autoBtn = page.locator('[data-vg="auto"]');
+    const autoBadge = page.locator('.hud-corner.c0 .hud-auto');
+    await expect(autoBadge).toBeHidden();
+    await autoBtn.click();
+    await expect(autoBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(autoBadge).toBeVisible();
+    await expect(autoBadge).toHaveText('AUTO ON');
+    await autoBtn.click();
+    await expect(autoBtn).toHaveAttribute('aria-pressed', 'false');
+    await expect(autoBadge).toBeHidden();
     expect(errors).toEqual([]);
   });
 });

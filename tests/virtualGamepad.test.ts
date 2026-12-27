@@ -271,6 +271,41 @@ describe('mobile auto-aim & fire', () => {
     expect(result.fire).toBe(true);
   });
 
+  it('can let desktop AUTO take the target direction over mouse aim while preserving other inputs', () => {
+    const base = {
+      ...emptyInput(),
+      moveX: 0.75,
+      moveY: -0.25,
+      aimX: 0.6,
+      aimY: -0.8,
+      fire: false,
+      place: true,
+      weaponNext: true,
+      weaponSlot: 3,
+      strafe: true,
+    };
+    const result = applyAutoAimToInput(
+      base,
+      { x: 1, y: 2, alive: true },
+      [zombie(5, 4, 6)],
+      undefined,
+      { manualAimOverrides: false },
+    );
+
+    expect(result.aimX).toBeCloseTo(0.6, 5);
+    expect(result.aimY).toBeCloseTo(0.8, 5);
+    expect(result.fire).toBe(true);
+    expect(result.moveX).toBe(0.75);
+    expect(result.moveY).toBe(-0.25);
+    expect(result.place).toBe(true);
+    expect(result.weaponNext).toBe(true);
+    expect(result.weaponSlot).toBe(3);
+    expect(result.strafe).toBe(true);
+    expect(base.fire).toBe(false);
+    expect(base.aimX).toBe(0.6);
+    expect(base.aimY).toBe(-0.8);
+  });
+
   it('leaves manual input untouched with no live targets or while the player is dead', () => {
     const base = { ...emptyInput(), aimX: 0, aimY: -1, fire: true };
     const player = { x: 0, y: 0, alive: true };

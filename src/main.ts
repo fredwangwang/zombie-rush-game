@@ -511,7 +511,7 @@ function boot(): void {
   const enterPlaying = (): void => {
     disposeCharacterEditorPreview();
     sfx.unlock();
-    virtualGamepad.setAutoAim(false);
+    inputManager.resetAutoAim();
     screen = 'playing';
     gameOverHandled = false;
     gameOverDelay = 0;
@@ -1047,6 +1047,8 @@ function boot(): void {
         e.preventDefault();
         resumeGame();
       }
+    } else if (screen === 'playing' && !e.repeat && (e.code === 'KeyT' || e.code === 'Numpad5')) {
+      if (inputManager.toggleAutoAimForKey(e.code)) e.preventDefault();
     }
   });
 
@@ -1097,7 +1099,7 @@ function boot(): void {
         if (view) {
           lastView = view;
           renderer.render(view, session.getAlpha(alpha), session.localPlayerIds, dt);
-          hud.update(view, dt, session.localPlayerIds);
+          hud.update(view, dt, session.localPlayerIds, inputManager.getAutoAimPlayerIds());
           if (screen === 'playing' && virtualGamepad.isVisible()) {
             const kbmIdx = localEntries.findIndex((e) => e.device === 'kbm');
             const touchPid = kbmIdx >= 0 ? session.localPlayerIds[kbmIdx] : session.localPlayerIds[0];

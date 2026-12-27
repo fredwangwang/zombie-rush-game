@@ -117,6 +117,7 @@ export const en: Record<TranslationKey, string> = {
   'hud.pickupRevive': 'REVIVE KIT! Revived a teammate!',
   'hud.testStats': 'Alive {alive} · Kills {kills}',
   'hud.invincible': 'GOD MODE',
+  'hud.autoAimOn': 'AUTO ON',
 
   'test.title': 'Test Mode Setup',
   'test.panelTitle': 'Test Control Panel (F2)',
@@ -228,10 +229,10 @@ export const en: Record<TranslationKey, string> = {
   'toast.testCleared': 'Cleared all zombies',
   'toast.testRefilled': 'Restored HP, armor & ammo',
 
-  'controls.kbm': 'KB+Mouse: WASD Move · Mouse Aim · LMB Fire · RMB/E Place · Wheel/Q/1-0 Weapon · Esc Menu',
-  'controls.splitL': 'Split Left: WASD Move · Shift Lock Aim · Space Fire · E Place · Q/R Weapon',
-  'controls.splitR': 'Split Right: Arrows Move · RCtrl Lock Aim · Enter/Num0 Fire · Num1 Place · Num2/3 Weapon',
-  'controls.gamepad': 'Gamepad: LS Move · RS Aim · RT Fire · LT/A Place · LB/RB Weapon · Start Pause',
+  'controls.kbm': 'KB+Mouse: WASD Move · Mouse Aim (movement overrides AUTO) · LMB Fire · RMB/E Place · Wheel/Q/1-0 Weapon · T Auto-aim · Esc Menu',
+  'controls.splitL': 'Split Left: WASD Move · Shift Lock Aim · Space Fire · E Place · Q/R Weapon · T Auto-aim',
+  'controls.splitR': 'Split Right: Arrows Move · RCtrl Lock Aim · Enter/Num0 Fire · Num1 Place · Num2/3 Weapon · Num5 Auto-aim',
+  'controls.gamepad': 'Gamepad: LS Move · RS Aim (overrides AUTO) · RT Fire · LT/A Place · LB/RB Weapon · L3 Auto-aim · Start Pause',
   'controls.touch': 'Touch: Left stick move · Right stick aim & fire (overrides AUTO direction) · AUTO toggles nearest-visible-zombie auto-aim & fire · Buttons place/switch',
   'touch.place': 'PLACE',
   'touch.pause': 'Pause',

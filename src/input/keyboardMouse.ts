@@ -1,5 +1,8 @@
 import { emptyInput, type PlayerInput } from '../sim/types';
 
+/** Keep manual mouse aim in control briefly after the last pointer movement/click. */
+export const POINTER_AIM_OVERRIDE_MS = 300;
+
 export interface WorldCursorResolver {
   (clientX: number, clientY: number): { x: number; y: number } | null;
 }
@@ -11,6 +14,7 @@ export class KeyboardMouseState {
   mouseY = 0;
   mouseMoved = false;
   lmb = false;
+  private lastPointerAimAt = -Infinity;
   private pendingPlace = false;
   private pendingNext = false;
   private pendingPrev = false;
@@ -64,18 +68,21 @@ export class KeyboardMouseState {
   private handleBlur = (): void => {
     this.keys.clear();
     this.lmb = false;
+    this.lastPointerAimAt = -Infinity;
   };
 
   private handleMouseMove = (e: MouseEvent): void => {
     this.mouseX = e.clientX;
     this.mouseY = e.clientY;
     this.mouseMoved = true;
+    this.lastPointerAimAt = performance.now();
   };
 
   private handleMouseDown = (e: MouseEvent): void => {
     this.mouseX = e.clientX;
     this.mouseY = e.clientY;
     this.mouseMoved = true;
+    this.lastPointerAimAt = performance.now();
     if (e.button === 0) this.lmb = true;
     else if (e.button === 2) this.pendingPlace = true;
   };
@@ -124,11 +131,17 @@ export class KeyboardMouseState {
     return inp;
   }
 
+  /** True while the mouse is steering/firing manually after recent pointer activity. */
+  isPointerAiming(now = performance.now()): boolean {
+    return now - this.lastPointerAimAt <= POINTER_AIM_OVERRIDE_MS;
+  }
+
   clearEdges(): void {
     this.pendingPlace = false;
     this.pendingNext = false;
     this.pendingPrev = false;
     this.pendingSlot = -1;
+    this.lastPointerAimAt = -Infinity;
   }
 
   dispose(): void {

@@ -18,6 +18,7 @@ export interface GamepadSnapshot {
   confirm: boolean;
   back: boolean;
   pause: boolean;
+  autoAim: boolean;
   dpadX: number;
   dpadY: number;
   anyPressed: boolean;
@@ -49,6 +50,7 @@ function readGamepad(gp: Gamepad): GamepadSnapshot {
   let confirm: boolean;
   let back: boolean;
   let pause: boolean;
+  let autoAim: boolean;
   let dpadX = 0;
   let dpadY = 0;
 
@@ -60,6 +62,7 @@ function readGamepad(gp: Gamepad): GamepadSnapshot {
     confirm = btnPressed(gp, 0);
     back = btnPressed(gp, 1);
     pause = btnPressed(gp, 9);
+    autoAim = btnPressed(gp, 10);
     dpadX = (btnPressed(gp, 15) ? 1 : 0) - (btnPressed(gp, 14) ? 1 : 0);
     dpadY = (btnPressed(gp, 13) ? 1 : 0) - (btnPressed(gp, 12) ? 1 : 0);
   } else {
@@ -71,6 +74,7 @@ function readGamepad(gp: Gamepad): GamepadSnapshot {
     confirm = btnPressed(gp, 0);
     back = btnPressed(gp, 1);
     pause = btnPressed(gp, 9) || btnPressed(gp, 8);
+    autoAim = btnPressed(gp, 10);
   }
 
   let anyPressed = false;
@@ -96,6 +100,7 @@ function readGamepad(gp: Gamepad): GamepadSnapshot {
     confirm,
     back,
     pause,
+    autoAim,
     dpadX,
     dpadY,
     anyPressed,
@@ -107,6 +112,7 @@ interface PrevPadButtons {
   prevWeapon: boolean;
   nextWeapon: boolean;
   pause: boolean;
+  autoAim: boolean;
   anyPressed: boolean;
 }
 
@@ -150,17 +156,23 @@ export class GamepadPoller {
     return out;
   }
 
-  sampleForGame(padIndex: number): { input: PlayerInput; pausePressed: boolean; anyJustPressed: boolean } {
+  sampleForGame(padIndex: number): {
+    input: PlayerInput;
+    pausePressed: boolean;
+    autoAimJustPressed: boolean;
+    anyJustPressed: boolean;
+  } {
     const inp = emptyInput();
     const pads = this.pollAll();
     const snap = pads.find((p) => p.index === padIndex);
-    if (!snap) return { input: inp, pausePressed: false, anyJustPressed: false };
+    if (!snap) return { input: inp, pausePressed: false, autoAimJustPressed: false, anyJustPressed: false };
 
     const p = this.prev.get(padIndex) ?? {
       place: false,
       prevWeapon: false,
       nextWeapon: false,
       pause: false,
+      autoAim: false,
       anyPressed: false,
     };
 
@@ -177,6 +189,7 @@ export class GamepadPoller {
     inp.weaponNext = snap.nextWeapon && !p.nextWeapon;
 
     const pausePressed = snap.pause && !p.pause;
+    const autoAimJustPressed = snap.autoAim && !p.autoAim;
     const anyJustPressed = snap.anyPressed && !p.anyPressed;
 
     this.prev.set(padIndex, {
@@ -184,10 +197,11 @@ export class GamepadPoller {
       prevWeapon: snap.prevWeapon,
       nextWeapon: snap.nextWeapon,
       pause: snap.pause,
+      autoAim: snap.autoAim,
       anyPressed: snap.anyPressed,
     });
 
-    return { input: inp, pausePressed, anyJustPressed };
+    return { input: inp, pausePressed, autoAimJustPressed, anyJustPressed };
   }
 
   /** Record current pressed state without emitting edges (call when entering lobby). */
@@ -198,6 +212,7 @@ export class GamepadPoller {
         prevWeapon: snap.prevWeapon,
         nextWeapon: snap.nextWeapon,
         pause: snap.pause,
+        autoAim: snap.autoAim,
         anyPressed: snap.anyPressed,
       });
     }
@@ -214,6 +229,7 @@ export class GamepadPoller {
         prevWeapon: snap.prevWeapon,
         nextWeapon: snap.nextWeapon,
         pause: snap.pause,
+        autoAim: snap.autoAim,
         anyPressed: snap.anyPressed,
       });
       if (just) joined.push(snap.index);

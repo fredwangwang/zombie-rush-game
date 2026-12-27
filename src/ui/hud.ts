@@ -164,6 +164,8 @@ interface CornerView {
   chargeTrackEl: HTMLDivElement;
   chargeFillEl: HTMLDivElement;
   statusEl: HTMLDivElement;
+  autoEl: HTMLSpanElement;
+  statusTextEl: HTMLSpanElement;
   weaponNameEl: HTMLSpanElement;
   weaponLvlEl: HTMLSpanElement;
   ammoEl: HTMLElement;
@@ -215,6 +217,13 @@ function createCornerView(idx: number): CornerView {
   const statusEl = document.createElement('div');
   statusEl.className = 'hud-status';
   statusEl.style.display = 'none';
+  const autoEl = document.createElement('span');
+  autoEl.className = 'hud-auto';
+  autoEl.hidden = true;
+  const statusTextEl = document.createElement('span');
+  statusTextEl.className = 'hud-status-text';
+  statusTextEl.hidden = true;
+  statusEl.append(autoEl, statusTextEl);
 
   const weaponRow = document.createElement('div');
   weaponRow.className = 'hud-weapon-row';
@@ -252,6 +261,8 @@ function createCornerView(idx: number): CornerView {
     chargeTrackEl,
     chargeFillEl,
     statusEl,
+    autoEl,
+    statusTextEl,
     weaponNameEl,
     weaponLvlEl,
     ammoEl,
@@ -349,7 +360,12 @@ export class HudView {
     }
   }
 
-  update(state: ViewState, dt: number, localIds: readonly number[] = []): void {
+  update(
+    state: ViewState,
+    dt: number,
+    localIds: readonly number[] = [],
+    autoAimIds: ReadonlySet<number> = new Set(),
+  ): void {
     const splitCount = Math.max(1, Math.min(4, localIds.length));
     this.root.classList.toggle('split-2', splitCount === 2);
     this.root.classList.toggle('split-3', splitCount === 3);
@@ -438,11 +454,17 @@ export class HudView {
         continue;
       }
       if (corner.root.style.display !== 'block') corner.root.style.display = 'block';
-      this.renderPlayerCorner(corner, p, isDm, showPersonalCombo);
+      this.renderPlayerCorner(corner, p, isDm, showPersonalCombo, autoAimIds.has(p.id));
     }
   }
 
-  private renderPlayerCorner(c: CornerView, p: Player, isDm: boolean, showPersonalCombo: boolean): void {
+  private renderPlayerCorner(
+    c: CornerView,
+    p: Player,
+    isDm: boolean,
+    showPersonalCombo: boolean,
+    autoAimOn: boolean,
+  ): void {
     const col = appearanceHexColor(p.appearance, p.slot);
     c.root.style.borderLeftColor = col;
 
@@ -480,19 +502,36 @@ export class HudView {
       c.chargeTrackEl.style.display = 'none';
     }
 
+    let statusText = '';
+    let statusColor = '';
     if (p.downed) {
-      c.statusEl.style.display = 'block';
       if (p.beingRevived) {
-        c.statusEl.style.color = '#4ade80';
-        c.statusEl.textContent = t('hud.reviving', { pct: Math.round(p.reviveProgress * 100) });
+        statusColor = '#4ade80';
+        statusText = t('hud.reviving', { pct: Math.round(p.reviveProgress * 100) });
       } else {
-        c.statusEl.style.color = '#fde047';
-        c.statusEl.textContent = t('hud.downed', { s: Math.ceil(p.downTimer) });
+        statusColor = '#fde047';
+        statusText = t('hud.downed', { s: Math.ceil(p.downTimer) });
       }
     } else if (!p.alive) {
-      c.statusEl.style.display = 'block';
-      c.statusEl.style.color = '#fca5a5';
-      c.statusEl.textContent = isDm ? t('hud.respawn', { s: Math.ceil(p.respawnTimer) }) : t('hud.dead');
+      statusColor = '#fca5a5';
+      statusText = isDm ? t('hud.respawn', { s: Math.ceil(p.respawnTimer) }) : t('hud.dead');
+    }
+
+    if (statusText) {
+      if (c.statusTextEl.textContent !== statusText) c.statusTextEl.textContent = statusText;
+      c.statusTextEl.style.color = statusColor;
+      c.statusTextEl.hidden = false;
+    } else if (!c.statusTextEl.hidden) {
+      c.statusTextEl.hidden = true;
+      c.statusTextEl.textContent = '';
+    }
+
+    const autoText = t('hud.autoAimOn');
+    if (c.autoEl.textContent !== autoText) c.autoEl.textContent = autoText;
+    c.autoEl.hidden = !autoAimOn;
+
+    if (statusText || autoAimOn) {
+      c.statusEl.style.display = 'flex';
     } else if (c.statusEl.style.display !== 'none') {
       c.statusEl.style.display = 'none';
     }

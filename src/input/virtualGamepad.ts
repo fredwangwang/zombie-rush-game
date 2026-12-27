@@ -42,6 +42,14 @@ export type AutoAimPlayerLike = Pick<Player, 'x' | 'y' | 'alive'>;
 export type AutoAimZombieLike = Pick<Zombie, 'id' | 'x' | 'y' | 'hp'>;
 export type LineOfSightCheck = (x0: number, y0: number, x1: number, y1: number) => boolean;
 
+export interface AutoAimOptions {
+  /**
+   * Let an existing aim vector win over the auto target (default true).
+   * Desktop auto-aim disables this so it can aim while the mouse cursor is resting.
+   */
+  manualAimOverrides?: boolean;
+}
+
 export interface TouchEnvLike {
   matchMedia?: (query: string) => { matches: boolean };
   navigator?: { maxTouchPoints?: number };
@@ -157,21 +165,24 @@ export function findNearestZombie(
 
 /**
  * Mobile auto-aim: aim/fire at the nearest living zombie while preserving movement and
- * one-shot buttons. An active manual aim vector takes priority over the target direction,
- * while AUTO keeps auto-firing. With no target (or while the player is dead) input is untouched.
+ * one-shot buttons. An active manual aim vector takes priority over the target direction by
+ * default, while AUTO keeps auto-firing. With no target (or while the player is dead) input
+ * is untouched.
  */
 export function applyAutoAimToInput(
   input: PlayerInput,
   player: AutoAimPlayerLike,
   zombies: readonly AutoAimZombieLike[],
   hasLineOfSight?: LineOfSightCheck,
+  options?: AutoAimOptions,
 ): PlayerInput {
   if (!player.alive) return input;
   const target = findNearestZombie(player, zombies, hasLineOfSight);
   if (!target) return input;
 
   // The right stick is the manual override: keep its direction and only keep AUTO firing.
-  if (input.aimX !== 0 || input.aimY !== 0) {
+  const manualAimOverrides = options?.manualAimOverrides ?? true;
+  if (manualAimOverrides && (input.aimX !== 0 || input.aimY !== 0)) {
     return { ...input, fire: true };
   }
 

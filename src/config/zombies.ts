@@ -1,5 +1,8 @@
 import type { ZombieKind } from '../sim/types';
 
+/** Damage categories that a zombie kind can be immune to. */
+export type ZombieDamageType = 'explosion' | 'burn' | 'poison';
+
 export interface ZombieDef {
   kind: ZombieKind;
   hp: number;
@@ -15,6 +18,8 @@ export interface ZombieDef {
   ranged?: { kind: 'acid' | 'fireball'; range: number; interval: number; damage: number; speed: number; keepDistance: number };
   /** Bloater: explode near players / on death. */
   explode?: { radius: number; damage: number; trigger: number; fuse: number };
+  /** Damage types this kind ignores completely (no damage, knockback, or burn). */
+  immunities?: readonly ZombieDamageType[];
   bodyColor: number;
   headColor: number;
   legColor: number;
@@ -54,13 +59,19 @@ export const ZOMBIES: Record<ZombieKind, ZombieDef> = {
   },
   matriarch: {
     kind: 'matriarch', hp: 2600, speed: 1.15, radius: 0.92, scale: 2.55, damage: 24, attackInterval: 1.5, propDamage: 90, mass: 18, score: 750,
+    immunities: ['poison'],
     bodyColor: 0x3f6b3a, headColor: 0x86c959, legColor: 0x263826,
   },
   overlord: {
     kind: 'overlord', hp: 3600, speed: 1.65, radius: 0.95, scale: 2.75, damage: 38, attackInterval: 1.25, propDamage: 140, mass: 22, score: 1000,
+    immunities: ['explosion', 'burn'],
     bodyColor: 0x6b1414, headColor: 0xb82e24, legColor: 0x1e0b0b,
   },
 };
+
+export function isZombieImmune(kind: ZombieKind, type: ZombieDamageType): boolean {
+  return ZOMBIES[kind].immunities?.includes(type) ?? false;
+}
 
 export function isBossKind(kind: ZombieKind): boolean {
   return kind === 'boss' || kind === 'matriarch' || kind === 'overlord';

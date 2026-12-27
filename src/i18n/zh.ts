@@ -335,8 +335,8 @@ export const zh = {
   'help.trait.spitter': '远程吐酸（射程 {r}）并留下酸池，第 6 波起出现',
   'help.trait.devil': '发射无差别范围火球波（射程 {r}），第 8 波起出现',
   'help.trait.boss': '冲锋/震地/召唤行尸，必掉 2 弹药 + 医疗 + 反伤甲',
-  'help.trait.matriarch': '酸液迫击炮/毒雾爆发/召唤吐酸尸与跑尸，必掉领主补给',
-  'help.trait.overlord': '扇形火球/火环弹幕/震地/召唤恶魔小队，半血狂暴，必掉领主补给',
+  'help.trait.matriarch': '酸液迫击炮/毒雾爆发/召唤吐酸尸与跑尸，免疫毒素，必掉领主补给',
+  'help.trait.overlord': '扇形火球/火环弹幕/震地/召唤恶魔小队，半血狂暴，免疫爆炸与灼烧，必掉领主补给',
 
   'hud.victoryStatus': '已通关！',
   'victory.badge': 'MISSION CLEAR',

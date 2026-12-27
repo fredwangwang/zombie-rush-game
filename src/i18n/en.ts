@@ -337,8 +337,8 @@ export const en: Record<TranslationKey, string> = {
   'help.trait.spitter': 'Ranged acid (range {r}) leaving pools, Wave 6+',
   'help.trait.devil': 'Fires indiscriminate AoE fireball waves (range {r}), Wave 8+',
   'help.trait.boss': 'Charge / slam / summons Walkers; drops 2 Ammo + Medkit + Thorns',
-  'help.trait.matriarch': 'Acid mortar / acid nova / summons Spitters & Runners; drops Apex loot',
-  'help.trait.overlord': 'Fireball fan / nova / slam / summons Devils; enrages below 50% HP',
+  'help.trait.matriarch': 'Acid mortar / acid nova / summons Spitters & Runners; immune to poison; drops Apex loot',
+  'help.trait.overlord': 'Fireball fan / nova / slam / summons Devils; enrages below 50% HP; immune to explosions & burning',
 
   'hud.victoryStatus': 'CLEARED!',
   'victory.badge': 'MISSION CLEAR',

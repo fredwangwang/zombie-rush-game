@@ -299,8 +299,7 @@ export function fireFlame(world: World, p: Player, def: WeaponDef, level: number
     const diff = Math.abs(angleDiff(Math.atan2(dy, dx), a));
     if (d > 0.6 && diff > halfCone) continue;
     if (!world.grid.los(p.x, p.y, z.x, z.y)) continue;
-    z.burn = Math.max(z.burn, burnDur);
-    z.burnOwner = p.id;
+    world.burnZombie(z, burnDur, p.id);
     world.damageZombie(z, dmg, p.id, Math.cos(a) * knock, Math.sin(a) * knock, true);
     if (world.tick % 4 === 0) z.hurtFlash = Math.max(z.hurtFlash, 0.06);
     if (d < explosiveDist) {
@@ -390,7 +389,7 @@ function detonateFireball(world: World, pr: Projectile): void {
     if (z.hp <= 0) continue;
     const maxR = r + z.radius;
     if ((z.x - pr.x) ** 2 + (z.y - pr.y) ** 2 < maxR * maxR) {
-      z.burn = Math.max(z.burn, 2.2);
+      world.burnZombie(z, 2.2, z.burnOwner);
     }
   }
   for (const o of world.players) {

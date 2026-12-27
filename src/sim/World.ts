@@ -3,7 +3,7 @@ import { sanitizeAppearance } from '../config/appearance';
 import { BLAST_MANIAC_HEAL_CHANCE, BLAST_MANIAC_HEAL_FRACTION, blastDamageTakenMult, hasSynergy, perkStacks, toxinDamageTakenMult } from '../config/perks';
 import type { MapDef } from '../config/maps/types';
 import { WEAPONS } from '../config/weapons';
-import { ZOMBIES } from '../config/zombies';
+import { ZOMBIES, isZombieImmune, type ZombieDamageType } from '../config/zombies';
 import { buildFlowField, createFlowField, type FlowField } from './flowfield';
 import { Grid } from './grid';
 import { initDeathmatch, onPlayerKilledDM, updateDeathmatch } from './modes/deathmatch';
@@ -281,14 +281,24 @@ export class World implements ViewState {
         if (!this.isTargetable(p)) continue;
         if ((p.x - h.x) ** 2 + (p.y - h.y) ** 2 < (h.radius + p.radius * 0.5) ** 2) this.damagePlayer(p, 11 * dt, -1, false, undefined, false, 0, 0, true);
       }
+      for (const z of this.zombies) {
+        if (z.hp <= 0) continue;
+        if ((z.x - h.x) ** 2 + (z.y - h.y) ** 2 < (h.radius + z.radius * 0.5) ** 2) {
+          this.damageZombie(z, 11 * dt, -1, 0, 0, true, 'poison');
+        }
+      }
     }
   }
 
   private updateBurning(dt: number): void {
     for (const z of this.zombies) {
       if (z.burn > 0 && z.hp > 0) {
+        if (isZombieImmune(z.kind, 'burn')) {
+          z.burn = 0;
+          continue;
+        }
         z.burn -= dt;
-        this.damageZombie(z, 16 * dt, z.burnOwner, 0, 0, true);
+        this.damageZombie(z, 16 * dt, z.burnOwner, 0, 0, true, 'burn');
       }
     }
     for (const p of this.players) {
@@ -331,6 +341,13 @@ export class World implements ViewState {
   }
 
   // ---------------------------------------------------------------- damage
+
+  /** Apply or refresh burn on a zombie, unless its kind is immune to burning. */
+  burnZombie(z: Zombie, seconds: number, owner: number): void {
+    if (z.hp <= 0 || isZombieImmune(z.kind, 'burn')) return;
+    z.burn = Math.max(z.burn, seconds);
+    z.burnOwner = owner;
+  }
 
   /**
    * How much of a hit from `by` (player id, -1 zombie, -2 environment/burn) applies to `victim`.
@@ -450,8 +467,17 @@ export class World implements ViewState {
     }
   }
 
-  damageZombie(z: Zombie, dmg: number, by: number, kx: number, ky: number, silent = false): void {
+  damageZombie(
+    z: Zombie,
+    dmg: number,
+    by: number,
+    kx: number,
+    ky: number,
+    silent = false,
+    damageType?: ZombieDamageType,
+  ): void {
     if (z.hp <= 0) return;
+    if (damageType && isZombieImmune(z.kind, damageType)) return;
     z.hp -= dmg;
     if (!silent) z.hurtFlash = 0.14;
     if (by >= 0) z.lastHitBy = by;

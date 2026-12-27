@@ -119,10 +119,9 @@ export function explodeNow(world: World, spec: ExplosionSpec): void {
     const nx = d > 1e-5 ? dx / d : 1;
     const ny = d > 1e-5 ? dy / d : 0;
     if (napalm > 0) {
-      z.burn = Math.max(z.burn, 2.0 + napalm * 1.2);
-      z.burnOwner = spec.owner;
+      world.burnZombie(z, 2.0 + napalm * 1.2, spec.owner);
     }
-    world.damageZombie(z, dmg * falloff, spec.owner, nx * knock * falloff, ny * knock * falloff);
+    world.damageZombie(z, dmg * falloff, spec.owner, nx * knock * falloff, ny * knock * falloff, false, 'explosion');
   }
 
   // Players

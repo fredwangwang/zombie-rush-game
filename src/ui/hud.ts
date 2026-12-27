@@ -1,4 +1,5 @@
 import { COMBO, SURVIVAL, comboDuration } from '../config/balance';
+import { CATEGORY_COLORS, PERKS, PERK_CATEGORIES, PERK_HOST_FORCE_DELAY, PERK_ORDER, SYNERGY_THRESHOLD, categoryStacks, hasSynergy, perkStacks, type PerkId } from '../config/perks';
 import { appearanceHexColor } from '../config/appearance';
 import { t, type TranslationKey } from '../i18n';
 import { WEAPON_ORDER, type Player, type SimEvent, type ViewState } from '../sim/types';
@@ -170,6 +171,7 @@ interface CornerView {
   weaponLvlEl: HTMLSpanElement;
   ammoEl: HTMLElement;
   slots: HTMLDivElement[];
+  perkBarEl: HTMLDivElement;
 }
 
 function createCornerView(idx: number): CornerView {
@@ -248,7 +250,9 @@ function createCornerView(idx: number): CornerView {
     slots.push(slot);
   }
 
-  root.append(header, hpTrack, armorRowEl, chargeTrackEl, statusEl, weaponRow, strip);
+  const perkBarEl = document.createElement('div');
+  perkBarEl.className = 'hud-perk-bar';
+  root.append(header, hpTrack, armorRowEl, chargeTrackEl, statusEl, weaponRow, strip, perkBarEl);
   return {
     root,
     nameEl,
@@ -267,7 +271,14 @@ function createCornerView(idx: number): CornerView {
     weaponLvlEl,
     ammoEl,
     slots,
+    perkBarEl,
   };
+}
+
+export interface HudHooks {
+  onOpenTestPanel?: () => void;
+  onPickPerk?: (playerId: number, perkId: PerkId) => void;
+  onForceStartWave?: () => void;
 }
 
 export class HudView {
@@ -281,8 +292,13 @@ export class HudView {
   private splitDividersEl: HTMLDivElement;
   private corners: CornerView[] = [];
   private bannerTimer = 0;
+  private perkOverlayEl: HTMLDivElement;
+  private lastPerkSig = '';
+  private activePerkTarget: { pid: number; choices: PerkId[] } | null = null;
+  private hooks: HudHooks;
 
-  constructor(root: HTMLElement, onOpenTestPanel?: () => void) {
+  constructor(root: HTMLElement, hooksOrCb?: HudHooks | (() => void)) {
+    this.hooks = typeof hooksOrCb === 'function' ? { onOpenTestPanel: hooksOrCb } : (hooksOrCb ?? {});
     this.root = root;
     this.root.innerHTML = '';
 
@@ -305,7 +321,7 @@ export class HudView {
     this.testPanelBtn = document.createElement('button');
     this.testPanelBtn.className = 'hud-test-btn';
     this.testPanelBtn.style.display = 'none';
-    this.testPanelBtn.addEventListener('click', () => onOpenTestPanel?.());
+    this.testPanelBtn.addEventListener('click', () => this.hooks.onOpenTestPanel?.());
     bar.append(this.topTitle, this.topSub, this.ffBadge, this.testPanelBtn);
 
     this.centerCombo = createComboBadge('hud-combo');
@@ -321,6 +337,24 @@ export class HudView {
       this.root.appendChild(corner.root);
       this.corners.push(corner);
     }
+    this.perkOverlayEl = document.createElement('div');
+    this.perkOverlayEl.className = 'perk-overlay';
+    this.perkOverlayEl.style.display = 'none';
+    this.root.appendChild(this.perkOverlayEl);
+
+    window.addEventListener('keydown', (e) => {
+      if (!this.activePerkTarget) return;
+      if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3') {
+        const idx = Number(e.code.slice(5)) - 1;
+        const perk = this.activePerkTarget.choices[idx];
+        if (perk) {
+          e.preventDefault();
+          e.stopPropagation();
+          this.hooks.onPickPerk?.(this.activePerkTarget.pid, perk);
+        }
+      }
+    });
+
     this.setVisible(false);
   }
 
@@ -329,6 +363,9 @@ export class HudView {
     if (!visible) {
       this.bannerTimer = 0;
       this.bannerEl.classList.remove('show');
+      this.perkOverlayEl.style.display = 'none';
+      this.activePerkTarget = null;
+      this.lastPerkSig = '';
     }
   }
 
@@ -365,6 +402,7 @@ export class HudView {
     dt: number,
     localIds: readonly number[] = [],
     autoAimIds: ReadonlySet<number> = new Set(),
+    canForceStart = false,
   ): void {
     const splitCount = Math.max(1, Math.min(4, localIds.length));
     this.root.classList.toggle('split-2', splitCount === 2);
@@ -382,7 +420,9 @@ export class HudView {
       const isBoss = m.wave > 0 && m.wave % SURVIVAL.bossEvery === 0;
       this.topTitle.className = `hud-wave-title${isBoss ? ' boss' : ''}`;
       this.topTitle.textContent = m.wave === 0 ? t('mode.survival') : t(isBoss ? 'hud.bossWave' : 'hud.wave', { n: m.wave });
-      if (m.phase === 'rest') {
+      if (m.phase === 'perk_select') {
+        this.topSub.textContent = t('hud.perkSelect');
+      } else if (m.phase === 'rest') {
         this.topSub.textContent = t('hud.rest', { s: Math.ceil(m.restTimer) });
       } else {
         this.topSub.textContent = t('hud.remaining', { n: m.toSpawn + state.zombies.length });
@@ -456,6 +496,105 @@ export class HudView {
       if (corner.root.style.display !== 'block') corner.root.style.display = 'block';
       this.renderPlayerCorner(corner, p, isDm, showPersonalCombo, autoAimIds.has(p.id));
     }
+
+    this.updatePerkOverlay(state, localIds, canForceStart);
+  }
+
+  private updatePerkOverlay(state: ViewState, localIds: readonly number[], canForceStart: boolean): void {
+    if (state.mode.kind !== 'survival' || state.mode.phase !== 'perk_select') {
+      if (this.perkOverlayEl.style.display !== 'none') {
+        this.perkOverlayEl.style.display = 'none';
+        this.perkOverlayEl.innerHTML = '';
+        this.lastPerkSig = '';
+      }
+      this.activePerkTarget = null;
+      return;
+    }
+
+    const total = state.players.length;
+    const done = state.players.filter((p) => !p.pendingPerks || p.pendingPerks.length === 0).length;
+    const localSet = new Set(localIds);
+    const pendingLocal = state.players.find(
+      (p) => (localSet.size === 0 || localSet.has(p.id)) && p.pendingPerks && p.pendingPerks.length > 0,
+    );
+    const elapsed = state.mode.perkSelectElapsed;
+    const remainForce = Math.max(0, Math.ceil(PERK_HOST_FORCE_DELAY - elapsed));
+    const canForceNow = canForceStart && elapsed >= PERK_HOST_FORCE_DELAY;
+
+    this.activePerkTarget = pendingLocal?.pendingPerks
+      ? { pid: pendingLocal.id, choices: pendingLocal.pendingPerks }
+      : null;
+
+    const sig = `${pendingLocal?.id ?? 0}|${pendingLocal?.pendingPerks?.join(',') ?? ''}|${done}/${total}|${canForceNow ? 'F' : remainForce}`;
+    if (this.perkOverlayEl.style.display !== 'flex') this.perkOverlayEl.style.display = 'flex';
+    if (sig === this.lastPerkSig) return;
+    this.lastPerkSig = sig;
+
+    if (pendingLocal && pendingLocal.pendingPerks) {
+      const cardsHtml = pendingLocal.pendingPerks
+        .map((id, idx) => {
+          const def = PERKS[id];
+          const cur = perkStacks(pendingLocal.perks, id);
+          const catCur = categoryStacks(pendingLocal.perks, def.category);
+          const catNext = catCur + 1;
+          const catName = t(`perk.cat.${def.category}` as TranslationKey);
+          const synDesc = t(`perk.synergy.${def.category}` as TranslationKey);
+          const synNote =
+            catCur >= SYNERGY_THRESHOLD
+              ? t('perk.synergy.active', { cat: catName })
+              : `${t('perk.synergy.label', { cat: catName, cur: catNext, req: SYNERGY_THRESHOLD })}: ${synDesc}`;
+          return `
+            <button type="button" class="perk-card" data-perk-pick="${id}" style="--perk-col:${def.color};--cat-col:${CATEGORY_COLORS[def.category]}">
+              <div class="perk-card-top">
+                <span class="perk-cat">${catName}</span>
+                <span class="perk-key">${idx + 1}</span>
+              </div>
+              <div class="perk-name">${t(`perk.${id}.name` as TranslationKey)}</div>
+              <div class="perk-lvl">${t('perk.stack', { cur, next: cur + 1 })}</div>
+              <div class="perk-desc">${t(`perk.${id}.desc` as TranslationKey)}</div>
+              <div class="perk-syn ${catNext >= SYNERGY_THRESHOLD ? 'ready' : ''}">${synNote}</div>
+            </button>
+          `;
+        })
+        .join('');
+
+      this.perkOverlayEl.innerHTML = `
+        <div class="panel wide perk-panel">
+          <div class="row-between" style="margin-bottom:10px">
+            <div>
+              <h2 style="margin:0">${t('perk.title')}</h2>
+              <div class="muted">${total > 1 ? t('perk.forPlayer', { name: pendingLocal.name }) : t('perk.keyHint')}</div>
+            </div>
+            <span class="badge gold">${done}/${total}</span>
+          </div>
+          <div class="perk-grid">${cardsHtml}</div>
+          ${total > 1 ? `<div class="muted" style="text-align:center;margin-top:10px">${t('perk.keyHint')}</div>` : ''}
+        </div>
+      `;
+
+      this.perkOverlayEl.querySelectorAll<HTMLButtonElement>('[data-perk-pick]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const pid = btn.dataset.perkPick as PerkId | undefined;
+          if (pid) this.hooks.onPickPerk?.(pendingLocal.id, pid);
+        });
+      });
+    } else {
+      const forceHtml = canForceStart
+        ? canForceNow
+          ? `<button type="button" class="primary" data-btn="force-wave">${t('perk.forceStart')}</button>`
+          : `<div class="muted">${t('perk.forceWait', { s: remainForce })}</div>`
+        : '';
+      this.perkOverlayEl.innerHTML = `
+        <div class="panel perk-wait-panel">
+          <h2 style="margin:0 0 8px">${t('hud.perkSelect')}</h2>
+          <div class="muted" style="margin-bottom:12px">${t('perk.waiting', { done, total })}</div>
+          ${forceHtml}
+        </div>
+      `;
+      this.perkOverlayEl.querySelector('[data-btn="force-wave"]')?.addEventListener('click', () => {
+        this.hooks.onForceStartWave?.();
+      });
+    }
   }
 
   private renderPlayerCorner(
@@ -516,7 +655,6 @@ export class HudView {
       statusColor = '#fca5a5';
       statusText = isDm ? t('hud.respawn', { s: Math.ceil(p.respawnTimer) }) : t('hud.dead');
     }
-
     if (statusText) {
       if (c.statusTextEl.textContent !== statusText) c.statusTextEl.textContent = statusText;
       c.statusTextEl.style.color = statusColor;
@@ -525,13 +663,11 @@ export class HudView {
       c.statusTextEl.hidden = true;
       c.statusTextEl.textContent = '';
     }
-
     const autoText = t('hud.autoAimOn');
     if (c.autoEl.textContent !== autoText) c.autoEl.textContent = autoText;
     c.autoEl.hidden = !autoAimOn;
-
     if (statusText || autoAimOn) {
-      c.statusEl.style.display = 'flex';
+      if (c.statusEl.style.display !== 'flex') c.statusEl.style.display = 'flex';
     } else if (c.statusEl.style.display !== 'none') {
       c.statusEl.style.display = 'none';
     }
@@ -553,6 +689,24 @@ export class HudView {
       const empty = unlocked && p.ammo[idx] === 0;
       const cls = active ? 'w-slot active' : empty ? 'w-slot empty' : unlocked ? 'w-slot unlocked' : 'w-slot';
       if (c.slots[idx].className !== cls) c.slots[idx].className = cls;
+    }
+
+    const badges: string[] = [];
+    for (const cat of PERK_CATEGORIES) {
+      if (hasSynergy(p.perks, cat)) {
+        badges.push(`<span class="perk-chip syn" style="border-color:${CATEGORY_COLORS[cat]};color:${CATEGORY_COLORS[cat]}">★ ${t(`perk.cat.${cat}` as TranslationKey)}</span>`);
+      }
+    }
+    for (const id of PERK_ORDER) {
+      const n = perkStacks(p.perks, id);
+      if (n > 0) {
+        badges.push(`<span class="perk-chip" style="border-color:${PERKS[id].color}">${t(`perk.${id}.name` as TranslationKey)}×${n}</span>`);
+      }
+    }
+    const perkHtml = badges.join('');
+    if (c.perkBarEl.innerHTML !== perkHtml) {
+      c.perkBarEl.innerHTML = perkHtml;
+      c.perkBarEl.style.display = badges.length > 0 ? 'flex' : 'none';
     }
   }
 }

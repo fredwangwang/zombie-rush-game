@@ -1,4 +1,5 @@
 import { comboDuration, sharedComboDecayRate } from '../../config/balance';
+import { perkStacks } from '../../config/perks';
 import { MAX_WEAPON_LEVEL, UPGRADE_STEP, WEAPONS, ammoPerCrateFor, maxAmmoFor } from '../../config/weapons';
 import { WEAPON_ORDER, type Player } from '../types';
 import type { World } from '../World';
@@ -44,7 +45,9 @@ export function registerKill(world: World, p: Player, baseScore: number): void {
     let cur = 0;
     for (const q of world.players) if (q.combo > cur) cur = q.combo;
     const next = cur + 1;
-    const dur = comboDuration(next);
+    let maxBl = 0;
+    for (const q of world.players) maxBl = Math.max(maxBl, perkStacks(q.perks, 'bloodlust'));
+    const dur = comboDuration(next) * (1 + 0.35 * maxBl);
     for (const q of world.players) {
       q.combo = next;
       if (next > q.bestCombo) q.bestCombo = next;
@@ -54,11 +57,25 @@ export function registerKill(world: World, p: Player, baseScore: number): void {
   } else {
     p.combo++;
     if (p.combo > p.bestCombo) p.bestCombo = p.combo;
-    p.comboTimer = comboDuration(p.combo);
+    p.comboTimer = comboDuration(p.combo) * (1 + 0.35 * perkStacks(p.perks, 'bloodlust'));
     p.score += baseScore * Math.max(1, p.combo);
   }
 
   if (!isSurvival) return;
+
+  const scav = perkStacks(p.perks, 'scavenger');
+  if (scav > 0) {
+    const every = Math.max(6, 18 - 3 * scav);
+    if (p.kills % every === 0) {
+      const wIdx = WEAPON_ORDER.indexOf(p.weapon);
+      const def = WEAPONS[p.weapon];
+      if (wIdx >= 0 && def.maxAmmo > 0) {
+        const cap = maxAmmoFor(def, p.levels[wIdx]);
+        const add = Math.max(1, Math.ceil(ammoPerCrateFor(def, p.levels[wIdx]) * 0.25));
+        p.ammo[wIdx] = Math.min(cap, p.ammo[wIdx] + add);
+      }
+    }
+  }
 
   if (shareUnlock) {
     const comboValue = p.combo;

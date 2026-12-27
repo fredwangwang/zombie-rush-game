@@ -48,6 +48,8 @@ export class PlayerPredictor {
     this.state.alive = auth.alive;
     this.state.downed = auth.downed;
     this.state.beingRevived = auth.beingRevived;
+    this.state.hp = auth.hp;
+    this.state.perks = auth.perks;
     if (!this.initialized) {
       this.state.angle = auth.angle;
       this.initialized = true;

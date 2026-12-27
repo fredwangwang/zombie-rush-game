@@ -1,4 +1,5 @@
 import { PLAYER } from '../../config/balance';
+import { fireIntervalMult, perkStacks, playerSpeedMult } from '../../config/perks';
 import { WEAPONS, chargeTimeFor, fireIntervalFor, mineArmTimeFor, placeHpFor } from '../../config/weapons';
 import type { Grid } from '../grid';
 import { OCC_NONE, TILE_FLOOR } from '../grid';
@@ -41,7 +42,7 @@ export function movePlayer(grid: Grid, p: Player, input: PlayerInput, dt: number
   const locked = p.downed && p.beingRevived;
   const moving = len > 0.08 && !locked;
   if (moving) {
-    const speed = p.downed ? PLAYER.speed * PLAYER.downSpeedMult : PLAYER.speed;
+    const speed = p.downed ? PLAYER.speed * PLAYER.downSpeedMult : PLAYER.speed * playerSpeedMult(p.perks, p.hp / Math.max(1, p.maxHp));
     moveCircle(grid, p, p.radius, mx * speed * dt, my * speed * dt);
   }
   p.moving = moving;
@@ -117,7 +118,8 @@ export function placeItem(world: World, p: Player, w: WeaponId): boolean {
   }
   const id = world.newId();
   const level = p.levels[idx] ?? 1;
-  const hp = placeHpFor(def, level);
+  const eng = perkStacks(p.perks, 'engineer');
+  const hp = Math.round(placeHpFor(def, level) * (def.placeKind === 'barricade' ? 1 + 0.5 * eng : 1));
   world.placeables.push({
     id, kind: def.placeKind, cx, cy, x: cx + 0.5, y: cy + 0.5, hp, maxHp: hp,
     owner: p.id, armTimer: def.placeKind === 'mine' ? mineArmTimeFor(level) : 0, fuse: 0, fuseOwner: p.id,
@@ -190,7 +192,7 @@ export function updatePlayers(world: World, getInput: (id: number) => PlayerInpu
         if (p.charge >= 1) {
           fireRail(world, p, def, level);
           p.charge = 0;
-          p.cooldown = fireIntervalFor(def, level);
+          p.cooldown = fireIntervalFor(def, level) * fireIntervalMult(p.perks);
           p.firing = 0;
           if (p.ammo[idx] > 0) p.ammo[idx]--;
           if (p.ammo[idx] === 0) autoSwitch(world, p);
@@ -211,7 +213,7 @@ export function updatePlayers(world: World, getInput: (id: number) => PlayerInpu
         if (p.charge > 0) {
           if (p.ammo[idx] !== 0) {
             launchProjectile(world, p, def, level, p.charge);
-            p.cooldown = fireIntervalFor(def, level);
+            p.cooldown = fireIntervalFor(def, level) * fireIntervalMult(p.perks);
             p.firing = 0;
             if (p.ammo[idx] > 0) p.ammo[idx]--;
             if (p.ammo[idx] === 0) autoSwitch(world, p);
@@ -237,7 +239,7 @@ export function updatePlayers(world: World, getInput: (id: number) => PlayerInpu
         // Full charge auto-releases at the capped max throw speed (also keeps auto-fire working).
         launchProjectile(world, p, def, level, 1);
         p.charge = 0;
-        p.cooldown = fireIntervalFor(def, level);
+        p.cooldown = fireIntervalFor(def, level) * fireIntervalMult(p.perks);
         p.firing = 0;
         if (p.ammo[idx] > 0) p.ammo[idx]--;
         if (p.ammo[idx] === 0) autoSwitch(world, p);
@@ -271,7 +273,7 @@ export function updatePlayers(world: World, getInput: (id: number) => PlayerInpu
         p.cooldown = fireIntervalFor(def, level);
         continue;
     }
-    p.cooldown += fireIntervalFor(def, level);
+    p.cooldown += fireIntervalFor(def, level) * fireIntervalMult(p.perks);
     if (p.cooldown < 0) p.cooldown = 0;
     p.firing = 0;
     if (p.ammo[idx] > 0) p.ammo[idx]--;

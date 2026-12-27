@@ -1,5 +1,7 @@
 import { sanitizeAppearance, type PlayerAppearance } from '../config/appearance';
 import { getMap } from '../config/maps';
+import type { PerkId } from '../config/perks';
+import { forceFinishPerkSelect, pickPerk } from '../sim/modes/survival';
 import { SnapshotEncoder } from '../net/codec';
 import { sanitizePlayerName } from '../net/names';
 import {
@@ -8,6 +10,7 @@ import {
   MSG_INPUT,
   MSG_LOBBY,
   MSG_LOBBY_UPDATE_LOCAL,
+  MSG_PERK_PICK,
   MSG_PING,
   MSG_PONG,
   MSG_RETURN_LOBBY,
@@ -22,6 +25,7 @@ import {
   type LobbyPlayerInfo,
   type LobbySnapshot,
   type LocalPlayerOffer,
+  type PerkPickMsg,
   type PingMsg,
   type StartMsg,
   type WelcomeMsg,
@@ -275,6 +279,18 @@ export class HostSession implements GameSession {
       return;
     }
 
+    if (type === MSG_PERK_PICK) {
+      if (!this.world) return;
+      const msg = decodeJson<PerkPickMsg>(data);
+      const slot = this.slots.find((s) => s.id === msg.playerId && s.peerId === peerId);
+      if (slot && pickPerk(this.world, msg.playerId, msg.perkId)) {
+        if (this.transport.getPeers().length > 0) {
+          this.transport.broadcast(this.encoder.encode(this.world, true), 'unreliable');
+        }
+      }
+      return;
+    }
+
     if (type === MSG_PING) {
       this.transport.send(peerId, encodeJson(MSG_PONG, decodeJson<PingMsg>(data)), 'unreliable');
     }
@@ -395,6 +411,20 @@ export class HostSession implements GameSession {
 
   hasBulletLineOfSight(fromX: number, fromY: number, toX: number, toY: number): boolean {
     return this.world?.grid.los(fromX, fromY, toX, toY) ?? false;
+  }
+
+  pickPerk(playerId: number, perkId: PerkId): void {
+    if (!this.world) return;
+    if (pickPerk(this.world, playerId, perkId) && this.transport.getPeers().length > 0) {
+      this.transport.broadcast(this.encoder.encode(this.world, true), 'unreliable');
+    }
+  }
+
+  forceStartNextWave(): void {
+    if (!this.world) return;
+    if (forceFinishPerkSelect(this.world) && this.transport.getPeers().length > 0) {
+      this.transport.broadcast(this.encoder.encode(this.world, true), 'unreliable');
+    }
   }
 
   dispose(): void {

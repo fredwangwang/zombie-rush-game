@@ -138,7 +138,17 @@ function boot(): void {
   const renderer = new GameRenderer(canvas, prefs.quality, worldLabels);
   renderer.loadMap(getMap(DEFAULT_SETTINGS.mapId));
 
-  const hud = new HudView(hudRoot, () => openTestPanel());
+  const hud = new HudView(hudRoot, {
+    onOpenTestPanel: () => openTestPanel(),
+    onPickPerk: (pid, perkId) => {
+      sfx.playUiClick();
+      session?.pickPerk(pid, perkId);
+    },
+    onForceStartWave: () => {
+      sfx.playUiClick();
+      session?.forceStartNextWave();
+    },
+  });
 
   const useBroadcast = new URLSearchParams(window.location.search).get('transport') === 'broadcast';
 
@@ -1099,7 +1109,13 @@ function boot(): void {
         if (view) {
           lastView = view;
           renderer.render(view, session.getAlpha(alpha), session.localPlayerIds, dt);
-          hud.update(view, dt, session.localPlayerIds, inputManager.getAutoAimPlayerIds());
+          hud.update(
+            view,
+            dt,
+            session.localPlayerIds,
+            inputManager.getAutoAimPlayerIds(),
+            session.kind === 'host' || session.kind === 'local',
+          );
           if (screen === 'playing' && virtualGamepad.isVisible()) {
             const kbmIdx = localEntries.findIndex((e) => e.device === 'kbm');
             const touchPid = kbmIdx >= 0 ? session.localPlayerIds[kbmIdx] : session.localPlayerIds[0];

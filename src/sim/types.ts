@@ -1,5 +1,6 @@
 // Core simulation types. Pure data: no three.js / DOM imports allowed anywhere in src/sim or src/config.
 import type { PlayerAppearance } from '../config/appearance';
+import type { PerkId } from '../config/perks';
 
 export type WeaponId =
   | 'pistol'
@@ -119,6 +120,8 @@ export interface Player {
   firing: number; // seconds since last shot (for animations)
   lastSeq: number; // last processed network input sequence
   burn: number;
+  perks: Partial<Record<PerkId, number>>;
+  pendingPerks: PerkId[] | null;
 }
 
 export type ZombieState = 'chase' | 'attack' | 'windup' | 'charge' | 'slam' | 'fuse' | 'spit';
@@ -213,8 +216,9 @@ export interface Hazard {
 export interface SurvivalState {
   kind: 'survival';
   wave: number;
-  phase: 'rest' | 'active';
+  phase: 'rest' | 'active' | 'perk_select';
   restTimer: number;
+  perkSelectElapsed: number;
   toSpawn: number;
   spawnTimer: number;
   waveTotal: number;
@@ -237,6 +241,7 @@ export interface SurvivalPlayerCheckpoint {
   kills: number;
   deaths: number;
   score: number;
+  perks?: Partial<Record<PerkId, number>>;
 }
 
 export interface SurvivalCheckpoint {
@@ -320,6 +325,7 @@ export type SimEvent =
   | { t: 'waveClear'; n: number }
   | { t: 'unlock'; pid: number; w: WeaponId }
   | { t: 'upgrade'; pid: number; w: WeaponId; lvl: number }
+  | { t: 'perkPick'; pid: number; perk: PerkId }
   | { t: 'pickup'; pid: number; kind: PickupKind; w: WeaponId | null }
   | { t: 'place'; kind: PlaceableKind; x: number; y: number }
   | { t: 'propBreak'; kind: PlaceableKind; x: number; y: number }

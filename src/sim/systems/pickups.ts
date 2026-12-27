@@ -1,4 +1,5 @@
 import { DEATHMATCH, DROPS } from '../../config/balance';
+import { perkStacks } from '../../config/perks';
 import { WEAPONS, ammoPerCrateFor, maxAmmoFor } from '../../config/weapons';
 import { WEAPON_ORDER, type Zombie } from '../types';
 import type { World } from '../World';
@@ -41,8 +42,18 @@ export function updatePickups(world: World, dt: number): void {
 
     for (const p of world.players) {
       if (!world.isTargetable(p)) continue;
-      const r = p.radius + 0.55;
-      if ((p.x - pk.x) ** 2 + (p.y - pk.y) ** 2 > r * r) continue;
+      const mag = perkStacks(p.perks, 'magnet');
+      const r = p.radius + 0.55 + mag * 0.45;
+      const dx = p.x - pk.x;
+      const dy = p.y - pk.y;
+      const d2 = dx * dx + dy * dy;
+      if (mag > 0 && d2 > r * r && d2 < (r + 2.6 * mag) ** 2) {
+        const d = Math.sqrt(d2);
+        const pull = (4.5 + mag * 1.5) * dt;
+        pk.x += (dx / d) * pull;
+        pk.y += (dy / d) * pull;
+      }
+      if (d2 > r * r) continue;
 
       if (pk.kind === 'health') {
         if (p.hp >= p.maxHp) continue;
@@ -56,6 +67,8 @@ export function updatePickups(world: World, dt: number): void {
         if (p.armor >= p.maxArmor) continue;
         p.armor = Math.min(p.maxArmor, p.armor + DROPS.armorAmount);
         p.armorKind = 'kevlar';
+        const ha = perkStacks(p.perks, 'heavy_armor');
+        if (ha > 0) p.hp = Math.min(p.maxHp, p.hp + 15 * ha);
         pk.life = 0;
         world.emit({ t: 'pickup', pid: p.id, kind: 'armor', w: null });
         break;
@@ -65,6 +78,8 @@ export function updatePickups(world: World, dt: number): void {
         if (p.armor >= p.maxArmor && p.armorKind === 'thorns') continue;
         p.armor = Math.min(p.maxArmor, p.armor + DROPS.thornsAmount);
         p.armorKind = 'thorns';
+        const ha = perkStacks(p.perks, 'heavy_armor');
+        if (ha > 0) p.hp = Math.min(p.maxHp, p.hp + 15 * ha);
         pk.life = 0;
         world.emit({ t: 'pickup', pid: p.id, kind: 'thorns', w: null });
         break;

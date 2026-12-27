@@ -1,4 +1,5 @@
 import { PLAYER, SURVIVAL, hpScale, spawnInterval, speedScale, waveCount, waveWeights } from '../../config/balance';
+import { PERKS, PERK_CATEGORIES, PERK_HOST_FORCE_DELAY, PERK_ORDER, bonusMaxArmor, clonePerks, perkStacks, type PerkId } from '../../config/perks';
 import { WEAPON_ORDER, type Player, type SurvivalCheckpoint, type SurvivalState, type Zombie, type ZombieKind } from '../types';
 import type { World } from '../World';
 
@@ -8,6 +9,7 @@ export function initSurvival(_world: World): SurvivalState {
     wave: 0,
     phase: 'rest',
     restTimer: SURVIVAL.firstRest,
+    perkSelectElapsed: 0,
     toSpawn: 0,
     spawnTimer: 0,
     waveTotal: 0,
@@ -36,6 +38,7 @@ export function captureSurvivalCheckpoint(world: World, wave: number): SurvivalC
       kills: p.kills,
       deaths: p.deaths,
       score: p.score,
+      perks: clonePerks(p.perks),
     })),
   };
 }
@@ -48,6 +51,7 @@ export function cloneSurvivalCheckpoint(cp: SurvivalCheckpoint): SurvivalCheckpo
       ...p,
       ammo: [...p.ammo],
       levels: [...p.levels],
+      perks: clonePerks(p.perks),
     })),
   };
 }
@@ -63,6 +67,9 @@ export function applySurvivalCheckpoint(world: World, cp: SurvivalCheckpoint): S
     const weaponValid = wIdx >= 0 && (p.unlocked & (1 << wIdx)) !== 0 && p.ammo[wIdx] !== 0;
     p.weapon = weaponValid ? saved.weapon : 'pistol';
     p.placeItem = saved.placeItem;
+    p.perks = clonePerks(saved.perks);
+    p.pendingPerks = null;
+    p.maxArmor = PLAYER.maxArmor + bonusMaxArmor(p.perks);
     p.armor = Math.max(0, Math.min(p.maxArmor, saved.armor));
     p.armorKind = p.armor > 0 ? saved.armorKind : 'none';
     p.bestCombo = saved.bestCombo;
@@ -85,6 +92,7 @@ export function applySurvivalCheckpoint(world: World, cp: SurvivalCheckpoint): S
     wave: Math.max(0, cp.wave - 1),
     phase: 'rest',
     restTimer: 2,
+    perkSelectElapsed: 0,
     toSpawn: 0,
     spawnTimer: 0,
     waveTotal: 0,
@@ -175,6 +183,17 @@ export function updateSurvival(world: World, m: SurvivalState, dt: number): void
     }
   }
 
+  if (m.phase === 'perk_select') {
+    m.perkSelectElapsed += dt;
+    if (world.players.every((p) => !p.pendingPerks || p.pendingPerks.length === 0)) {
+      m.phase = 'rest';
+      m.restTimer = 1.5;
+      m.perkSelectElapsed = 0;
+      world.survivalCheckpoint = captureSurvivalCheckpoint(world, m.wave + 1);
+    }
+    return;
+  }
+
   if (m.phase === 'rest') {
     if (checkTeamWipe(world)) return;
     m.restTimer -= dt;
@@ -240,6 +259,22 @@ export function updateSurvival(world: World, m: SurvivalState, dt: number): void
       }
     }
     if (checkTeamWipe(world)) return;
+    if (m.wave % 2 === 0 || isBossWave) {
+      let anyOffered = false;
+      for (const p of world.players) {
+        const choices = rollPerksForPlayer(world, p);
+        if (choices.length > 0) {
+          p.pendingPerks = choices;
+          anyOffered = true;
+        } else {
+          p.pendingPerks = null;
+        }
+      }
+      if (anyOffered) {
+        m.phase = 'perk_select';
+        m.perkSelectElapsed = 0;
+      }
+    }
     world.survivalCheckpoint = captureSurvivalCheckpoint(world, m.wave + 1);
     world.emit({ t: 'waveClear', n: m.wave });
     return;
@@ -304,4 +339,76 @@ export function onPlayerKilledSurvival(world: World, p: Player, by: number): voi
 export function onZombieKilledSurvival(_world: World, m: SurvivalState, _z: Zombie): void {
   m.killsThisWave++;
   m.totalKills++;
+}
+
+export function rollPerksForPlayer(world: World, p: Player): PerkId[] {
+  const eligible = PERK_ORDER.filter((id) => {
+    const def = PERKS[id];
+    const cur = perkStacks(p.perks, id);
+    return def.maxStacks === 0 || cur < def.maxStacks;
+  });
+  if (eligible.length <= 3) return [...eligible];
+
+  const chosen: PerkId[] = [];
+  const cats = [...PERK_CATEGORIES];
+  // Shuffle categories deterministically so 3 choices span distinct categories when possible
+  for (let i = cats.length - 1; i > 0; i--) {
+    const j = world.rng.int(i + 1);
+    const tmp = cats[i];
+    cats[i] = cats[j];
+    cats[j] = tmp;
+  }
+  for (const cat of cats) {
+    const pool = eligible.filter((id) => PERKS[id].category === cat && !chosen.includes(id));
+    if (pool.length > 0 && chosen.length < 3) {
+      chosen.push(world.rng.pick(pool));
+    }
+  }
+  while (chosen.length < 3) {
+    const rem = eligible.filter((id) => !chosen.includes(id));
+    if (rem.length === 0) break;
+    chosen.push(world.rng.pick(rem));
+  }
+  return chosen;
+}
+
+export function pickPerk(world: World, playerId: number, perkId: PerkId): boolean {
+  if (world.mode.kind !== 'survival' || world.mode.phase !== 'perk_select') return false;
+  const p = world.getPlayer(playerId);
+  if (!p || !p.pendingPerks || !p.pendingPerks.includes(perkId)) return false;
+  const def = PERKS[perkId];
+  const cur = perkStacks(p.perks, perkId);
+  if (def.maxStacks > 0 && cur >= def.maxStacks) return false;
+  p.perks[perkId] = cur + 1;
+  p.pendingPerks = null;
+  if (perkId === 'heavy_armor') {
+    p.maxArmor = PLAYER.maxArmor + bonusMaxArmor(p.perks);
+    p.armor = Math.min(p.maxArmor, p.armor + 40);
+    if (p.armorKind === 'none') p.armorKind = 'kevlar';
+  }
+  world.emit({ t: 'perkPick', pid: p.id, perk: perkId });
+  if (world.players.every((q) => !q.pendingPerks || q.pendingPerks.length === 0)) {
+    world.mode.phase = 'rest';
+    world.mode.restTimer = 1.5;
+    world.mode.perkSelectElapsed = 0;
+    world.survivalCheckpoint = captureSurvivalCheckpoint(world, world.mode.wave + 1);
+  }
+  return true;
+}
+
+export function forceFinishPerkSelect(world: World): boolean {
+  if (world.mode.kind !== 'survival' || world.mode.phase !== 'perk_select') return false;
+  if (world.mode.perkSelectElapsed < PERK_HOST_FORCE_DELAY) return false;
+  for (const p of world.players) {
+    if (p.pendingPerks && p.pendingPerks.length > 0) {
+      pickPerk(world, p.id, p.pendingPerks[0]);
+    }
+  }
+  if (world.mode.phase === 'perk_select') {
+    world.mode.phase = 'rest';
+    world.mode.restTimer = 1.5;
+    world.mode.perkSelectElapsed = 0;
+    world.survivalCheckpoint = captureSurvivalCheckpoint(world, world.mode.wave + 1);
+  }
+  return true;
 }

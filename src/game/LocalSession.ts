@@ -1,4 +1,6 @@
 import { getMap } from '../config/maps';
+import type { PerkId } from '../config/perks';
+import { forceFinishPerkSelect, pickPerk } from '../sim/modes/survival';
 import type { GameSettings, PlayerInput, PlayerSpec, SimEvent, SurvivalCheckpoint, ViewState } from '../sim/types';
 import { World } from '../sim/World';
 import type { GameSession } from './Session';
@@ -42,6 +44,14 @@ export class LocalSession implements GameSession {
 
   hasBulletLineOfSight(fromX: number, fromY: number, toX: number, toY: number): boolean {
     return this.world.grid.los(fromX, fromY, toX, toY);
+  }
+
+  pickPerk(playerId: number, perkId: PerkId): void {
+    pickPerk(this.world, playerId, perkId);
+  }
+
+  forceStartNextWave(): void {
+    forceFinishPerkSelect(this.world);
   }
 
   dispose(): void {

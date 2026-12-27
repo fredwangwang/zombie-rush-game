@@ -1,3 +1,4 @@
+import { blastRadiusMult, explosionDamageMult, perkStacks } from '../../config/perks';
 import { WEAPONS, damageFor, explosionRadiusFor, knockbackFor } from '../../config/weapons';
 import { WEAPON_ORDER, type Placeable } from '../types';
 import type { World } from '../World';
@@ -46,11 +47,28 @@ export function damagePlaceable(world: World, pl: Placeable, dmg: number, by: nu
       owner: by >= 0 ? by : pl.owner,
       knock: knockbackFor(def, lvl),
     });
+  } else if (pl.kind === 'barricade') {
+    const eng = perkStacks(world.getPlayer(pl.owner)?.perks, 'engineer');
+    if (eng > 0) {
+      world.pendingExplosions.push({
+        x: pl.x,
+        y: pl.y,
+        r: 2.0 + 0.3 * eng,
+        dmg: 90 + 40 * eng,
+        playerDmg: 0,
+        owner: pl.owner,
+        knock: 6,
+      });
+    }
   }
 }
 
 export function explodeNow(world: World, spec: ExplosionSpec): void {
-  const { x, y, r, dmg } = spec;
+  const ownerP = !spec.hostile && spec.owner >= 0 ? world.getPlayer(spec.owner) : undefined;
+  const r = spec.r * (ownerP ? blastRadiusMult(perkStacks(ownerP.perks, 'blast_radius')) : 1);
+  const dmg = spec.dmg * (ownerP ? explosionDamageMult(ownerP.perks) : 1);
+  const napalm = ownerP ? perkStacks(ownerP.perks, 'napalm') : 0;
+  const { x, y } = spec;
   const knock = spec.knock ?? 6;
   world.emit({ t: 'explosion', x, y, r });
 
@@ -65,6 +83,10 @@ export function explodeNow(world: World, spec: ExplosionSpec): void {
     const falloff = Math.max(0.15, 1 - d / maxR);
     const nx = d > 1e-5 ? dx / d : 1;
     const ny = d > 1e-5 ? dy / d : 0;
+    if (napalm > 0) {
+      z.burn = Math.max(z.burn, 2.0 + napalm * 1.2);
+      z.burnOwner = spec.owner;
+    }
     world.damageZombie(z, dmg * falloff, spec.owner, nx * knock * falloff, ny * knock * falloff);
   }
 

@@ -1,4 +1,5 @@
 import type { PlayerAppearance } from '../config/appearance';
+import type { PerkId } from '../config/perks';
 import type { GameSettings, PlayerInput, PlayerSpec, SimEvent } from '../sim/types';
 
 export const PROTOCOL_VERSION = 1;
@@ -14,6 +15,7 @@ export const MSG_EVENTS = 8;
 export const MSG_PING = 9;
 export const MSG_PONG = 10;
 export const MSG_RETURN_LOBBY = 11;
+export const MSG_PERK_PICK = 12;
 
 export interface LocalPlayerOffer {
   localIndex: number;
@@ -67,6 +69,11 @@ export interface EventsMsg {
 
 export interface PingMsg {
   ts: number;
+}
+
+export interface PerkPickMsg {
+  playerId: number;
+  perkId: PerkId;
 }
 
 export interface NetInputEntry {

@@ -1,4 +1,5 @@
 import { getMap } from '../config/maps';
+import type { PerkId } from '../config/perks';
 import { PLAYER } from '../config/balance';
 import { WEAPONS, fireIntervalFor, rangeFor, spreadDegFor } from '../config/weapons';
 import { decodeSnapshot, type DecodedSnapshot } from '../net/codec';
@@ -9,6 +10,7 @@ import {
   MSG_HELLO,
   MSG_LOBBY,
   MSG_LOBBY_UPDATE_LOCAL,
+  MSG_PERK_PICK,
   MSG_PING,
   MSG_PONG,
   MSG_RETURN_LOBBY,
@@ -24,6 +26,7 @@ import {
   type LobbySnapshot,
   type LocalPlayerOffer,
   type NetInputEntry,
+  type PerkPickMsg,
   type PingMsg,
   type StartMsg,
   type WelcomeMsg,
@@ -318,6 +321,16 @@ export class ClientSession implements GameSession {
 
   hasBulletLineOfSight(fromX: number, fromY: number, toX: number, toY: number): boolean {
     return this.grid?.los(fromX, fromY, toX, toY) ?? false;
+  }
+
+  pickPerk(playerId: number, perkId: PerkId): void {
+    if (!this.hostPeerId) return;
+    const msg: PerkPickMsg = { playerId, perkId };
+    this.transport.send(this.hostPeerId, encodeJson(MSG_PERK_PICK, msg), 'reliable');
+  }
+
+  forceStartNextWave(): void {
+    // Host-only action
   }
 
   dispose(): void {

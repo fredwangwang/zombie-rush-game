@@ -1,5 +1,6 @@
 import { DT, PLAYER } from '../config/balance';
 import { sanitizeAppearance } from '../config/appearance';
+import { blastDamageTakenMult, hasSynergy, perkStacks } from '../config/perks';
 import type { MapDef } from '../config/maps/types';
 import { WEAPONS } from '../config/weapons';
 import { ZOMBIES } from '../config/zombies';
@@ -65,6 +66,7 @@ export function createPlayer(spec: PlayerSpec, x: number, y: number): Player {
     respawnTimer: 0, invuln: 1, weapon: 'pistol', placeItem: null, ammo, unlocked: 1,
     levels: WEAPON_ORDER.map(() => 1), cooldown: 0, charge: 0, combo: 0, comboTimer: 0, bestCombo: 0,
     kills: 0, deaths: 0, score: 0, hurtFlash: 0, moving: false, walkPhase: 0, firing: 10, lastSeq: 0, burn: 0,
+    perks: {}, pendingPerks: null,
   };
 }
 
@@ -205,6 +207,10 @@ export class World implements ViewState {
     this.events = [];
     this.tick++;
     if (this.gameOver) return this.events;
+    if (this.mode.kind === 'survival' && this.mode.phase === 'perk_select') {
+      updateSurvival(this, this.mode, DT);
+      return this.events;
+    }
     this.time += DT;
     for (const p of this.players) {
       p.prevX = p.x;
@@ -228,6 +234,11 @@ export class World implements ViewState {
     processExplosions(this);
     this.updateHazards(DT);
     this.updateBurning(DT);
+    for (const p of this.players) {
+      if (this.isTargetable(p) && p.hp < p.maxHp && hasSynergy(p.perks, 'survival')) {
+        p.hp = Math.min(p.maxHp, p.hp + 1.5 * DT);
+      }
+    }
     updatePickups(this, DT);
     if (this.settings.mode === 'survival' && this.settings.shareCombo) {
       updateSharedCombo(this, DT);
@@ -357,7 +368,14 @@ export class World implements ViewState {
     const s = this.playerDamageScale(by, p, explosive);
     if (s <= 0) return;
 
-    const incoming = dmg * s;
+    let incoming = dmg * s;
+    if (explosive) {
+      incoming *= blastDamageTakenMult(perkStacks(p.perks, 'blast_resist'));
+    }
+    const ls = perkStacks(p.perks, 'last_stand');
+    if (ls > 0 && p.hp / Math.max(1, p.maxHp) <= 0.35) {
+      incoming *= Math.pow(0.85, ls);
+    }
     let hpDmg = incoming;
     let reflected = false;
 
@@ -448,7 +466,15 @@ export class World implements ViewState {
       });
     }
     const killer = by >= 0 ? this.getPlayer(by) : undefined;
-    if (killer) registerKill(this, killer, def.score);
+    if (killer) {
+      registerKill(this, killer, def.score);
+      const cb = perkStacks(killer.perks, 'chain_boom');
+      if (cb > 0 && !def.explode && this.rng.chance(0.12 * cb)) {
+        this.pendingExplosions.push({
+          x: z.x, y: z.y, r: 2.1, dmg: 75 + cb * 25, playerDmg: 0, owner: killer.id, knock: 5,
+        });
+      }
+    }
     if (this.mode.kind === 'survival') onZombieKilledSurvival(this, this.mode, z);
     else if (this.mode.kind === 'test') onZombieKilledTest(this, this.mode, z);
     maybeDrop(this, z);

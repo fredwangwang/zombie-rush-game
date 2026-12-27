@@ -491,6 +491,7 @@ export class SoundEngine {
         case 'unlock':
         case 'upgrade':
         case 'revive':
+        case 'perkPick':
           this.playUnlock();
           break;
         case 'place':

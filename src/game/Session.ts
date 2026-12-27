@@ -1,3 +1,4 @@
+import type { PerkId } from '../config/perks';
 import type { PlayerInput, SimEvent, ViewState } from '../sim/types';
 
 export interface GameSession {
@@ -9,5 +10,7 @@ export interface GameSession {
   getPingMs(): number;
   /** True when a straight shot line between the two world points is not blocked by a solid wall. */
   hasBulletLineOfSight(fromX: number, fromY: number, toX: number, toY: number): boolean;
+  pickPerk(playerId: number, perkId: PerkId): void;
+  forceStartNextWave(): void;
   dispose(): void;
 }

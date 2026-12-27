@@ -1,4 +1,5 @@
 import { PLAYER } from '../config/balance';
+import { bonusMaxArmor } from '../config/perks';
 import { BOSS_ABILITIES, ZOMBIES } from '../config/zombies';
 import { ZOMBIE_SPIT_ANIM, zombieAttackAnim } from '../sim/systems/zombieAI';
 import type { GameSettings, Hazard, ModeState, Pickup, Placeable, Player, Projectile, ViewState, Zombie, ZombieState } from '../sim/types';
@@ -134,7 +135,7 @@ export class SnapshotInterpolator {
         hp: fresh.hp,
         maxHp: PLAYER.maxHp,
         armor: fresh.armor,
-        maxArmor: PLAYER.maxArmor,
+        maxArmor: PLAYER.maxArmor + bonusMaxArmor(fresh.perks),
         armorKind: fresh.armorKind,
         alive: fresh.alive,
         downed: fresh.downed,
@@ -162,6 +163,8 @@ export class SnapshotInterpolator {
         firing: 10,
         lastSeq: fresh.lastSeq,
         burn: fresh.burn ? 1 : 0,
+        perks: fresh.perks,
+        pendingPerks: fresh.pendingPerks,
       });
     }
 

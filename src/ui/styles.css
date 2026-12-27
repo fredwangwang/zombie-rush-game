@@ -2911,3 +2911,143 @@ button.lb-clear.is-confirming {
     white-space: nowrap;
   }
 }
+
+/* ============================================================
+ * Perk Selection Overlay & HUD Perk Badges
+ * ============================================================ */
+.perk-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 22;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(10, 8, 6, 0.58);
+  pointer-events: auto;
+}
+
+.perk-panel {
+  width: min(820px, 95vw);
+}
+
+.perk-wait-panel {
+  text-align: center;
+  width: min(420px, 92vw);
+}
+
+.perk-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+
+@media (max-width: 680px) {
+  .perk-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+button.perk-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  gap: 6px;
+  padding: 14px;
+  background: var(--surface);
+  border: var(--border-w) solid var(--border);
+  border-top: 4px solid var(--perk-col, var(--accent-2));
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-btn);
+}
+
+button.perk-card:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--perk-col, var(--accent-2));
+}
+
+.perk-card-top {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.perk-cat {
+  font-size: 11px;
+  font-weight: 900;
+  color: var(--cat-col, var(--accent-2));
+  letter-spacing: 0.04em;
+}
+
+.perk-key {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 900;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-inset);
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+
+.perk-name {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 900;
+  color: var(--ink);
+}
+
+.perk-lvl {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--accent-2-ink);
+}
+
+.perk-desc {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink);
+  opacity: 0.9;
+  font-weight: 600;
+  flex: 1;
+}
+
+.perk-syn {
+  width: 100%;
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--divider);
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--muted);
+}
+
+.perk-syn.ready {
+  color: var(--cat-col, var(--good-bright));
+}
+
+.hud-perk-bar {
+  display: none;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-top: 5px;
+}
+
+.perk-chip {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--border);
+  background: var(--surface-inset);
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.perk-chip.syn {
+  background: var(--surface-alt);
+}

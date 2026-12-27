@@ -1,3 +1,4 @@
+import { perkStacks, weaponDamageMult } from '../../config/perks';
 import {
   damageFor,
   explosionRadiusFor,
@@ -77,10 +78,12 @@ export function fireHitscan(world: World, p: Player, def: WeaponDef, level: numb
   const origin = muzzleOrigin(world, p, base, def.muzzle);
   world.emit({ t: 'muzzle', pid: p.id, w: def.id, x: origin.x, y: origin.y, a: base });
 
-  const dmg = damageFor(def, level);
+  const dmg = damageFor(def, level) * weaponDamageMult(p.perks);
   const spread = (spreadDegFor(def, level) * Math.PI) / 180;
   const pellets = pelletsFor(def, level);
   const knock = knockbackFor(def, level);
+  const extraPierce = perkStacks(p.perks, 'piercing');
+  const ricochetStacks = perkStacks(p.perks, 'ricochet');
 
   for (let i = 0; i < pellets; i++) {
     let offset = 0;
@@ -96,59 +99,92 @@ export function fireHitscan(world: World, p: Player, def: WeaponDef, level: numb
     const dy = Math.sin(a);
     const wallDist = world.grid.raycast(origin.x, origin.y, dx, dy, range);
 
-    let bestT = wallDist;
-    let hitZombie: Zombie | null = null;
+    let stopT = wallDist;
     let hitPlayer: Player | null = null;
     let hitProp: Placeable | null = null;
-
-    for (const z of world.zombies) {
-      if (z.hp <= 0) continue;
-      const t = rayCircle(origin.x, origin.y, dx, dy, z.x, z.y, z.radius + 0.08);
-      if (t >= 0 && t < bestT) {
-        bestT = t;
-        hitZombie = z;
-        hitPlayer = null;
-        hitProp = null;
-      }
-    }
 
     for (const pl of world.placeables) {
       if (pl.hp <= 0 || pl.kind === 'mine') continue;
       const t = rayPlaceable(origin.x, origin.y, dx, dy, pl);
-      if (t >= 0 && t < bestT) {
-        bestT = t;
-        hitZombie = null;
-        hitPlayer = null;
+      if (t >= 0 && t < stopT) {
+        stopT = t;
         hitProp = pl;
+        hitPlayer = null;
       }
     }
 
     for (const o of world.players) {
       if (!world.bulletsHitPlayer(p.id, o)) continue;
       const t = rayCircle(origin.x, origin.y, dx, dy, o.x, o.y, o.radius + 0.06);
-      if (t >= 0 && t < bestT) {
-        bestT = t;
-        hitZombie = null;
+      if (t >= 0 && t < stopT) {
+        stopT = t;
         hitPlayer = o;
         hitProp = null;
       }
     }
 
-    const ex = origin.x + dx * bestT;
-    const ey = origin.y + dy * bestT;
+    const zHits: { z: Zombie; t: number }[] = [];
+    for (const z of world.zombies) {
+      if (z.hp <= 0) continue;
+      const t = rayCircle(origin.x, origin.y, dx, dy, z.x, z.y, z.radius + 0.08);
+      if (t >= 0 && t < stopT) {
+        zHits.push({ z, t });
+      }
+    }
+    zHits.sort((u, v) => u.t - v.t);
+
+    const maxZombieHits = 1 + extraPierce;
+    const struck = zHits.slice(0, maxZombieHits);
+    const stoppedByZombie = zHits.length >= maxZombieHits;
+    const endT = stoppedByZombie ? struck[struck.length - 1].t : stopT;
+    const ex = origin.x + dx * endT;
+    const ey = origin.y + dy * endT;
     world.emit({ t: 'shot', pid: p.id, w: def.id, x: origin.x, y: origin.y, ex, ey });
 
-    if (hitZombie) {
-      world.damageZombie(hitZombie, dmg, p.id, dx * knock, dy * knock);
-      world.emit({ t: 'hit', x: ex, y: ey, target: 'zombie', a });
-    } else if (hitProp) {
-      damagePlaceable(world, hitProp, dmg, p.id);
-      world.emit({ t: 'hit', x: ex, y: ey, target: 'prop', a });
-    } else if (hitPlayer) {
-      world.damagePlayer(hitPlayer, dmg * 0.75, p.id, false, undefined, true, dx * knock * 0.65, dy * knock * 0.65);
-      world.emit({ t: 'hit', x: ex, y: ey, target: 'player', a });
-    } else if (wallDist < range) {
-      world.emit({ t: 'hit', x: ex, y: ey, target: 'wall', a });
+    let ricochetFrom: { x: number; y: number; excludeId: number } | null = null;
+    for (const h of struck) {
+      const wasAlive = h.z.hp > 0;
+      world.damageZombie(h.z, dmg, p.id, dx * knock, dy * knock);
+      const hx = origin.x + dx * h.t;
+      const hy = origin.y + dy * h.t;
+      world.emit({ t: 'hit', x: hx, y: hy, target: 'zombie', a });
+      if (wasAlive && h.z.hp <= 0 && ricochetStacks > 0 && !ricochetFrom) {
+        ricochetFrom = { x: hx, y: hy, excludeId: h.z.id };
+      }
+    }
+
+    if (!stoppedByZombie) {
+      if (hitProp) {
+        damagePlaceable(world, hitProp, dmg, p.id);
+        world.emit({ t: 'hit', x: ex, y: ey, target: 'prop', a });
+      } else if (hitPlayer) {
+        world.damagePlayer(hitPlayer, dmg * 0.75, p.id, false, undefined, true, dx * knock * 0.65, dy * knock * 0.65);
+        world.emit({ t: 'hit', x: ex, y: ey, target: 'player', a });
+      } else if (wallDist < range) {
+        world.emit({ t: 'hit', x: ex, y: ey, target: 'wall', a });
+        if (ricochetStacks > 0 && !ricochetFrom) {
+          ricochetFrom = { x: ex, y: ey, excludeId: -1 };
+        }
+      }
+    }
+
+    if (ricochetFrom && world.rng.chance(0.25 * ricochetStacks)) {
+      let bestZ: Zombie | null = null;
+      let bestD2 = 7 * 7;
+      for (const z of world.zombies) {
+        if (z.hp <= 0 || z.id === ricochetFrom.excludeId) continue;
+        const d2 = (z.x - ricochetFrom.x) ** 2 + (z.y - ricochetFrom.y) ** 2;
+        if (d2 < bestD2 && world.grid.los(ricochetFrom.x, ricochetFrom.y, z.x, z.y)) {
+          bestD2 = d2;
+          bestZ = z;
+        }
+      }
+      if (bestZ) {
+        const ra = Math.atan2(bestZ.y - ricochetFrom.y, bestZ.x - ricochetFrom.x);
+        world.emit({ t: 'shot', pid: p.id, w: def.id, x: ricochetFrom.x, y: ricochetFrom.y, ex: bestZ.x, ey: bestZ.y });
+        world.damageZombie(bestZ, dmg * 0.75, p.id, Math.cos(ra) * knock * 0.7, Math.sin(ra) * knock * 0.7);
+        world.emit({ t: 'hit', x: bestZ.x, y: bestZ.y, target: 'zombie', a: ra });
+      }
     }
   }
 }
@@ -166,7 +202,7 @@ export function fireRail(world: World, p: Player, def: WeaponDef, level: number)
   world.emit({ t: 'muzzle', pid: p.id, w: def.id, x: origin.x, y: origin.y, a });
   world.emit({ t: 'shot', pid: p.id, w: def.id, x: origin.x, y: origin.y, ex, ey });
 
-  const dmg = damageFor(def, level);
+  const dmg = damageFor(def, level) * weaponDamageMult(p.perks);
   const knock = knockbackFor(def, level);
   for (const z of world.zombies) {
     if (z.hp <= 0) continue;
@@ -205,7 +241,7 @@ export function fireFlame(world: World, p: Player, def: WeaponDef, level: number
   const spreadDeg = spreadDegFor(def, level);
   world.emit({ t: 'flame', pid: p.id, x: origin.x, y: origin.y, a, range: maxR, spreadDeg });
 
-  const dmg = damageFor(def, level);
+  const dmg = damageFor(def, level) * weaponDamageMult(p.perks);
   const knock = knockbackFor(def, level);
   const halfCone = ((spreadDeg * Math.PI) / 180) * 0.6;
   const burnDur = 2.6 + level * 0.5;
@@ -259,7 +295,7 @@ export function launchProjectile(world: World, p: Player, def: WeaponDef, level:
   const kind = def.projectile ?? 'rocket';
   // Only grenades use hold-to-charge power; rockets always launch at their full speed.
   const speed = kind === 'grenade' ? grenadeThrowSpeed(def, level, charge) : projSpeedFor(def, level);
-  const dmg = damageFor(def, level);
+  const dmg = damageFor(def, level) * weaponDamageMult(p.perks);
   const pr: Projectile = {
     id: world.newId(),
     kind,

@@ -4,6 +4,7 @@ import {
   type PlayerAppearance,
 } from '../config/appearance';
 import { comboDuration } from '../config/balance';
+import { PERK_ORDER, type PerkId } from '../config/perks';
 import { ZOMBIES } from '../config/zombies';
 import {
   WEAPON_ORDER,
@@ -75,6 +76,8 @@ export interface SnapPlayer {
   moving: boolean;
   burn: boolean;
   lastSeq: number;
+  perks: Partial<Record<PerkId, number>>;
+  pendingPerks: PerkId[] | null;
 }
 
 export interface SnapZombie {
@@ -263,8 +266,9 @@ export function encodeSnapshot(state: ViewState, baseline: Map<number, ZombieBas
   // Mode header
   if (state.mode.kind === 'survival') {
     w.u16(state.mode.wave);
-    w.u8(state.mode.phase === 'active' ? 1 : 0);
+    w.u8(state.mode.phase === 'active' ? 1 : state.mode.phase === 'perk_select' ? 2 : 0);
     w.u16(Math.round(Math.max(0, state.mode.restTimer) * 10));
+    w.u16(Math.round(Math.max(0, state.mode.perkSelectElapsed) * 10));
     w.u16(state.mode.toSpawn);
     w.u16(state.mode.waveTotal);
     w.u16(state.mode.totalKills);
@@ -322,6 +326,23 @@ export function encodeSnapshot(state: ViewState, baseline: Map<number, ZombieBas
     w.u16(Math.min(65535, p.deaths));
     w.u32(Math.min(0xffffffff, Math.round(p.score)));
     w.u32(p.lastSeq >>> 0);
+    const perkEntries: [number, number][] = [];
+    for (let k = 0; k < PERK_ORDER.length; k++) {
+      const cnt = p.perks?.[PERK_ORDER[k]] ?? 0;
+      if (cnt > 0) perkEntries.push([k, Math.min(255, cnt)]);
+    }
+    w.u8(perkEntries.length);
+    for (const [k, cnt] of perkEntries) {
+      w.u8(k);
+      w.u8(cnt);
+    }
+    const pend = p.pendingPerks;
+    w.u8(pend ? Math.min(8, pend.length) : 0);
+    if (pend) {
+      for (let k = 0; k < Math.min(8, pend.length); k++) {
+        w.u8(Math.max(0, PERK_ORDER.indexOf(pend[k])));
+      }
+    }
   }
 
   // Zombies (9 bytes each; delta-compressed when baseline provided)
@@ -450,8 +471,10 @@ export function decodeSnapshot(data: Uint8Array): DecodedSnapshot {
     };
   } else if (!isDm) {
     const wave = r.u16();
-    const phase = r.u8() === 1 ? 'active' : 'rest';
+    const phaseByte = r.u8();
+    const phase = phaseByte === 1 ? 'active' : phaseByte === 2 ? 'perk_select' : 'rest';
     const restTimer = r.u16() / 10;
+    const perkSelectElapsed = r.u16() / 10;
     const toSpawn = r.u16();
     const waveTotal = r.u16();
     const totalKills = r.u16();
@@ -460,6 +483,7 @@ export function decodeSnapshot(data: Uint8Array): DecodedSnapshot {
       wave,
       phase,
       restTimer,
+      perkSelectElapsed,
       toSpawn,
       spawnTimer: 0,
       waveTotal,
@@ -511,6 +535,20 @@ export function decodeSnapshot(data: Uint8Array): DecodedSnapshot {
     const deaths = r.u16();
     const score = r.u32();
     const lastSeq = r.u32();
+    const perkCount = r.u8();
+    const perks: Partial<Record<PerkId, number>> = {};
+    for (let k = 0; k < perkCount; k++) {
+      const pidx = r.u8();
+      const cnt = r.u8();
+      const pid = PERK_ORDER[pidx];
+      if (pid && cnt > 0) perks[pid] = cnt;
+    }
+    const pendCount = r.u8();
+    const pendingPerks: PerkId[] | null = pendCount > 0 ? [] : null;
+    for (let k = 0; k < pendCount; k++) {
+      const pid = PERK_ORDER[r.u8()];
+      if (pid && pendingPerks) pendingPerks.push(pid);
+    }
     players.push({
       id,
       slot,
@@ -545,6 +583,8 @@ export function decodeSnapshot(data: Uint8Array): DecodedSnapshot {
       moving: (pf & 8) !== 0,
       burn: (pf & 16) !== 0,
       lastSeq,
+      perks,
+      pendingPerks,
     });
   }
 

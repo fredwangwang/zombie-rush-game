@@ -229,7 +229,7 @@ export const zh = {
 
   'controls.kbm': '键鼠：WASD 移动 · 鼠标瞄准（移动可覆盖 AUTO）· 左键开火 · 右键/E 放置 · 滚轮/Q/1-0 换枪 · T 自动瞄准 · Esc 菜单',
   'controls.splitL': '左键盘：WASD 移动 · Shift 锁定朝向 · Space 开火 · E 放置 · Q/R 换枪 · T 自动瞄准',
-  'controls.splitR': '右键盘：方向键移动 · 右Ctrl 锁定朝向 · Enter/小键盘0 开火 · 小键盘1 放置 · 小键盘2/3 换枪 · 小键盘5 自动瞄准',
+  'controls.splitR': '右键盘：方向键移动 · 右Ctrl/右Shift 锁定朝向 · Enter 开火 · 句号 放置 · 方括号 [ ] 换枪 · 斜杠 / 自动瞄准',
   'controls.gamepad': '手柄：左摇杆移动 · 右摇杆瞄准（可覆盖 AUTO）· RT 开火 · LT/A 放置 · LB/RB 换枪 · L3 自动瞄准 · Start 暂停',
   'controls.touch': '触控：左摇杆移动 · 右摇杆瞄准并开火（可覆盖 AUTO 方向）· AUTO 一键切换自动瞄准最近的可见僵尸并开火 · 右侧按钮放置/切枪',
   'touch.place': '放置',

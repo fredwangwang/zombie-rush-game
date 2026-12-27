@@ -122,6 +122,29 @@ test.describe('Zombie Rush browser smoke tests', () => {
     expect(errors).toEqual([]);
   });
 
+  test('split right keyboard toggles AUTO with Slash and ignores Numpad5', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(String(err)));
+
+    await page.goto('/');
+    await page.click('[data-btn="local"]');
+    await page.click('[data-add="kbRight"]');
+    await expect(page.locator('.player-row')).toHaveCount(2);
+    await page.click('[data-btn="start"]');
+    await expect.poll(async () => page.evaluate(() => window.__debug?.getScreen())).toBe('playing');
+
+    const autoBadge = page.locator('.hud-corner.c1 .hud-auto');
+    await page.keyboard.press('Numpad5');
+    await expect(autoBadge).toBeHidden();
+    await page.keyboard.press('/');
+    await expect(autoBadge).toBeVisible();
+    await expect(autoBadge).toHaveText('AUTO ON');
+    await page.keyboard.press('/');
+    await expect(autoBadge).toBeHidden();
+
+    expect(errors).toEqual([]);
+  });
+
   test('gamepad: fake navigator.getGamepads navigates menu, joins lobby, and moves character', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', (err) => errors.push(String(err)));

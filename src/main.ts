@@ -1047,7 +1047,7 @@ function boot(): void {
         e.preventDefault();
         resumeGame();
       }
-    } else if (screen === 'playing' && !e.repeat && (e.code === 'KeyT' || e.code === 'Numpad5')) {
+    } else if (screen === 'playing' && !e.repeat && (e.code === 'KeyT' || e.code === 'Slash')) {
       if (inputManager.toggleAutoAimForKey(e.code)) e.preventDefault();
     }
   });

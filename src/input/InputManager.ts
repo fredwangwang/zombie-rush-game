@@ -24,7 +24,7 @@ const LEFT_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyE']);
 const RIGHT_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'Numpad0', 'Numpad1']);
 const KEYBOARD_AUTO_AIM_DEVICES: Record<string, readonly DeviceId[]> = {
   KeyT: ['kbm', 'kbLeft'],
-  Numpad5: ['kbRight'],
+  Slash: ['kbRight'],
 };
 
 export class InputManager {
@@ -79,7 +79,7 @@ export class InputManager {
     return this.autoAimPlayers;
   }
 
-  /** Toggle the AUTO player bound to a keyboard shortcut (T / Numpad5). */
+  /** Toggle the AUTO player bound to a keyboard shortcut (T / Slash). */
   toggleAutoAimForKey(code: string): boolean {
     const devices = KEYBOARD_AUTO_AIM_DEVICES[code];
     if (!devices) return false;

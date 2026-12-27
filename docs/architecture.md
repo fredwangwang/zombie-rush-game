@@ -40,6 +40,7 @@ Detailed module notes, networking/lobby behavior, UI/render specifics, and test 
 ### Playwright E2E (`e2e/smoke.spec.ts`)
 - Singleplayer (also asserts main-menu GitHub Star / Issue links point at the repo / its issues in a new tab and `T` toggles the `AUTO ON` HUD badge).
 - Desktop AUTO in test mode with invincibility/infinite ammo: `T` shows `AUTO ON` and gets a kill without any pointer or fire input.
+- Split right keyboard: `/` toggles its `AUTO ON` badge while `Numpad5` does nothing.
 - Fake gamepad co-op (also checks `L3` toggles that player's `AUTO ON` HUD badge).
 - 2-page `?transport=broadcast` networking (default host `P1` / first joiner `P2` in both lobbies, rename joined player, HTML-special characters shown literally on both peers, custom name carried into `PlayerSpec.name`).
 - 390×844 mobile-portrait client lobby test (scroll survives ping broadcasts, own-row Customize opens `char-editor`, appearance swatch round-trip stays in the editor and syncs the new color to both lobbies).

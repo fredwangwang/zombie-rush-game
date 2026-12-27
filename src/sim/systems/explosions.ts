@@ -1,4 +1,4 @@
-import { blastRadiusMult, explosionDamageMult, perkStacks } from '../../config/perks';
+import { CLUSTER_BOMB, blastRadiusMult, explosionDamageMult, perkStacks } from '../../config/perks';
 import { WEAPONS, damageFor, explosionRadiusFor, knockbackFor } from '../../config/weapons';
 import { WEAPON_ORDER, type Placeable } from '../types';
 import type { World } from '../World';
@@ -17,6 +17,8 @@ export interface ExplosionSpec {
   knock?: number;
   /** If true, damages players unconditionally (e.g. Bloater explosion). */
   hostile?: boolean;
+  /** Set on Cluster Bomb secondary blasts so they never spawn more bomblets. */
+  noCluster?: boolean;
 }
 
 export function damagePlaceable(world: World, pl: Placeable, dmg: number, by: number): void {
@@ -63,6 +65,35 @@ export function damagePlaceable(world: World, pl: Placeable, dmg: number, by: nu
   }
 }
 
+/**
+ * Launch `stacks` bomblets outward from just inside the blast edge. Each carries HALF the parent's raw
+ * damage; explodeNow re-applies the same explosion multipliers, so the final blast is exactly half.
+ */
+function spawnClusterBomblets(world: World, spec: ExplosionSpec, r: number, stacks: number): void {
+  const count = Math.min(8, stacks);
+  const phase = world.rng.range(0, Math.PI * 2);
+  const offset = Math.min(0.45 * r, 1.0);
+  for (let i = 0; i < count; i++) {
+    const a = phase + (i * Math.PI * 2) / count;
+    const x = spec.x + Math.cos(a) * offset;
+    const y = spec.y + Math.sin(a) * offset;
+    world.projectiles.push({
+      id: world.newId(),
+      kind: 'bomblet',
+      x, y, prevX: x, prevY: y,
+      z: CLUSTER_BOMB.startZ,
+      vx: Math.cos(a) * CLUSTER_BOMB.speed,
+      vy: Math.sin(a) * CLUSTER_BOMB.speed,
+      vz: CLUSTER_BOMB.upSpeed,
+      life: CLUSTER_BOMB.fuse,
+      owner: spec.owner,
+      damage: spec.dmg * CLUSTER_BOMB.damageFactor,
+      radius: spec.r,
+      playerDmg: spec.playerDmg !== undefined ? spec.playerDmg * CLUSTER_BOMB.damageFactor : undefined,
+    });
+  }
+}
+
 export function explodeNow(world: World, spec: ExplosionSpec): void {
   const ownerP = !spec.hostile && spec.owner >= 0 ? world.getPlayer(spec.owner) : undefined;
   const r = spec.r * (ownerP ? blastRadiusMult(perkStacks(ownerP.perks, 'blast_radius')) : 1);
@@ -71,6 +102,10 @@ export function explodeNow(world: World, spec: ExplosionSpec): void {
   const { x, y } = spec;
   const knock = spec.knock ?? 6;
   world.emit({ t: 'explosion', x, y, r });
+
+  // Cluster Bomb: every explosion caused by a player launches one bouncing bomblet per stack.
+  const cluster = ownerP && !spec.noCluster ? perkStacks(ownerP.perks, 'cluster_bomb') : 0;
+  if (cluster > 0) spawnClusterBomblets(world, spec, r, cluster);
 
   // Zombies
   for (const z of world.zombies) {

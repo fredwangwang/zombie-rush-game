@@ -1,8 +1,9 @@
-import { perkStacks, weaponDamageMult } from '../../config/perks';
+import { CLUSTER_BOMB, EXPLOSIVE_ROUNDS_BLAST, EXPLOSIVE_ROUNDS_CHANCE, perkStacks, weaponDamageMult } from '../../config/perks';
 import {
   damageFor,
   explosionRadiusFor,
   grenadeThrowSpeed,
+  isGunWeapon,
   knockbackFor,
   pelletsFor,
   projSpeedFor,
@@ -11,7 +12,7 @@ import {
   spreadDegFor,
   type WeaponDef,
 } from '../../config/weapons';
-import type { Placeable, Player, Projectile, Zombie } from '../types';
+import type { Placeable, Player, Projectile, WeaponId, Zombie } from '../types';
 import type { World } from '../World';
 import { rayAABB, rayCircle } from './collision';
 import { damagePlaceable } from './explosions';
@@ -54,6 +55,25 @@ function aimAngle(world: World, p: Player, range: number): number {
   return bestAngle;
 }
 
+/** Explosive Rounds: roll the per-shot proc chance for a gun (never for downed players). */
+function explosiveRoundProc(world: World, p: Player, weapon: WeaponId): boolean {
+  if (p.downed || perkStacks(p.perks, 'explosive_rounds') <= 0 || !isGunWeapon(weapon)) return false;
+  const chance = EXPLOSIVE_ROUNDS_CHANCE[weapon];
+  return chance > 0 && world.rng.chance(chance);
+}
+
+function queueExplosiveRound(world: World, p: Player, x: number, y: number): void {
+  world.pendingExplosions.push({
+    x,
+    y,
+    r: EXPLOSIVE_ROUNDS_BLAST.radius,
+    dmg: EXPLOSIVE_ROUNDS_BLAST.damage,
+    playerDmg: EXPLOSIVE_ROUNDS_BLAST.playerDmg,
+    owner: p.id,
+    knock: EXPLOSIVE_ROUNDS_BLAST.knock,
+  });
+}
+
 function muzzleOrigin(world: World, p: Player, angle: number, offset: number): { x: number; y: number } {
   const mx = p.x + Math.cos(angle) * offset;
   const my = p.y + Math.sin(angle) * offset;
@@ -85,6 +105,9 @@ export function fireHitscan(world: World, p: Player, def: WeaponDef, level: numb
   const knock = knockbackFor(def, level);
   const extraPierce = perkStacks(p.perks, 'piercing');
   const ricochetStacks = perkStacks(p.perks, 'ricochet');
+  const explosiveProc = explosiveRoundProc(world, p, def.id);
+  let explosiveAt: { x: number; y: number } | null = null;
+  let explosiveZombieAt: { x: number; y: number } | null = null;
 
   for (let i = 0; i < pellets; i++) {
     let offset = 0;
@@ -141,6 +164,10 @@ export function fireHitscan(world: World, p: Player, def: WeaponDef, level: numb
     const ex = origin.x + dx * endT;
     const ey = origin.y + dy * endT;
     world.emit({ t: 'shot', pid: p.id, w: def.id, x: origin.x, y: origin.y, ex, ey });
+    if (!explosiveAt) explosiveAt = { x: ex, y: ey };
+    if (!explosiveZombieAt && struck.length > 0) {
+      explosiveZombieAt = { x: origin.x + dx * struck[0].t, y: origin.y + dy * struck[0].t };
+    }
 
     let ricochetFrom: { x: number; y: number; excludeId: number } | null = null;
     for (const h of struck) {
@@ -188,6 +215,10 @@ export function fireHitscan(world: World, p: Player, def: WeaponDef, level: numb
       }
     }
   }
+  if (explosiveProc) {
+    const at = explosiveZombieAt ?? explosiveAt;
+    if (at) queueExplosiveRound(world, p, at.x, at.y);
+  }
 }
 
 export function fireRail(world: World, p: Player, def: WeaponDef, level: number): void {
@@ -205,10 +236,14 @@ export function fireRail(world: World, p: Player, def: WeaponDef, level: number)
 
   const dmg = damageFor(def, level) * weaponDamageMult(p.perks);
   const knock = knockbackFor(def, level);
+  let explosiveAt: { x: number; y: number } | null = null;
   for (const z of world.zombies) {
     if (z.hp <= 0) continue;
     const t = rayCircle(origin.x, origin.y, dx, dy, z.x, z.y, z.radius + 0.14);
     if (t >= 0 && t <= wallDist) {
+      if (!explosiveAt || t < Math.hypot(explosiveAt.x - origin.x, explosiveAt.y - origin.y)) {
+        explosiveAt = { x: origin.x + dx * t, y: origin.y + dy * t };
+      }
       world.damageZombie(z, dmg, p.id, dx * knock, dy * knock);
       if (z.hp > 0) z.slow = Math.max(z.slow, RAILGUN_SLOW.duration);
       world.emit({ t: 'hit', x: origin.x + dx * t, y: origin.y + dy * t, target: 'zombie', a });
@@ -234,6 +269,10 @@ export function fireRail(world: World, p: Player, def: WeaponDef, level: number)
   }
 
   if (wallDist < range) world.emit({ t: 'hit', x: ex, y: ey, target: 'wall', a });
+  if (explosiveRoundProc(world, p, def.id)) {
+    const at = explosiveAt ?? { x: ex, y: ey };
+    queueExplosiveRound(world, p, at.x, at.y);
+  }
 }
 
 export function fireFlame(world: World, p: Player, def: WeaponDef, level: number): void {
@@ -247,6 +286,9 @@ export function fireFlame(world: World, p: Player, def: WeaponDef, level: number
   const knock = knockbackFor(def, level);
   const halfCone = ((spreadDeg * Math.PI) / 180) * 0.6;
   const burnDur = 2.6 + level * 0.5;
+  const explosiveProc = explosiveRoundProc(world, p, def.id);
+  let explosiveAt: { x: number; y: number } | null = null;
+  let explosiveDist = Infinity;
 
   for (const z of world.zombies) {
     if (z.hp <= 0) continue;
@@ -261,7 +303,12 @@ export function fireFlame(world: World, p: Player, def: WeaponDef, level: number
     z.burnOwner = p.id;
     world.damageZombie(z, dmg, p.id, Math.cos(a) * knock, Math.sin(a) * knock, true);
     if (world.tick % 4 === 0) z.hurtFlash = Math.max(z.hurtFlash, 0.06);
+    if (d < explosiveDist) {
+      explosiveDist = d;
+      explosiveAt = { x: z.x, y: z.y };
+    }
   }
+  if (explosiveProc && explosiveAt) queueExplosiveRound(world, p, explosiveAt.x, explosiveAt.y);
 
   for (const pl of world.placeables) {
     if (pl.hp <= 0 || pl.kind === 'mine') continue;
@@ -327,6 +374,13 @@ function detonateProjectile(world: World, pr: Projectile): void {
     owner: pr.owner,
     knock: pr.kind === 'rocket' ? 8 : 6,
   });
+  // Explosive Rounds on the rocket launcher: a chance for one extra blast at the detonation point.
+  if (pr.kind === 'rocket' && pr.owner >= 0) {
+    const owner = world.getPlayer(pr.owner);
+    if (owner && explosiveRoundProc(world, owner, 'rocket')) {
+      queueExplosiveRound(world, owner, pr.x, pr.y);
+    }
+  }
 }
 
 function detonateFireball(world: World, pr: Projectile): void {
@@ -580,6 +634,47 @@ function updateGrenade(world: World, pr: Projectile, dt: number): void {
   if (pr.life <= 0) detonateProjectile(world, pr);
 }
 
+function detonateBomblet(world: World, pr: Projectile): void {
+  pr.life = 0;
+  world.pendingExplosions.push({
+    x: pr.x,
+    y: pr.y,
+    r: pr.radius,
+    dmg: pr.damage,
+    playerDmg: pr.playerDmg,
+    owner: pr.owner,
+    knock: 5,
+    noCluster: true,
+  });
+}
+
+/** Cluster Bomb bomblet: short arc outward, detonating the instant it touches the ground or a wall. */
+function updateBomblet(world: World, pr: Projectile, dt: number): void {
+  const g = world.grid;
+  const dist = Math.hypot(pr.vx * dt, pr.vy * dt);
+  const steps = Math.max(1, Math.ceil(dist / 0.2));
+  const sdt = dt / steps;
+  for (let s = 0; s < steps; s++) {
+    const nx = pr.x + pr.vx * sdt;
+    const ny = pr.y + pr.vy * sdt;
+    if (g.blocksBullets(Math.floor(nx), Math.floor(ny))) {
+      detonateBomblet(world, pr);
+      return;
+    }
+    pr.x = nx;
+    pr.y = ny;
+    pr.vz -= CLUSTER_BOMB.gravity * sdt;
+    pr.z += pr.vz * sdt;
+    if (pr.z <= CLUSTER_BOMB.groundZ) {
+      pr.z = CLUSTER_BOMB.groundZ;
+      detonateBomblet(world, pr);
+      return;
+    }
+  }
+  // Safety fuse: explode in place if it never touched down in time.
+  if (pr.life <= 0) detonateBomblet(world, pr);
+}
+
 export function updateProjectiles(world: World, dt: number): void {
   const g = world.grid;
   for (const pr of world.projectiles) {
@@ -588,6 +683,10 @@ export function updateProjectiles(world: World, dt: number): void {
 
     if (pr.kind === 'grenade') {
       updateGrenade(world, pr, dt);
+      continue;
+    }
+    if (pr.kind === 'bomblet') {
+      updateBomblet(world, pr, dt);
       continue;
     }
 
@@ -687,7 +786,7 @@ export function updateProjectiles(world: World, dt: number): void {
           const r = o.radius + 0.24;
           if ((o.x - pr.x) ** 2 + (o.y - pr.y) ** 2 <= r * r) {
             const pSpd = Math.max(1e-4, Math.hypot(pr.vx, pr.vy));
-            world.damagePlayer(o, pr.damage, -1, false, undefined, true, (pr.vx / pSpd) * 3.8, (pr.vy / pSpd) * 3.8);
+            world.damagePlayer(o, pr.damage, -1, false, undefined, true, (pr.vx / pSpd) * 3.8, (pr.vy / pSpd) * 3.8, true);
             splatAcid(world, pr);
             dead = true;
             break;

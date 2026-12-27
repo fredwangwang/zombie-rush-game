@@ -155,6 +155,12 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   },
 };
 
+/** "Gun" weapons for Dual Wield / Explosive Rounds: every direct-fire weapon, including the rocket launcher,
+ *  but excluding thrown grenades and placed items (barricade / barrel / mine). */
+export function isGunWeapon(id: WeaponId): boolean {
+  return id !== 'grenade' && WEAPONS[id].kind !== 'place';
+}
+
 /** Railgun hits chill every zombie in the beam: movement speed multiplier for `duration` seconds. */
 export const RAILGUN_SLOW = { duration: 2, speedMult: 0.55 } as const;
 

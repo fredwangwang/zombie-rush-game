@@ -411,6 +411,14 @@ export function createProjectileMesh(pr: Projectile): THREE.Group {
     exhaust.position.x = -0.34;
     g.add(body, tip, finH, finV, exhaust);
     g.userData.exhaust = exhaust;
+  } else if (pr.kind === 'bomblet') {
+    // Cluster Bomb bomblet: compact orange charge with a bright warning band.
+    const body = new THREE.Mesh(grenadeBodyGeo, new THREE.MeshLambertMaterial({ color: 0xea580c }));
+    const band = new THREE.Mesh(grenadeBandGeo, new THREE.MeshBasicMaterial({ color: 0xfde047 }));
+    band.position.y = 0.02;
+    const cap = new THREE.Mesh(grenadeCapGeo, new THREE.MeshLambertMaterial({ color: 0x1f2937 }));
+    cap.position.y = 0.14;
+    g.add(body, band, cap);
   } else if (pr.kind === 'fireball') {
     // Devil's indiscriminate demonic energy wave (bright core + sweeping crescent flame arcs)
     const core = new THREE.Mesh(fireballCoreGeo, new THREE.MeshBasicMaterial({ color: 0xfff3a0 }));
@@ -454,6 +462,10 @@ export function updateProjectileMesh(g: THREE.Group, pr: Projectile, alpha: numb
     }
   } else if (pr.kind === 'grenade') {
     g.rotation.set(time * 10, 0, time * 7);
+  } else if (pr.kind === 'bomblet') {
+    g.rotation.set(time * 14, 0, time * 9);
+    const s = 1 + 0.14 * Math.sin(time * 30 + pr.id);
+    g.scale.setScalar(s);
   } else if (pr.kind === 'fireball') {
     g.rotation.set(0, -Math.atan2(pr.vy, pr.vx), 0);
     const s = 0.95 + 0.22 * Math.sin(time * 28 + pr.id);

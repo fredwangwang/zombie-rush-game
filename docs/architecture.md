@@ -26,6 +26,7 @@ Detailed module notes, networking/lobby behavior, UI/render specifics, and test 
 ## Test Inventory
 ### Vitest (`tests/`)
 - `collision.test.ts`, `flowfield.test.ts`, `combo.test.ts`, `survival.test.ts`, `codec.test.ts`
+- `perks.test.ts` — perk selection pause/force-start, category synergies, blast/toxin resistance, cluster-bomb bomblets, one-time card gating (dual wield, explosive rounds, blast maniac), codec roundtrip.
 - `weapons.test.ts` — hitscan, shotgun, railgun pierce + timed slow, grenade hold-charge scaling & capped throw speed, grenade bounce collisions vs zombies/barrels/barricades/players, explosions, barrel chain, mine delayed trigger & non-chain, player self-blast damage, knockback/stagger, zombie hit-frame melee, cooldown anti-double-shot, staged weapon upgrades, Kevlar & Thorns armor, destructible barricades, indiscriminate devil fireball.
 - `testMode.test.ts` — sandbox weapon levels/loadout, infinite ammo, ratio/random/single zombie spawning, invincibility, codec roundtrip.
 - `appearance.test.ts` — appearance bit-packing, sanitization, P1–P4 presets, randomizer, `PlayerRig` visibility/colors, smooth flamer hold animation.

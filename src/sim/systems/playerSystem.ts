@@ -1,6 +1,6 @@
 import { PLAYER } from '../../config/balance';
-import { fireIntervalMult, perkStacks, playerSpeedMult } from '../../config/perks';
-import { WEAPONS, chargeTimeFor, fireIntervalFor, mineArmTimeFor, placeHpFor } from '../../config/weapons';
+import { DUAL_WIELD_SHOTS, fireIntervalMult, perkStacks, playerSpeedMult } from '../../config/perks';
+import { WEAPONS, chargeTimeFor, fireIntervalFor, isGunWeapon, mineArmTimeFor, placeHpFor } from '../../config/weapons';
 import type { Grid } from '../grid';
 import { OCC_NONE, TILE_FLOOR } from '../grid';
 import { WEAPON_ORDER, type Player, type PlayerInput, type WeaponId } from '../types';
@@ -61,6 +61,16 @@ export function hasWeapon(p: Player, i: number): boolean {
 
 function usable(p: Player, i: number): boolean {
   return hasWeapon(p, i) && p.ammo[i] !== 0;
+}
+
+/**
+ * Dual Wield: guns fire DUAL_WIELD_SHOTS copies per trigger pull and spend that much ammo.
+ * A finite weapon with only one round left fires a single shot (no free extra bullet).
+ */
+export function dualWieldShots(p: Player, w: WeaponId, ammo: number): number {
+  if (p.downed || !isGunWeapon(w) || perkStacks(p.perks, 'dual_wield') <= 0) return 1;
+  if (ammo < 0) return DUAL_WIELD_SHOTS;
+  return ammo >= DUAL_WIELD_SHOTS ? DUAL_WIELD_SHOTS : 1;
 }
 
 export function switchWeapon(world: World, p: Player, w: WeaponId): void {
@@ -190,11 +200,12 @@ export function updatePlayers(world: World, getInput: (id: number) => PlayerInpu
         if (p.charge === 0) world.emit({ t: 'charge', pid: p.id });
         p.charge = Math.min(1, p.charge + dt / chargeTimeFor(def, level));
         if (p.charge >= 1) {
-          fireRail(world, p, def, level);
+          const shots = dualWieldShots(p, 'railgun', p.ammo[idx]);
+          for (let k = 0; k < shots; k++) fireRail(world, p, def, level);
           p.charge = 0;
           p.cooldown = fireIntervalFor(def, level) * fireIntervalMult(p.perks);
           p.firing = 0;
-          if (p.ammo[idx] > 0) p.ammo[idx]--;
+          if (p.ammo[idx] > 0) p.ammo[idx] = Math.max(0, p.ammo[idx] - shots);
           if (p.ammo[idx] === 0) autoSwitch(world, p);
         }
       } else {
@@ -257,15 +268,16 @@ export function updatePlayers(world: World, getInput: (id: number) => PlayerInpu
       p.cooldown = 0.25;
       continue;
     }
+    const shots = dualWieldShots(p, p.weapon, p.ammo[idx]);
     switch (def.kind) {
       case 'hitscan':
-        fireHitscan(world, p, def, level);
+        for (let k = 0; k < shots; k++) fireHitscan(world, p, def, level);
         break;
       case 'projectile':
-        launchProjectile(world, p, def, level, p.charge);
+        for (let k = 0; k < shots; k++) launchProjectile(world, p, def, level, p.charge);
         break;
       case 'flame':
-        fireFlame(world, p, def, level);
+        for (let k = 0; k < shots; k++) fireFlame(world, p, def, level);
         break;
       case 'place':
         // placing with the fire button; the item handles its own ammo
@@ -276,7 +288,7 @@ export function updatePlayers(world: World, getInput: (id: number) => PlayerInpu
     p.cooldown += fireIntervalFor(def, level) * fireIntervalMult(p.perks);
     if (p.cooldown < 0) p.cooldown = 0;
     p.firing = 0;
-    if (p.ammo[idx] > 0) p.ammo[idx]--;
+    if (p.ammo[idx] > 0) p.ammo[idx] = Math.max(0, p.ammo[idx] - shots);
     if (p.ammo[idx] === 0) autoSwitch(world, p);
   }
 }

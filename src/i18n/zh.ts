@@ -355,7 +355,7 @@ export const zh = {
   'perk.blast_radius.name': '高爆装药',
   'perk.blast_radius.desc': '手雷/火箭筒/油桶/地雷爆炸范围 +15%/层',
   'perk.blast_resist.name': '抗爆护甲',
-  'perk.blast_resist.desc': '受到的爆炸伤害 ×0.75/层（含自伤与自爆，永不完全免疫）',
+  'perk.blast_resist.desc': '受到的爆炸伤害 ×0.5/层（含自伤与自爆，永不完全免疫）',
   'perk.chain_boom.name': '连锁殉爆',
   'perk.chain_boom.desc': '击杀僵尸时有 12%/层 概率触发小范围无自伤爆炸',
   'perk.napalm.name': '凝固汽油',
@@ -370,6 +370,17 @@ export const zh = {
   'perk.heavy_armor.desc': '护甲上限 +40 并立即补甲，拾取护甲时额外回血 +15/层',
   'perk.last_stand.name': '绝境求生',
   'perk.last_stand.desc': '血量低于 35% 时获得减伤与移速爆发',
+  'perk.toxin_resist.name': '抗毒血清',
+  'perk.toxin_resist.desc': '受到的毒/酸伤害 ×0.5/层（乘法叠加，永不完全免疫）',
+  'perk.cluster_bomb.name': '子母弹',
+  'perk.cluster_bomb.desc': '你造成的爆炸额外弹出 1 枚跳弹/层，落地瞬爆并造成原爆炸 50% 伤害',
+  'perk.dual_wield.name': '双持',
+  'perk.dual_wield.desc': '枪械每次射击打出双份子弹并消耗双倍弹药（一次性；需火力流与生存流羁绊已激活）',
+  'perk.explosive_rounds.name': '爆炸子弹',
+  'perk.explosive_rounds.desc': '枪械命中时有几率触发小范围爆炸（手枪 20% 基准，其余枪械按射速/弹道调整；一次性；需火力流与爆破流羁绊已激活）',
+  'perk.blast_maniac.name': '爆炸狂',
+  'perk.blast_maniac.desc': '被爆炸命中时有 30% 概率回复等于减伤前爆炸伤害一半的生命（一次性；需爆破流与生存流羁绊已激活）',
+  'perk.unique': '唯一 · 不可叠加',
 } as const;
 
 export type TranslationKey = keyof typeof zh;

@@ -1,5 +1,5 @@
 import { PLAYER, SURVIVAL, hpScale, spawnInterval, speedScale, waveCount, waveWeights } from '../../config/balance';
-import { PERKS, PERK_CATEGORIES, PERK_HOST_FORCE_DELAY, PERK_ORDER, bonusMaxArmor, clonePerks, perkStacks, type PerkId } from '../../config/perks';
+import { PERKS, PERK_CATEGORIES, PERK_HOST_FORCE_DELAY, PERK_ORDER, bonusMaxArmor, clonePerks, perkEligible, perkStacks, type PerkId } from '../../config/perks';
 import { WEAPON_ORDER, type Player, type SurvivalCheckpoint, type SurvivalState, type Zombie, type ZombieKind } from '../types';
 import type { World } from '../World';
 
@@ -342,11 +342,8 @@ export function onZombieKilledSurvival(_world: World, m: SurvivalState, _z: Zomb
 }
 
 export function rollPerksForPlayer(world: World, p: Player): PerkId[] {
-  const eligible = PERK_ORDER.filter((id) => {
-    const def = PERKS[id];
-    const cur = perkStacks(p.perks, id);
-    return def.maxStacks === 0 || cur < def.maxStacks;
-  });
+  // One-time cards are filtered out once owned, and never offered before their category synergies are active.
+  const eligible = PERK_ORDER.filter((id) => perkEligible(p.perks, id));
   if (eligible.length <= 3) return [...eligible];
 
   const chosen: PerkId[] = [];
@@ -376,9 +373,8 @@ export function pickPerk(world: World, playerId: number, perkId: PerkId): boolea
   if (world.mode.kind !== 'survival' || world.mode.phase !== 'perk_select') return false;
   const p = world.getPlayer(playerId);
   if (!p || !p.pendingPerks || !p.pendingPerks.includes(perkId)) return false;
-  const def = PERKS[perkId];
+  if (!perkEligible(p.perks, perkId)) return false;
   const cur = perkStacks(p.perks, perkId);
-  if (def.maxStacks > 0 && cur >= def.maxStacks) return false;
   p.perks[perkId] = cur + 1;
   p.pendingPerks = null;
   if (perkId === 'heavy_armor') {

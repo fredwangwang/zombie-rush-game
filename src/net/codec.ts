@@ -22,7 +22,7 @@ import {
 import { MSG_SNAPSHOT } from './protocol';
 
 const ZOMBIE_STATES: readonly ZombieState[] = ['chase', 'attack', 'windup', 'charge', 'slam', 'fuse', 'spit'];
-const PROJ_KINDS: readonly ProjectileKind[] = ['grenade', 'rocket', 'fireball', 'acid'];
+const PROJ_KINDS: readonly ProjectileKind[] = ['grenade', 'rocket', 'fireball', 'acid', 'bomblet'];
 const PLACE_KINDS: readonly PlaceableKind[] = ['barricade', 'barrel', 'mine'];
 const PICKUP_KINDS: readonly PickupKind[] = ['ammo', 'health', 'weapon', 'armor', 'thorns', 'revive'];
 

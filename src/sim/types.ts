@@ -157,7 +157,7 @@ export interface Zombie {
   wanderY: number;
 }
 
-export type ProjectileKind = 'grenade' | 'rocket' | 'fireball' | 'acid';
+export type ProjectileKind = 'grenade' | 'rocket' | 'fireball' | 'acid' | 'bomblet';
 
 export interface Projectile {
   id: number;
@@ -174,6 +174,8 @@ export interface Projectile {
   owner: number; // player id, or -1 for zombies
   damage: number;
   radius: number; // explosion radius (0 = direct hit only)
+  /** Cluster bomblet only: explicit raw player damage carried over from the parent explosion. */
+  playerDmg?: number;
 }
 
 export type PlaceableKind = 'barricade' | 'barrel' | 'mine';

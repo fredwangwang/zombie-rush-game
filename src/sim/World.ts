@@ -1,6 +1,6 @@
 import { DT, PLAYER } from '../config/balance';
 import { sanitizeAppearance } from '../config/appearance';
-import { blastDamageTakenMult, hasSynergy, perkStacks } from '../config/perks';
+import { BLAST_MANIAC_HEAL_CHANCE, BLAST_MANIAC_HEAL_FRACTION, blastDamageTakenMult, hasSynergy, perkStacks, toxinDamageTakenMult } from '../config/perks';
 import type { MapDef } from '../config/maps/types';
 import { WEAPONS } from '../config/weapons';
 import { ZOMBIES } from '../config/zombies';
@@ -279,7 +279,7 @@ export class World implements ViewState {
       h.life -= dt;
       for (const p of this.players) {
         if (!this.isTargetable(p)) continue;
-        if ((p.x - h.x) ** 2 + (p.y - h.y) ** 2 < (h.radius + p.radius * 0.5) ** 2) this.damagePlayer(p, 11 * dt, -1, false, undefined, false);
+        if ((p.x - h.x) ** 2 + (p.y - h.y) ** 2 < (h.radius + p.radius * 0.5) ** 2) this.damagePlayer(p, 11 * dt, -1, false, undefined, false, 0, 0, true);
       }
     }
   }
@@ -362,6 +362,7 @@ export class World implements ViewState {
     reflectable = true,
     kx = 0,
     ky = 0,
+    poison = false,
   ): void {
     if (this.mode.kind === 'test' && this.mode.invincible) return;
     if (!p.alive || p.downed || p.invuln > 0 || this.gameOver || dmg <= 0) return;
@@ -369,8 +370,13 @@ export class World implements ViewState {
     if (s <= 0) return;
 
     let incoming = dmg * s;
+    /** Explosion damage aimed at this player BEFORE any damage reduction (Blast Maniac heal basis). */
+    const preMitigationExplosion = explosive ? incoming : 0;
     if (explosive) {
       incoming *= blastDamageTakenMult(perkStacks(p.perks, 'blast_resist'));
+    }
+    if (poison) {
+      incoming *= toxinDamageTakenMult(perkStacks(p.perks, 'toxin_resist'));
     }
     const ls = perkStacks(p.perks, 'last_stand');
     if (ls > 0 && p.hp / Math.max(1, p.maxHp) <= 0.35) {
@@ -395,6 +401,10 @@ export class World implements ViewState {
     }
 
     p.hp -= hpDmg;
+    // Blast Maniac: 30% chance on any explosion hit to heal half of the pre-mitigation explosion damage.
+    if (explosive && preMitigationExplosion > 0 && perkStacks(p.perks, 'blast_maniac') > 0 && this.rng.chance(BLAST_MANIAC_HEAL_CHANCE)) {
+      p.hp = Math.min(p.maxHp, p.hp + preMitigationExplosion * BLAST_MANIAC_HEAL_FRACTION);
+    }
     if (p.hurtFlash <= 0) this.emit({ t: 'phurt', pid: p.id, dmg: Math.round(hpDmg) });
     p.hurtFlash = 0.2;
 

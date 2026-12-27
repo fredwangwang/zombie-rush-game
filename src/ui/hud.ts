@@ -550,7 +550,7 @@ export class HudView {
                 <span class="perk-key">${idx + 1}</span>
               </div>
               <div class="perk-name">${t(`perk.${id}.name` as TranslationKey)}</div>
-              <div class="perk-lvl">${t('perk.stack', { cur, next: cur + 1 })}</div>
+              <div class="perk-lvl">${def.maxStacks === 1 ? t('perk.unique') : t('perk.stack', { cur, next: cur + 1 })}</div>
               <div class="perk-desc">${t(`perk.${id}.desc` as TranslationKey)}</div>
               <div class="perk-syn ${catNext >= SYNERGY_THRESHOLD ? 'ready' : ''}">${synNote}</div>
             </button>
@@ -700,7 +700,9 @@ export class HudView {
     for (const id of PERK_ORDER) {
       const n = perkStacks(p.perks, id);
       if (n > 0) {
-        badges.push(`<span class="perk-chip" style="border-color:${PERKS[id].color}">${t(`perk.${id}.name` as TranslationKey)}×${n}</span>`);
+        const label = t(`perk.${id}.name` as TranslationKey);
+        const text = PERKS[id].maxStacks === 1 ? label : `${label}×${n}`;
+        badges.push(`<span class="perk-chip" style="border-color:${PERKS[id].color}">${text}</span>`);
       }
     }
     const perkHtml = badges.join('');

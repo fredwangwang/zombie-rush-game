@@ -13,6 +13,7 @@ import { MenuNavigator } from './input/menuNav';
 import { deviceNeedsAimAssist, type DeviceId } from './input/types';
 import { VirtualGamepad, detectTouchDevice, shouldShowTouchControls } from './input/virtualGamepad';
 import { BroadcastTransport } from './net/BroadcastTransport';
+import { requestLocalNetworkPermission } from './net/localNetwork';
 import { cleanPlayerName, sanitizePlayerName } from './net/names';
 import { PeerConnectError, PeerTransport, type SignalingState } from './net/PeerTransport';
 import { PROTOCOL_VERSION, type LobbySnapshot, type LocalPlayerOffer } from './net/protocol';
@@ -632,6 +633,7 @@ function boot(): void {
           const b = new BroadcastTransport(roomCode, true, () => resolve(b));
         });
       } else {
+        void requestLocalNetworkPermission();
         tr = await PeerTransport.createHost(
           roomCode,
           prefs,
@@ -703,6 +705,8 @@ function boot(): void {
           });
         });
       } else {
+        await requestLocalNetworkPermission({ timeoutMs: 8000 });
+        if (screen !== 'join-prompt' || roomCode !== clean) return;
         tr = await PeerTransport.joinRoom(
           clean,
           prefs,

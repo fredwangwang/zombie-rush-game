@@ -23,6 +23,12 @@ Detailed module notes, networking/lobby behavior, UI/render specifics, and test 
 - `src/ui/lobby.ts` — `.player-row-main`/`.player-row-actions` layout without duplicate local-player badge rows; local player Customize buttons on own online roster rows & appearance color dots; editable `data-name` name inputs on this device's own rows (commit on change/Enter, Escape cancels, persisted to `prefs.names` and pushed via `onRenameLocal` → local offers); `LocalRosterEntry.autoName` marks not-yet-customized placeholder names; keeps `.lobby-panel` scrollTop/focus across re-renders; `sameLobbyView` + `updateLobbyPings` patch ping-only lobby snapshots in place; pasting an invite URL extracts `#join=CODE`/`?join=CODE`/`?room=CODE`, fills the room-code field and immediately joins.
 - `src/ui/styles.css` — Token-driven dual local UI themes via `data-theme="arcade"` (hard-edge dark arcade default) and `data-theme="comic"` (bright comic halftone/ink outline); `:focus-visible` outlines only; `--preview-bg-size` guards single-layer vs dotted preview backgrounds.
 
+## Input & Mobile Details
+- `src/input/virtualGamepad.ts` — Multi-touch twin-stick controls (`VirtualGamepad`). **iOS Safari zoom pitfall**: Safari ignores `user-scalable=no` (iOS 10+) and `pointerdown` `preventDefault()` alone does not block double-tap or two-finger pinch zoom (e.g. holding the left move stick while rapidly tapping `place`). Keep these defenses intact:
+  - Do **not** set the native HTML `disabled` attribute on `placeBtn` (use `.disabled` + `aria-disabled="true"` + the `canPlaceMine` guard instead): native `disabled` drops `pointerdown` events on iOS Safari once mines hit 0, letting subsequent rapid taps fall through to native zoom.
+  - Keep non-passive `document` guards for `touchstart`/`touchmove`/`touchend` (gated by `shouldSuppressTouchDefault`: `#touch-controls`, `#game-canvas`, or `touches.length > 1`), `gesturestart`/`gesturechange`/`gestureend`, and `dblclick` while `visible`, so gameplay gestures are blocked without breaking single-finger HUD button taps (e.g. perk popover) or menu scrolling. Also `preventDefault()` on button `pointerup`/`click`.
+  - Keep `touch-action: none` and `-webkit-user-select: none` on `#touch-controls, #touch-controls *` (`touch-action` is **not** inherited by child `<span>`s), `pointer-events: none` on `#touch-controls button > *`, `touch-action: manipulation` / `overscroll-behavior: none` / `-webkit-text-size-adjust: 100%` on `html, body, #app`, and `-webkit-user-select: text` on text/password inputs.
+
 ## Test Inventory
 ### Vitest (`tests/`)
 - `collision.test.ts`, `flowfield.test.ts`, `combo.test.ts`, `survival.test.ts`, `codec.test.ts`
@@ -31,7 +37,7 @@ Detailed module notes, networking/lobby behavior, UI/render specifics, and test 
 - `testMode.test.ts` — sandbox weapon levels/loadout, infinite ammo, ratio/random/single zombie spawning, invincibility, codec roundtrip.
 - `appearance.test.ts` — appearance bit-packing, sanitization, P1–P4 presets, randomizer, `PlayerRig` visibility/colors, smooth flamer hold animation.
 - `renderFeedback.test.ts` — no zombie hurt highlight, slow icy tint, attack limb animation, client attack timer interpolation, persistent `PointLight`s, split-screen `computeViewports`, player death animation & `pdeath` effects.
-- `virtualGamepad.test.ts` — stick deadzone/fire threshold, touch detection, `auto`/`on`/`off` mode, input merging, nearest-zombie auto-aim target selection and wall-occlusion filtering, manual touch-aim override, and desktop AUTO overriding resting mouse aim.
+- `virtualGamepad.test.ts` — stick deadzone/fire threshold, touch detection, `auto`/`on`/`off` mode, `shouldSuppressTouchDefault` iOS zoom-guard gating, input merging, nearest-zombie auto-aim target selection and wall-occlusion filtering, manual touch-aim override, and desktop AUTO overriding resting mouse aim.
 - `determinism.test.ts` — 3000-tick hash check.
 - `netSession.test.ts` — 1 host + 2 clients under latency/loss; only first accepted WELCOME fires `onWelcome`; blank offers get slot-based `P1`/`P2`/`P3` defaults, custom names and later appearance-only updates preserve them, and a freed slot is renumbered for the next blank joiner.
 - `lobbyView.test.ts` — `sameLobbyView` ignores ping-only changes, rebuilds on roster/settings changes.

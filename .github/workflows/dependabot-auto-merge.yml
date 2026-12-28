@@ -1,20 +1,55 @@
 name: Dependabot Auto-Merge
 
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened]
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
 
 permissions:
   pull-requests: write
   contents: write
 
+concurrency:
+  group: dependabot-auto-merge-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: true
+
 jobs:
   auto-merge:
     runs-on: ubuntu-latest
-    if: github.actor == 'dependabot[bot]'
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     steps:
       - name: Enable auto-merge for Dependabot PR
         env:
-          PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh pr merge --auto --squash "$PR_URL"
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          PR_URL="$(gh api "repos/${REPO}/commits/${HEAD_SHA}/pulls" --jq '
+            map(select(
+              .state == "open" and
+              .base.ref == "main" and
+              .head.repo.full_name == env.REPO and
+              .head.sha == env.HEAD_SHA and
+              .user.login == "dependabot[bot]" and
+              .user.type == "Bot"
+            )) | .[0].html_url // empty
+          ')"
+
+          if [ -z "$PR_URL" ]; then
+            echo "No matching open Dependabot PR for ${HEAD_SHA}; skipping."
+            exit 0
+          fi
+
+          MERGE_STATE="$(gh pr view "$PR_URL" --json mergeStateStatus --jq '.mergeStateStatus')"
+          echo "Processing ${PR_URL} (${HEAD_SHA}, mergeStateStatus=${MERGE_STATE})"
+
+          if [ "$MERGE_STATE" = "CLEAN" ]; then
+            gh pr merge --squash --match-head-commit "$HEAD_SHA" "$PR_URL" || \
+              gh pr merge --auto --squash --match-head-commit "$HEAD_SHA" "$PR_URL"
+          else
+            gh pr merge --auto --squash --match-head-commit "$HEAD_SHA" "$PR_URL"
+          fi

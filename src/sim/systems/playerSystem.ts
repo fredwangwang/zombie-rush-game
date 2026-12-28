@@ -5,7 +5,7 @@ import type { Grid } from '../grid';
 import { OCC_NONE, TILE_FLOOR } from '../grid';
 import { WEAPON_ORDER, type Player, type PlayerInput, type WeaponId } from '../types';
 import type { World } from '../World';
-import { circleOverlapsCell, moveCircle } from './collision';
+import { moveCircle } from './collision';
 import { fireFlame, fireHitscan, fireRail, launchProjectile } from './projectiles';
 
 /**
@@ -106,7 +106,7 @@ function cycle(world: World, p: Player, dir: 1 | -1): void {
   }
 }
 
-/** Drop a barricade / barrel / mine in the cell in front of the player. */
+/** Drop a mine in the cell in front of the player. */
 export function placeItem(world: World, p: Player, w: WeaponId): boolean {
   const def = WEAPONS[w];
   const idx = WEAPON_ORDER.indexOf(w);
@@ -121,18 +121,12 @@ export function placeItem(world: World, p: Player, w: WeaponId): boolean {
     cy = Math.floor(p.y + sa * 1.45);
   }
   if (!g.inBounds(cx, cy) || g.tile(cx, cy) !== TILE_FLOOR || g.occKind[cy * g.w + cx] !== OCC_NONE) return false;
-  const solid = def.placeKind !== 'mine';
-  if (solid) {
-    for (const o of world.players) if (o.alive && circleOverlapsCell(o.x, o.y, o.radius * 0.9, cx, cy)) return false;
-    for (const z of world.zombies) if (z.hp > 0 && circleOverlapsCell(z.x, z.y, z.radius * 0.9, cx, cy)) return false;
-  }
   const id = world.newId();
   const level = p.levels[idx] ?? 1;
-  const eng = perkStacks(p.perks, 'engineer');
-  const hp = Math.round(placeHpFor(def, level) * (def.placeKind === 'barricade' ? 1 + 0.5 * eng : 1));
+  const hp = Math.round(placeHpFor(def, level));
   world.placeables.push({
     id, kind: def.placeKind, cx, cy, x: cx + 0.5, y: cy + 0.5, hp, maxHp: hp,
-    owner: p.id, armTimer: def.placeKind === 'mine' ? mineArmTimeFor(level) : 0, fuse: 0, fuseOwner: p.id,
+    owner: p.id, armTimer: mineArmTimeFor(level), fuse: 0, fuseOwner: p.id,
   });
   g.occupy(cx, cy, id, def.placeKind);
   if (p.ammo[idx] > 0) p.ammo[idx]--;
@@ -177,19 +171,9 @@ export function updatePlayers(world: World, getInput: (id: number) => PlayerInpu
     if (input.weaponNext) cycle(world, p, 1);
     if (input.weaponPrev) cycle(world, p, -1);
 
-    // dedicated place button: last selected placeable, else any placeable with ammo
-    if (input.place) {
-      let item: WeaponId | null = p.placeItem;
-      if (!item || p.ammo[WEAPON_ORDER.indexOf(item)] === 0) {
-        item = null;
-        for (const w of ['barricade', 'barrel', 'mine'] as const) {
-          if (usable(p, WEAPON_ORDER.indexOf(w))) {
-            item = w;
-            break;
-          }
-        }
-      }
-      if (item) placeItem(world, p, item);
+    // dedicated place button: drops a mine when unlocked and loaded
+    if (input.place && usable(p, WEAPON_ORDER.indexOf('mine'))) {
+      placeItem(world, p, 'mine');
     }
 
     const def = WEAPONS[p.weapon];

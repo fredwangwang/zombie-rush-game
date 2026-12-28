@@ -1,5 +1,5 @@
 import { t } from '../i18n';
-import { WEAPON_ORDER, type Player, type PlayerInput, type WeaponId, type Zombie } from '../sim/types';
+import { WEAPON_ORDER, type Player, type PlayerInput, type Zombie } from '../sim/types';
 import type { TouchControlsMode } from '../storage';
 
 export const STICK_DEADZONE = 0.14;
@@ -220,13 +220,13 @@ function haptic(ms = 10): void {
   }
 }
 
-const PLACEABLE_ORDER: readonly WeaponId[] = ['barricade', 'barrel', 'mine'];
+const MINE_INDEX = WEAPON_ORDER.indexOf('mine');
 
 /**
  * Multi-touch twin-stick virtual gamepad for mobile/tablet browsers:
  * - Left floating stick: movement
  * - Right floating stick: aim + auto-fire when dragged past AIM_FIRE_THRESHOLD
- * - Right-side buttons: Auto-aim/fire toggle, Place (with remaining ammo badge), Prev/Next weapon
+ * - Right-side buttons: Auto-aim/fire toggle, Mine Place (with remaining ammo badge, grayed out when locked/empty)
  * - Bottom tappable weapon strip (diff-updated, never rebuilt per frame)
  * - Top-right Pause button (triggers on pointerup to avoid ghost clicks onto pause menu)
  */
@@ -240,18 +240,15 @@ export class VirtualGamepad {
   private readonly placeCount: HTMLSpanElement;
   private readonly autoBtn: HTMLButtonElement;
   private readonly autoLabel: HTMLSpanElement;
-  private readonly prevBtn: HTMLButtonElement;
-  private readonly nextBtn: HTMLButtonElement;
   private readonly pauseBtn: HTMLButtonElement;
   private readonly slotButtons: HTMLButtonElement[] = [];
 
   private visible = false;
   private pendingPlace = false;
-  private pendingPrev = false;
-  private pendingNext = false;
   private pendingSlot = -1;
   private pausePointerId: number | null = null;
   private autoAim = false;
+  private canPlaceMine = false;
   private lastHudSig = '';
   private disposed = false;
 
@@ -276,12 +273,10 @@ export class VirtualGamepad {
           <span class="vg-auto-icon" aria-hidden="true"></span>
           <span class="vg-auto-label"></span>
         </button>
-        <button type="button" class="vg-btn vg-btn-small" data-vg="prev" aria-label="Previous weapon">◀</button>
-        <button type="button" class="vg-btn vg-btn-place" data-vg="place">
+        <button type="button" class="vg-btn vg-btn-place disabled" data-vg="place" aria-disabled="true" disabled>
           <span class="vg-place-label"></span>
           <span class="vg-place-count">0</span>
         </button>
-        <button type="button" class="vg-btn vg-btn-small" data-vg="next" aria-label="Next weapon">▶</button>
       </div>
       <div class="vg-weapons" data-vg="weapons"></div>
     `;
@@ -322,8 +317,6 @@ export class VirtualGamepad {
     this.placeBtn = this.root.querySelector('[data-vg="place"]') as HTMLButtonElement;
     this.placeLabel = this.placeBtn.querySelector('.vg-place-label') as HTMLSpanElement;
     this.placeCount = this.placeBtn.querySelector('.vg-place-count') as HTMLSpanElement;
-    this.prevBtn = this.root.querySelector('[data-vg="prev"]') as HTMLButtonElement;
-    this.nextBtn = this.root.querySelector('[data-vg="next"]') as HTMLButtonElement;
 
     const strip = this.root.querySelector('[data-vg="weapons"]') as HTMLDivElement;
     for (let i = 0; i < WEAPON_ORDER.length; i++) {
@@ -395,40 +388,25 @@ export class VirtualGamepad {
       fire: this.aimStick.vec.firing,
       autoAim: this.autoAim,
       place: this.pendingPlace,
-      weaponNext: this.pendingNext,
-      weaponPrev: this.pendingPrev,
+      weaponNext: false,
+      weaponPrev: false,
       weaponSlot: this.pendingSlot,
     };
     this.pendingPlace = false;
-    this.pendingNext = false;
-    this.pendingPrev = false;
     this.pendingSlot = -1;
     return out;
   }
 
-  /** Diff-updated weapon slot bar & placeable count badge (avoids 60Hz DOM recreation). */
+  /** Diff-updated weapon slot bar & mine place badge (avoids 60Hz DOM recreation). */
   updatePlayerState(p: Player | undefined): void {
     if (!this.visible || !p) return;
 
-    let placeAmmo = 0;
-    let preferredPlace: WeaponId | null = p.placeItem;
-    if (!preferredPlace || p.ammo[WEAPON_ORDER.indexOf(preferredPlace)] === 0) {
-      preferredPlace = null;
-      for (const w of PLACEABLE_ORDER) {
-        const idx = WEAPON_ORDER.indexOf(w);
-        if ((p.unlocked & (1 << idx)) !== 0 && p.ammo[idx] !== 0) {
-          preferredPlace = w;
-          break;
-        }
-      }
-    }
-    if (preferredPlace) {
-      const idx = WEAPON_ORDER.indexOf(preferredPlace);
-      const a = p.ammo[idx];
-      placeAmmo = a < 0 ? 99 : a;
-    }
+    const mineUnlocked = (p.unlocked & (1 << MINE_INDEX)) !== 0;
+    const rawMineAmmo = mineUnlocked ? (p.ammo[MINE_INDEX] ?? 0) : 0;
+    const mineAmmo = rawMineAmmo < 0 ? 99 : rawMineAmmo;
+    const canPlace = mineUnlocked && mineAmmo !== 0;
 
-    const sig = `${p.weapon}|${p.unlocked}|${p.ammo.join(',')}|${preferredPlace ?? ''}|${placeAmmo}`;
+    const sig = `${p.weapon}|${p.unlocked}|${p.ammo.join(',')}|${canPlace ? 1 : 0}|${mineAmmo}`;
     if (sig === this.lastHudSig) return;
     this.lastHudSig = sig;
 
@@ -443,9 +421,11 @@ export class VirtualGamepad {
       btn.classList.toggle('empty', empty);
     }
 
-    const canPlace = preferredPlace !== null && placeAmmo !== 0;
+    this.canPlaceMine = canPlace;
+    this.placeBtn.disabled = !canPlace;
+    this.placeBtn.setAttribute('aria-disabled', String(!canPlace));
     this.placeBtn.classList.toggle('disabled', !canPlace);
-    this.placeCount.textContent = canPlace ? (placeAmmo >= 99 ? '∞' : String(placeAmmo)) : '0';
+    this.placeCount.textContent = canPlace ? (mineAmmo >= 99 ? '∞' : String(mineAmmo)) : '0';
   }
 
   reset(): void {
@@ -453,8 +433,6 @@ export class VirtualGamepad {
     this.releaseStick(this.aimStick, true);
     this.pausePointerId = null;
     this.pendingPlace = false;
-    this.pendingNext = false;
-    this.pendingPrev = false;
     this.pendingSlot = -1;
   }
 
@@ -580,6 +558,7 @@ export class VirtualGamepad {
     this.placeBtn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       e.stopPropagation();
+      if (!this.canPlaceMine) return;
       this.pendingPlace = true;
       this.placeBtn.classList.add('pressed');
       haptic(12);
@@ -588,30 +567,6 @@ export class VirtualGamepad {
     this.placeBtn.addEventListener('pointerup', clearPlace);
     this.placeBtn.addEventListener('pointercancel', clearPlace);
     this.placeBtn.addEventListener('pointerleave', clearPlace);
-
-    this.prevBtn.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      this.pendingPrev = true;
-      this.prevBtn.classList.add('pressed');
-      haptic(8);
-    });
-    const clearPrev = () => this.prevBtn.classList.remove('pressed');
-    this.prevBtn.addEventListener('pointerup', clearPrev);
-    this.prevBtn.addEventListener('pointercancel', clearPrev);
-    this.prevBtn.addEventListener('pointerleave', clearPrev);
-
-    this.nextBtn.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      this.pendingNext = true;
-      this.nextBtn.classList.add('pressed');
-      haptic(8);
-    });
-    const clearNext = () => this.nextBtn.classList.remove('pressed');
-    this.nextBtn.addEventListener('pointerup', clearNext);
-    this.nextBtn.addEventListener('pointercancel', clearNext);
-    this.nextBtn.addEventListener('pointerleave', clearNext);
 
     // Pause fires on pointerup (with preventDefault) so synthetic click doesn't bounce into Resume
     this.pauseBtn.addEventListener('pointerdown', (e) => {

@@ -331,7 +331,7 @@ export class EffectsManager {
           const tip = computeMuzzleTip(e.pid, e.w, e.x, e.y, e.a);
           muzzleCache.set(e.pid, { w: e.w, x: tip.x, y: tip.y, z: tip.z, a: e.a, px: tip.px, py: tip.py });
           this.spawnLight(tip.x, tip.z, isRail ? 0x66ccff : 0xffcc66, isRail ? 5.5 : 3.6, 0.065);
-          if (e.w !== 'barricade' && e.w !== 'barrel' && e.w !== 'mine') {
+          if (e.w !== 'mine') {
             this.spawnMuzzleBurst(tip.x, tip.z, e.a, e.w, tip.y);
           }
           if (e.w === 'pistol' || e.w === 'uzi' || e.w === 'shotgun') {
@@ -470,8 +470,7 @@ export class EffectsManager {
           for (let i = 0; i < count; i++) {
             const a = Math.random() * Math.PI * 2;
             const spd = 2.0 + Math.random() * 4.2;
-            const col = e.kind === 'barricade' ? (i % 3 === 0 ? 0x785028 : i % 3 === 1 ? 0xa67842 : 0xd6d3d1) : 0x71717a;
-            this.spawnParticle(e.x, 0.55, e.y, Math.cos(a) * spd, 2.8 + Math.random() * 3.0, Math.sin(a) * spd, col, e.kind === 'barricade' ? 1.25 : 1.05, 0.48);
+            this.spawnParticle(e.x, 0.55, e.y, Math.cos(a) * spd, 2.8 + Math.random() * 3.0, Math.sin(a) * spd, 0x71717a, 1.05, 0.48);
           }
           break;
         }

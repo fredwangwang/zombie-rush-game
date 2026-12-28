@@ -7,8 +7,6 @@ const DM_WEAPONS: readonly WeaponId[] = [
   'uzi',
   'shotgun',
   'grenade',
-  'barricade',
-  'barrel',
   'flamer',
   'mine',
   'rocket',

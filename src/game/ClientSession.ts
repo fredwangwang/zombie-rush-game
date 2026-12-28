@@ -223,7 +223,7 @@ export class ClientSession implements GameSession {
   private applySnapshot(snap: DecodedSnapshot): void {
     if (!this.grid || !this.interpolator) return;
 
-    // Mirror placeable occupancy into local prediction grid so predicted movement collides with barricades/barrels
+    // Mirror placeable occupancy into local prediction grid
     this.grid.clearOccupancy();
     for (const pl of snap.placeables) {
       this.grid.occupy(pl.cx, pl.cy, pl.id, pl.kind);

@@ -27,42 +27,16 @@ export function damagePlaceable(world: World, pl: Placeable, dmg: number, by: nu
   if (pl.hp > 0) return;
   pl.hp = 0;
   world.emit({ t: 'propBreak', kind: pl.kind, x: pl.x, y: pl.y });
-  if (pl.kind === 'barrel') {
-    const def = WEAPONS.barrel;
-    const lvl = world.getPlayer(pl.owner)?.levels[WEAPON_ORDER.indexOf('barrel')] ?? 1;
-    world.pendingExplosions.push({
-      x: pl.x,
-      y: pl.y,
-      r: explosionRadiusFor(def, lvl),
-      dmg: damageFor(def, lvl),
-      owner: by >= 0 ? by : pl.owner,
-      knock: knockbackFor(def, lvl),
-    });
-  } else if (pl.kind === 'mine') {
-    const def = WEAPONS.mine;
-    const lvl = world.getPlayer(pl.owner)?.levels[WEAPON_ORDER.indexOf('mine')] ?? 1;
-    world.pendingExplosions.push({
-      x: pl.x,
-      y: pl.y,
-      r: explosionRadiusFor(def, lvl),
-      dmg: damageFor(def, lvl),
-      owner: by >= 0 ? by : pl.owner,
-      knock: knockbackFor(def, lvl),
-    });
-  } else if (pl.kind === 'barricade') {
-    const eng = perkStacks(world.getPlayer(pl.owner)?.perks, 'engineer');
-    if (eng > 0) {
-      world.pendingExplosions.push({
-        x: pl.x,
-        y: pl.y,
-        r: 2.0 + 0.3 * eng,
-        dmg: 90 + 40 * eng,
-        playerDmg: 0,
-        owner: pl.owner,
-        knock: 6,
-      });
-    }
-  }
+  const def = WEAPONS.mine;
+  const lvl = world.getPlayer(pl.owner)?.levels[WEAPON_ORDER.indexOf('mine')] ?? 1;
+  world.pendingExplosions.push({
+    x: pl.x,
+    y: pl.y,
+    r: explosionRadiusFor(def, lvl),
+    dmg: damageFor(def, lvl),
+    owner: by >= 0 ? by : pl.owner,
+    knock: knockbackFor(def, lvl),
+  });
 }
 
 /**
@@ -139,23 +113,6 @@ export function explodeNow(world: World, spec: ExplosionSpec): void {
     const ny = d > 1e-5 ? dy / d : 0;
     const pKnock = knock * falloff * 0.9;
     world.damagePlayer(p, basePlayerDmg * falloff, by, true, undefined, false, nx * pKnock, ny * pKnock);
-  }
-
-  // Placeables (only barrels chain-detonate; mines only trigger when stepped on)
-  for (const pl of world.placeables) {
-    if (pl.hp <= 0 || pl.kind === 'mine') continue;
-    const d = Math.hypot(pl.x - x, pl.y - y);
-    const maxR = r + 0.5;
-    if (d >= maxR) continue;
-    if (pl.kind === 'barrel') {
-      if (pl.fuse <= 0) {
-        pl.fuse = 0.08 + d * 0.03;
-        pl.fuseOwner = spec.owner >= 0 ? spec.owner : pl.owner;
-      }
-    } else {
-      const falloff = Math.max(0.15, 1 - d / maxR);
-      damagePlaceable(world, pl, dmg * falloff * 1.1, spec.owner);
-    }
   }
 }
 

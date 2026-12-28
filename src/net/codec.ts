@@ -23,7 +23,7 @@ import { MSG_SNAPSHOT } from './protocol';
 
 const ZOMBIE_STATES: readonly ZombieState[] = ['chase', 'attack', 'windup', 'charge', 'slam', 'fuse', 'spit'];
 const PROJ_KINDS: readonly ProjectileKind[] = ['grenade', 'rocket', 'fireball', 'acid', 'bomblet'];
-const PLACE_KINDS: readonly PlaceableKind[] = ['barricade', 'barrel', 'mine'];
+const PLACE_KINDS: readonly PlaceableKind[] = ['mine'];
 const PICKUP_KINDS: readonly PickupKind[] = ['ammo', 'health', 'weapon', 'armor', 'thorns', 'revive'];
 
 const TWO_PI = Math.PI * 2;
@@ -652,7 +652,7 @@ export function decodeSnapshot(data: Uint8Array): DecodedSnapshot {
     const pmeta = r.u8();
     placeables.push({
       id,
-      kind: PLACE_KINDS[pmeta & 3] ?? 'barricade',
+      kind: PLACE_KINDS[pmeta & 3] ?? 'mine',
       cx: r.u8(),
       cy: r.u8(),
       hpFrac: r.u8() / 255,

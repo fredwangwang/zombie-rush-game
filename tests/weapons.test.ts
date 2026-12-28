@@ -13,7 +13,6 @@ import {
   grenadeThrowSpeed,
   maxAmmoFor,
   pelletsFor,
-  placeHpFor,
   projSpeedFor,
   rangeFor,
 } from '../src/config/weapons';
@@ -258,28 +257,6 @@ describe('weapons and explosions', () => {
     z.speed = 0;
     bouncesBack(wz, injectGrenade(wz), 'zombie');
 
-    // Barrel (circular solid prop).
-    const wb = createArenaWorld();
-    wb.players[0].x = wb.players[0].prevX = 12.5;
-    wb.players[0].y = wb.players[0].prevY = 14.5;
-    const barrelId = wb.newId();
-    wb.placeables.push({
-      id: barrelId, kind: 'barrel', cx: 15, cy: 14, x: 15.5, y: 14.5, hp: 25, maxHp: 25, owner: 1, armTimer: 0, fuse: 0, fuseOwner: 1,
-    });
-    wb.grid.occupy(15, 14, barrelId, 'barrel');
-    bouncesBack(wb, injectGrenade(wb), 'prop');
-
-    // Barricade (box solid prop).
-    const wc = createArenaWorld();
-    wc.players[0].x = wc.players[0].prevX = 12.5;
-    wc.players[0].y = wc.players[0].prevY = 14.5;
-    const barricadeId = wc.newId();
-    wc.placeables.push({
-      id: barricadeId, kind: 'barricade', cx: 15, cy: 14, x: 15.5, y: 14.5, hp: 220, maxHp: 220, owner: 1, armTimer: 0, fuse: 0, fuseOwner: 1,
-    });
-    wc.grid.occupy(15, 14, barricadeId, 'barricade');
-    bouncesBack(wc, injectGrenade(wc), 'prop');
-
     // Another living player (the thrower itself is ignored).
     const wp = createArenaWorld();
     wp.addPlayer({ id: 2, slot: 1, name: 'P2', group: 1, aimAssist: false });
@@ -305,40 +282,6 @@ describe('weapons and explosions', () => {
     expect(dmgNear).toBeGreaterThan(dmgMid);
     expect(dmgMid).toBeGreaterThan(0);
     expect(dmgFar).toBe(0);
-  });
-
-  it('chain-detonates nearby barrels when one barrel is shot', () => {
-    const w = createArenaWorld();
-    const p = w.players[0];
-    p.x = p.prevX = 12.5;
-    p.y = p.prevY = 14.5;
-
-    // Place 2 barrels in a row
-    const b1Id = w.newId();
-    w.placeables.push({
-      id: b1Id, kind: 'barrel', cx: 15, cy: 14, x: 15.5, y: 14.5, hp: 20, maxHp: 25, owner: 1, armTimer: 0, fuse: 0, fuseOwner: 1,
-    });
-    w.grid.occupy(15, 14, b1Id, 'barrel');
-
-    const b2Id = w.newId();
-    w.placeables.push({
-      id: b2Id, kind: 'barrel', cx: 17, cy: 14, x: 17.5, y: 14.5, hp: 25, maxHp: 25, owner: 1, armTimer: 0, fuse: 0, fuseOwner: 1,
-    });
-    w.grid.occupy(17, 14, b2Id, 'barrel');
-
-    const zBehind = w.spawnZombie('walker', 19.2, 14.5);
-
-    // Shoot first barrel
-    const fireInp: PlayerInput = { ...emptyInput(), aimX: 1, aimY: 0, fire: true };
-    let explosions = 0;
-    for (let i = 0; i < 30; i++) {
-      const evs = w.step(new Map([[1, i === 0 ? fireInp : emptyInput()]]));
-      explosions += evs.filter((e) => e.t === 'explosion').length;
-    }
-
-    expect(explosions).toBe(2);
-    expect(w.placeables.length).toBe(0);
-    expect(zBehind.hp).toBeLessThanOrEqual(0);
   });
 
   it('pistol and shotgun knock back and stagger walkers physically backward', () => {
@@ -369,66 +312,6 @@ describe('weapons and explosions', () => {
       w.step(new Map([[1, emptyInput()]]));
     }
     expect(z2.x).toBeGreaterThan(z2StartX + 0.35);
-  });
-
-  it('barricades intercept bullets, take damage, and break cleanly when destroyed by gunfire', () => {
-    const w = createArenaWorld();
-    const p = w.players[0];
-    p.x = p.prevX = 12.5;
-    p.y = p.prevY = 14.5;
-
-    const barId = w.newId();
-    w.placeables.push({
-      id: barId, kind: 'barricade', cx: 15, cy: 14, x: 15.5, y: 14.5, hp: 50, maxHp: 220, owner: 1, armTimer: 0, fuse: 0, fuseOwner: 1,
-    });
-    w.grid.occupy(15, 14, barId, 'barricade');
-
-    const zBehind = w.spawnZombie('brute', 18.5, 14.5);
-    const startZhp = zBehind.hp;
-    const fireInp: PlayerInput = { ...emptyInput(), aimX: 1, aimY: 0, fire: true };
-
-    // First pistol shot (22 dmg) hits barricade (50 -> 28) and stops before zombie behind it
-    const ev1 = w.step(new Map([[1, fireInp]]));
-    expect(ev1.some((e) => e.t === 'hit' && e.target === 'prop')).toBe(true);
-    expect(w.placeables[0].hp).toBeLessThan(50);
-    expect(zBehind.hp).toBe(startZhp);
-
-    // Railgun shot breaks the barricade and clears grid cell
-    giveWeapon(w, 'railgun', 5);
-    let broke = false;
-    for (let i = 0; i < 60 && !broke; i++) {
-      const evs = w.step(new Map([[1, fireInp]]));
-      if (evs.some((e) => e.t === 'propBreak' && e.kind === 'barricade')) broke = true;
-    }
-    expect(broke).toBe(true);
-    expect(w.placeables.length).toBe(0);
-    expect(w.grid.solid(15, 14)).toBe(false);
-  });
-
-  it('zombies including diagonal contacts and brutes damage and break blocking barricades', () => {
-    const w = createArenaWorld();
-    const p = w.players[0];
-    p.x = p.prevX = 12.5;
-    p.y = p.prevY = 14.5;
-
-    const barId = w.newId();
-    w.placeables.push({
-      id: barId, kind: 'barricade', cx: 15, cy: 14, x: 15.5, y: 14.5, hp: 50, maxHp: 220, owner: 1, armTimer: 0, fuse: 0, fuseOwner: 1,
-    });
-    w.grid.occupy(15, 14, barId, 'barricade');
-
-    // Place a brute diagonally adjacent to the barricade between zombie and player
-    w.spawnZombie('brute', 16.25, 15.2);
-    let propHit = false;
-    let broke = false;
-    for (let i = 0; i < 90 && !broke; i++) {
-      const evs = w.step(new Map([[1, emptyInput()]]));
-      if (evs.some((e) => e.t === 'hit' && e.target === 'prop')) propHit = true;
-      if (evs.some((e) => e.t === 'propBreak' && e.kind === 'barricade')) broke = true;
-    }
-    expect(propHit).toBe(true);
-    expect(broke).toBe(true);
-    expect(w.grid.solid(15, 14)).toBe(false);
   });
 
   it('devil fireball wave hits zombies indiscriminately with damage, knockback, and burn', () => {
@@ -590,15 +473,6 @@ describe('weapons and explosions', () => {
     expect(evs.filter((e) => e.t === 'shot').length).toBe(pelletsFor(WEAPONS.shotgun, 4));
     expect(pelletsFor(WEAPONS.shotgun, 4)).toBeGreaterThan(pelletsFor(WEAPONS.shotgun, 1));
 
-    // Barricade gains HP at higher levels when placed
-    giveWeapon(w, 'barricade', 5);
-    const barIdx = WEAPON_ORDER.indexOf('barricade');
-    p.levels[barIdx] = 4;
-    p.cooldown = 0;
-    w.step(new Map([[1, { ...emptyInput(), aimX: 1, aimY: 0, fire: true }]]));
-    expect(w.placeables[0].maxHp).toBe(placeHpFor(WEAPONS.barricade, 4));
-    expect(w.placeables[0].maxHp).toBeGreaterThan(placeHpFor(WEAPONS.barricade, 1));
-
     // Explosives & Railgun scale radius / charge speed
     expect(explosionRadiusFor(WEAPONS.rocket, 4)).toBeGreaterThan(explosionRadiusFor(WEAPONS.rocket, 1));
     expect(explosionRadiusFor(WEAPONS.grenade, 4)).toBeGreaterThan(explosionRadiusFor(WEAPONS.grenade, 1));
@@ -702,24 +576,14 @@ describe('weapons and explosions', () => {
     expect(w.placeables.some((pl) => pl.id === mineId)).toBe(false);
   });
 
-  it('damages players standing inside rocket, barrel, and mine blast radii even with friendly fire off', () => {
+  it('damages players standing inside rocket and mine blast radii even with friendly fire off', () => {
     const w = createArenaWorld();
     const p = w.players[0];
     p.x = p.prevX = 14.5;
     p.y = p.prevY = 14.5;
     p.invuln = 0;
 
-    // 1. Barrel explosion near player
-    const hp0 = p.hp;
-    const bId = w.newId();
-    w.placeables.push({
-      id: bId, kind: 'barrel', cx: 15, cy: 14, x: 15.5, y: 14.5, hp: 10, maxHp: 25, owner: 1, armTimer: 0, fuse: 0, fuseOwner: 1,
-    });
-    w.grid.occupy(15, 14, bId, 'barrel');
-    w.step(new Map([[1, { ...emptyInput(), aimX: 1, aimY: 0, fire: true }]]));
-    expect(p.hp).toBeLessThan(hp0);
-
-    // 2. Mine explosion near player
+    // 1. Mine explosion near player
     p.hp = p.maxHp;
     const mId = w.newId();
     w.placeables.push({
@@ -729,7 +593,7 @@ describe('weapons and explosions', () => {
     w.step(new Map([[1, emptyInput()]]));
     expect(p.hp).toBeLessThan(p.maxHp);
 
-    // 3. Rocket explosion near player
+    // 2. Rocket explosion near player
     p.hp = p.maxHp;
     w.explode({ x: 15.5, y: 14.5, r: 3.4, dmg: 220, owner: 1 });
     expect(p.hp).toBeLessThan(p.maxHp);

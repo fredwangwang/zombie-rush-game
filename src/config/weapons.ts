@@ -99,24 +99,6 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
       { damage: 245, fireInterval: 0.45, projSpeed: 11.5, explosionRadius: 4.1, knockback: 13.5, maxAmmo: 56, ammoPerCrate: 12 },
     ],
   },
-  barricade: {
-    ...base, id: 'barricade', kind: 'place', damage: 0, fireInterval: 0.4, range: 1, placeKind: 'barricade', placeHp: 220,
-    ammoPerCrate: 4, maxAmmo: 16, startAmmo: 6, unlockCombo: 20, color: 0xb08850,
-    upgrades: [
-      { placeHp: 320, fireInterval: 0.32, maxAmmo: 24, ammoPerCrate: 6 },
-      { placeHp: 450, fireInterval: 0.26, maxAmmo: 34, ammoPerCrate: 8 },
-      { placeHp: 620, fireInterval: 0.2, maxAmmo: 46, ammoPerCrate: 10 },
-    ],
-  },
-  barrel: {
-    ...base, id: 'barrel', kind: 'place', damage: 170, fireInterval: 0.4, range: 1, placeKind: 'barrel', placeHp: 25,
-    explosionRadius: 3.2, knockback: 12, ammoPerCrate: 3, maxAmmo: 12, startAmmo: 5, unlockCombo: 25, color: 0xcc3322,
-    upgrades: [
-      { damage: 210, explosionRadius: 3.6, knockback: 13.5, fireInterval: 0.32, maxAmmo: 18, ammoPerCrate: 4 },
-      { damage: 260, explosionRadius: 4.1, knockback: 15, fireInterval: 0.26, maxAmmo: 25, ammoPerCrate: 5 },
-      { damage: 320, explosionRadius: 4.7, knockback: 16.5, fireInterval: 0.2, maxAmmo: 34, ammoPerCrate: 7 },
-    ],
-  },
   flamer: {
     ...base, id: 'flamer', kind: 'flame', damage: 3.6, fireInterval: 0.065, range: 3.8, spreadDeg: 30, knockback: 0.7,
     pierce: true, ammoPerCrate: 90, maxAmmo: 320, startAmmo: 160, unlockCombo: 30, color: 0xff8822,
@@ -156,7 +138,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
 };
 
 /** "Gun" weapons for Dual Wield / Explosive Rounds: every direct-fire weapon, including the rocket launcher,
- *  but excluding thrown grenades and placed items (barricade / barrel / mine). */
+ *  but excluding thrown grenades and placed mines. */
 export function isGunWeapon(id: WeaponId): boolean {
   return id !== 'grenade' && WEAPONS[id].kind !== 'place';
 }

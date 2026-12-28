@@ -8,7 +8,6 @@ import {
   damageFor,
   maxAmmoFor,
   pelletsFor,
-  placeHpFor,
 } from '../config/weapons';
 import { ZOMBIES } from '../config/zombies';
 import { t, type TranslationKey } from '../i18n';
@@ -120,17 +119,12 @@ function renderWeaponsTab(): string {
   const rows = WEAPON_ORDER.map((id) => {
     const def = WEAPONS[id];
     const unlock = def.unlockCombo === 0 ? t('help.default') : `${def.unlockCombo}x`;
-    const isBarricade = def.id === 'barricade';
-    const power1 = isBarricade
-      ? `${placeHpFor(def, 1)} HP`
-      : pelletsFor(def, 1) > 1
-        ? `${damageFor(def, 1)}×${pelletsFor(def, 1)}`
-        : `${damageFor(def, 1)}`;
-    const power4 = isBarricade
-      ? `${placeHpFor(def, MAX_WEAPON_LEVEL)} HP`
-      : pelletsFor(def, MAX_WEAPON_LEVEL) > 1
-        ? `${damageFor(def, MAX_WEAPON_LEVEL)}×${pelletsFor(def, MAX_WEAPON_LEVEL)}`
-        : `${damageFor(def, MAX_WEAPON_LEVEL)}`;
+    const power1 = pelletsFor(def, 1) > 1
+      ? `${damageFor(def, 1)}×${pelletsFor(def, 1)}`
+      : `${damageFor(def, 1)}`;
+    const power4 = pelletsFor(def, MAX_WEAPON_LEVEL) > 1
+      ? `${damageFor(def, MAX_WEAPON_LEVEL)}×${pelletsFor(def, MAX_WEAPON_LEVEL)}`
+      : `${damageFor(def, MAX_WEAPON_LEVEL)}`;
     const ammo =
       def.maxAmmo < 0
         ? t('help.infinite')

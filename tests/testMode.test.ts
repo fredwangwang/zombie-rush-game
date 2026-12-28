@@ -28,7 +28,7 @@ describe('test mode', () => {
     for (const w of WEAPON_ORDER) cfg.weapons[w] = { enabled: false, level: 1 };
     cfg.weapons.shotgun = { enabled: true, level: 4 };
     cfg.weapons.railgun = { enabled: true, level: 3 };
-    cfg.weapons.barricade = { enabled: true, level: 2 };
+    cfg.weapons.mine = { enabled: true, level: 2 };
     cfg.armor = 'thorns';
     cfg.spawnCount = 0;
 
@@ -37,23 +37,23 @@ describe('test mode', () => {
 
     expect(world.mode.kind).toBe('test');
     expect(p.weapon).toBe('shotgun');
-    expect(p.placeItem).toBe('barricade');
+    expect(p.placeItem).toBe('mine');
     expect(p.armorKind).toBe('thorns');
     expect(p.armor).toBe(100);
 
     const shotIdx = WEAPON_ORDER.indexOf('shotgun');
     const railIdx = WEAPON_ORDER.indexOf('railgun');
-    const barIdx = WEAPON_ORDER.indexOf('barricade');
+    const mineIdx = WEAPON_ORDER.indexOf('mine');
     const pistolIdx = WEAPON_ORDER.indexOf('pistol');
 
     expect((p.unlocked & (1 << shotIdx)) !== 0).toBe(true);
     expect((p.unlocked & (1 << railIdx)) !== 0).toBe(true);
-    expect((p.unlocked & (1 << barIdx)) !== 0).toBe(true);
+    expect((p.unlocked & (1 << mineIdx)) !== 0).toBe(true);
     expect((p.unlocked & (1 << pistolIdx)) !== 0).toBe(false);
 
     expect(p.levels[shotIdx]).toBe(4);
     expect(p.levels[railIdx]).toBe(3);
-    expect(p.levels[barIdx]).toBe(2);
+    expect(p.levels[mineIdx]).toBe(2);
     expect(p.ammo[shotIdx]).toBe(maxAmmoFor(WEAPONS.shotgun, 4));
     expect(p.ammo[pistolIdx]).toBe(0);
   });
@@ -67,19 +67,19 @@ describe('test mode', () => {
     expect(world.players[0].weapon).toBe('pistol');
     expect(world.players[0].unlocked).toBe(1);
 
-    // Enable infinite ammo + barricade and place one without depleting ammo
-    cfg.weapons.barricade = { enabled: true, level: 3 };
+    // Enable infinite ammo + mine and place one without depleting ammo
+    cfg.weapons.mine = { enabled: true, level: 3 };
     cfg.infiniteAmmo = true;
     applyTestConfigLive(world, cfg, true);
     const p = world.players[0];
-    const barIdx = WEAPON_ORDER.indexOf('barricade');
-    expect(p.ammo[barIdx]).toBe(-1);
+    const mineIdx = WEAPON_ORDER.indexOf('mine');
+    expect(p.ammo[mineIdx]).toBe(-1);
 
     p.x = 14.5;
     p.y = 14.5;
     p.angle = 0;
-    expect(placeItem(world, p, 'barricade')).toBe(true);
-    expect(p.ammo[barIdx]).toBe(-1);
+    expect(placeItem(world, p, 'mine')).toBe(true);
+    expect(p.ammo[mineIdx]).toBe(-1);
     expect(world.placeables.length).toBe(1);
   });
 

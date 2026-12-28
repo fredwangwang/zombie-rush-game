@@ -22,8 +22,6 @@ export const WEAPON_MUZZLES: Record<WeaponId, WeaponMuzzleMeta> = {
   uzi: { muzzleX: 0.69, muzzleY: 0.055 },
   shotgun: { muzzleX: 1.0, muzzleY: 0.078 },
   grenade: { muzzleX: 0.48, muzzleY: 0.02 },
-  barricade: { muzzleX: 0.5, muzzleY: 0 },
-  barrel: { muzzleX: 0.5, muzzleY: 0 },
   flamer: { muzzleX: 0.85, muzzleY: 0.055 },
   mine: { muzzleX: 0.5, muzzleY: 0 },
   rocket: { muzzleX: 1.06, muzzleY: 0.085, shoulderMounted: true },
@@ -190,29 +188,7 @@ export function createWeaponArsenal(): Record<WeaponId, WeaponRigEntry> {
     part(cyl(0.045, 0.045, 0.018, 10), lamb(0xe2e8f0), 0.32, 0.145, 0.045, Math.PI / 2, 0, 0), // pull ring
   );
 
-  // 5. BARRICADE (carried miniature timber wall in front of torso)
-  const barricade = new THREE.Group();
-  barricade.add(
-    part(box(0.11, 0.38, 0.085), lamb(0x5c3d1e), 0.42, 0.02, -0.31), // left post
-    part(box(0.11, 0.38, 0.085), lamb(0x5c3d1e), 0.42, 0.02, 0.31), // right post
-    part(box(0.08, 0.1, 0.68), lamb(0xb3834a), 0.44, 0.13, 0), // top plank
-    part(box(0.08, 0.1, 0.68), lamb(0x966b38), 0.44, 0.01, 0), // mid plank
-    part(box(0.08, 0.1, 0.68), lamb(0xa67842), 0.44, -0.11, 0), // bottom plank
-    part(box(0.09, 0.32, 0.055), lamb(0x3f3f46), 0.45, 0.01, -0.16), // iron strap L
-    part(box(0.09, 0.32, 0.055), lamb(0x3f3f46), 0.45, 0.01, 0.16), // iron strap R
-  );
-
-  // 6. BARREL (carried miniature red explosive drum)
-  const barrel = new THREE.Group();
-  barrel.add(
-    part(cyl(0.2, 0.2, 0.42, 12), lamb(0xdc2626), 0.42, 0.02, -0.22), // red drum
-    part(cyl(0.212, 0.212, 0.045, 12), lamb(0x3f3f46), 0.42, 0.21, -0.22), // top rim
-    part(cyl(0.212, 0.212, 0.045, 12), lamb(0x3f3f46), 0.42, -0.17, -0.22), // bottom rim
-    part(cyl(0.208, 0.208, 0.1, 12), lamb(0xfacc15), 0.42, 0.02, -0.22), // yellow hazard stripe
-    part(cyl(0.04, 0.04, 0.05, 8), lamb(0x18181b), 0.42, 0.24, -0.16), // bung cap
-  );
-
-  // 7. FLAMER: industrial nozzle shroud + bright orange under-slung fuel tank + brass pipe + glowing pilot flame
+  // 5. FLAMER: industrial nozzle shroud + bright orange under-slung fuel tank + brass pipe + glowing pilot flame
   const flamer = new THREE.Group();
   flamer.add(
     part(box(0.32, 0.11, 0.12), lamb(0x3f3f46), 0.34, 0.04, 0), // main housing
@@ -272,8 +248,6 @@ export function createWeaponArsenal(): Record<WeaponId, WeaponRigEntry> {
     uzi: { group: uzi, twoHanded: false, ...WEAPON_MUZZLES.uzi },
     shotgun: { group: shotgun, twoHanded: true, ...WEAPON_MUZZLES.shotgun },
     grenade: { group: grenade, twoHanded: false, ...WEAPON_MUZZLES.grenade },
-    barricade: { group: barricade, twoHanded: true, ...WEAPON_MUZZLES.barricade, carryCentered: true },
-    barrel: { group: barrel, twoHanded: true, ...WEAPON_MUZZLES.barrel, carryCentered: true },
     flamer: { group: flamer, twoHanded: true, ...WEAPON_MUZZLES.flamer },
     mine: { group: mine, twoHanded: true, ...WEAPON_MUZZLES.mine, carryCentered: true },
     rocket: { group: rocket, twoHanded: true, ...WEAPON_MUZZLES.rocket },

@@ -368,8 +368,6 @@ describe('dual wield and explosive rounds', () => {
 
     // Non-guns never double.
     expect(dualWieldShots(p, 'grenade', 5)).toBe(1);
-    expect(dualWieldShots(p, 'barricade', 5)).toBe(1);
-    expect(dualWieldShots(p, 'barrel', 5)).toBe(1);
     expect(dualWieldShots(p, 'mine', 5)).toBe(1);
     expect(dualWieldShots(p, 'rocket', 5)).toBe(2);
   });
@@ -381,8 +379,6 @@ describe('dual wield and explosive rounds', () => {
     expect(EXPLOSIVE_ROUNDS_CHANCE.railgun).toBeGreaterThan(EXPLOSIVE_ROUNDS_CHANCE.pistol);
     expect(EXPLOSIVE_ROUNDS_CHANCE.rocket).toBeGreaterThan(EXPLOSIVE_ROUNDS_CHANCE.pistol);
     expect(EXPLOSIVE_ROUNDS_CHANCE.grenade).toBe(0);
-    expect(EXPLOSIVE_ROUNDS_CHANCE.barricade).toBe(0);
-    expect(EXPLOSIVE_ROUNDS_CHANCE.barrel).toBe(0);
     expect(EXPLOSIVE_ROUNDS_CHANCE.mine).toBe(0);
     expect(EXPLOSIVE_ROUNDS_BLAST.playerDmg).toBe(0);
 

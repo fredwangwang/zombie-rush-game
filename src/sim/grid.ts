@@ -6,12 +6,10 @@ export const TILE_WALL = 1;
 export const TILE_CRATE = 2;
 
 export const OCC_NONE = 0;
-export const OCC_BARRICADE = 1;
-export const OCC_BARREL = 2;
-export const OCC_MINE = 3;
+export const OCC_MINE = 1;
 
-export function occForKind(kind: PlaceableKind): number {
-  return kind === 'barricade' ? OCC_BARRICADE : kind === 'barrel' ? OCC_BARREL : OCC_MINE;
+export function occForKind(_kind: PlaceableKind): number {
+  return OCC_MINE;
 }
 
 /** Static map tiles + dynamic placeable occupancy. One cell = one world unit. */
@@ -60,13 +58,10 @@ export class Grid {
     return this.tiles[cy * this.w + cx];
   }
 
-  /** Blocks movement for players and zombies (walls, crates, barricades, barrels). */
+  /** Blocks movement for players and zombies (walls and crates). */
   solid(cx: number, cy: number): boolean {
     if (!this.inBounds(cx, cy)) return true;
-    const i = cy * this.w + cx;
-    if (this.tiles[i] !== TILE_FLOOR) return true;
-    const k = this.occKind[i];
-    return k === OCC_BARRICADE || k === OCC_BARREL;
+    return this.tiles[cy * this.w + cx] !== TILE_FLOOR;
   }
 
   /** Static solidity only (ignores placeables) - used for flow-field passability. */
@@ -74,15 +69,13 @@ export class Grid {
     return this.tile(cx, cy) !== TILE_FLOOR;
   }
 
-  /** Bullets stop on walls only (they fly over crates and barricades). */
+  /** Bullets stop on walls only (they fly over crates). */
   blocksBullets(cx: number, cy: number): boolean {
     return this.tile(cx, cy) === TILE_WALL;
   }
 
-  hasSolidProp(cx: number, cy: number): boolean {
-    if (!this.inBounds(cx, cy)) return false;
-    const k = this.occKind[cy * this.w + cx];
-    return k === OCC_BARRICADE || k === OCC_BARREL;
+  hasSolidProp(_cx: number, _cy: number): boolean {
+    return false;
   }
 
   occupy(cx: number, cy: number, id: number, kind: PlaceableKind): void {

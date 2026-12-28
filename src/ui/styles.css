@@ -1612,7 +1612,7 @@ input[type='range'] {
 
 .weapon-strip {
   display: grid;
-  grid-template-columns: repeat(10, 1fr);
+  grid-template-columns: repeat(8, 1fr);
   gap: 3px;
   margin-top: 6px;
 }
@@ -2669,8 +2669,20 @@ button.lb-clear.is-confirming {
   gap: 1px;
 }
 
-.vg-btn-place.disabled {
-  opacity: 0.42;
+.vg-btn-place.disabled,
+.vg-btn-place:disabled {
+  background: var(--surface-inset);
+  border-color: var(--border);
+  color: var(--muted);
+  opacity: 0.45;
+  filter: grayscale(1);
+  box-shadow: none;
+  cursor: default;
+}
+
+.vg-btn-place.disabled .vg-place-count,
+.vg-btn-place:disabled .vg-place-count {
+  color: var(--muted);
 }
 
 .vg-place-label {
@@ -3171,7 +3183,7 @@ button.lb-clear.is-confirming {
     bottom: calc(212px + env(safe-area-inset-bottom));
     max-width: calc(100vw - 24px);
     display: grid;
-    grid-template-columns: repeat(10, minmax(26px, 1fr));
+    grid-template-columns: repeat(8, minmax(26px, 1fr));
     gap: 3px;
   }
   .vg-wslot {

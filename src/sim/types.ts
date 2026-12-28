@@ -7,8 +7,6 @@ export type WeaponId =
   | 'uzi'
   | 'shotgun'
   | 'grenade'
-  | 'barricade'
-  | 'barrel'
   | 'flamer'
   | 'mine'
   | 'rocket'
@@ -19,8 +17,6 @@ export const WEAPON_ORDER: readonly WeaponId[] = [
   'uzi',
   'shotgun',
   'grenade',
-  'barricade',
-  'barrel',
   'flamer',
   'mine',
   'rocket',
@@ -197,7 +193,7 @@ export interface Projectile {
   playerDmg?: number;
 }
 
-export type PlaceableKind = 'barricade' | 'barrel' | 'mine';
+export type PlaceableKind = 'mine';
 
 export interface Placeable {
   id: number;

@@ -2,10 +2,9 @@ import { SURVIVAL } from '../../config/balance';
 import { RAILGUN_SLOW } from '../../config/weapons';
 import { BOSS_ABILITIES, isBossKind, MATRIARCH_ABILITIES, OVERLORD_ABILITIES, ZOMBIES } from '../../config/zombies';
 import { DIR_X, DIR_Y } from '../flowfield';
-import { OCC_BARREL, OCC_BARRICADE } from '../grid';
-import type { Placeable, Zombie, ZombieKind } from '../types';
+import type { Zombie, ZombieKind } from '../types';
 import type { World } from '../World';
-import { circleOverlapsCell, moveCircle, resolveWalls } from './collision';
+import { moveCircle, resolveWalls } from './collision';
 import { damagePlaceable } from './explosions';
 
 export const ZOMBIE_ATTACK_ANIM = 0.42;
@@ -40,40 +39,6 @@ function zombieMeleeKnockback(kind: ZombieKind): number {
     default:
       return 5.5;
   }
-}
-
-function findPropAt(world: World, cx: number, cy: number): Placeable | null {
-  if (!world.grid.inBounds(cx, cy)) return null;
-  const i = cy * world.grid.w + cx;
-  const k = world.grid.occKind[i];
-  if (k !== OCC_BARRICADE && k !== OCC_BARREL) return null;
-  const id = world.grid.occId[i];
-  return world.placeables.find((p) => p.id === id && p.hp > 0) ?? null;
-}
-
-function blockingProp(world: World, z: Zombie, sx: number, sy: number): Placeable | null {
-  const reach = z.radius + 0.3;
-  const x0 = Math.floor(z.x - reach);
-  const x1 = Math.floor(z.x + reach);
-  const y0 = Math.floor(z.y - reach);
-  const y1 = Math.floor(z.y + reach);
-  let best: Placeable | null = null;
-  let bestScore = -0.35;
-  for (let cy = y0; cy <= y1; cy++) {
-    for (let cx = x0; cx <= x1; cx++) {
-      const p = findPropAt(world, cx, cy);
-      if (!p || !circleOverlapsCell(z.x, z.y, z.radius + 0.24, cx, cy)) continue;
-      const dx = p.x - z.x;
-      const dy = p.y - z.y;
-      const d = Math.max(1e-4, Math.hypot(dx, dy));
-      const align = (dx * sx + dy * sy) / d;
-      if (align > bestScore) {
-        bestScore = align;
-        best = p;
-      }
-    }
-  }
-  return best;
 }
 
 function steerDir(world: World, z: Zombie, tx: number, ty: number, dist: number): [number, number] {
@@ -206,9 +171,6 @@ function updateBoss(world: World, z: Zombie, dt: number): boolean {
     const slowMul = z.slow > 0 ? RAILGUN_SLOW.speedMult : 1;
     const vx = Math.cos(z.angle) * BOSS_ABILITIES.chargeSpeed * slowMul;
     const vy = Math.sin(z.angle) * BOSS_ABILITIES.chargeSpeed * slowMul;
-    // Smash barricades/barrels in path
-    const prop = blockingProp(world, z, Math.cos(z.angle), Math.sin(z.angle));
-    if (prop) damagePlaceable(world, prop, 400, -1);
     const hitWall = moveCircle(world.grid, z, z.radius, vx * dt, vy * dt);
     z.walkPhase += dt * 16 * slowMul;
     for (const p of world.players) {
@@ -495,14 +457,6 @@ function resolveZombieMeleeHit(world: World, z: Zombie): void {
       return;
     }
   }
-
-  // Otherwise check if a blocking barricade / barrel is in front of the swing
-  const prop = blockingProp(world, z, fx, fy);
-  if (prop) {
-    damagePlaceable(world, prop, def.propDamage, -1);
-    const ha = Math.atan2(prop.y - z.y, prop.x - z.x);
-    world.emit({ t: 'hit', x: z.x + Math.cos(ha) * z.radius, y: z.y + Math.sin(ha) * z.radius, target: 'prop', a: ha });
-  }
 }
 
 export function updateZombies(world: World, dt: number): void {
@@ -627,20 +581,6 @@ export function updateZombies(world: World, dt: number): void {
       z.attackHit = false;
       world.emit({ t: 'zattack', x: z.x, y: z.y });
       continue;
-    }
-
-    // Start melee swing vs blocking barricade / barrel
-    if (z.state !== 'attack' && z.attackCd <= 0) {
-      const prop = blockingProp(world, z, sx, sy);
-      if (prop) {
-        const ha = Math.atan2(prop.y - z.y, prop.x - z.x);
-        z.angle = ha;
-        z.attackCd = def.attackInterval;
-        z.state = 'attack';
-        z.stateTimer = animDur;
-        z.attackHit = false;
-        world.emit({ t: 'zattack', x: z.x, y: z.y });
-      }
     }
   }
 }

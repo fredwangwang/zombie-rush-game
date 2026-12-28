@@ -351,7 +351,7 @@ export class World implements ViewState {
 
   /**
    * How much of a hit from `by` (player id, -1 zombie, -2 environment/burn) applies to `victim`.
-   * Explosions (rockets, barrels, mines, grenades) always damage any player in blast radius
+   * Explosions (rockets, mines, grenades) always damage any player in blast radius
    * (50% self / co-op non-FF, 100% DM or co-op FF on).
    * Bullets/flames: DM 100%, co-op FF on 50%, co-op FF off 0%.
    */

@@ -56,7 +56,7 @@ describe('snapshot binary codec', () => {
 
     const pid = w.newId();
     w.placeables.push({
-      id: pid, kind: 'barrel', cx: 15, cy: 14, x: 15.5, y: 14.5, hp: 25, maxHp: 25, owner: 1, armTimer: 0, fuse: 0.1, fuseOwner: 1,
+      id: pid, kind: 'mine', cx: 15, cy: 14, x: 15.5, y: 14.5, hp: 1, maxHp: 1, owner: 1, armTimer: 0, fuse: 0.1, fuseOwner: 1,
     });
     w.spawnPickup('weapon', 11.25, 13.75, 'rocket', -1, 0);
     w.spawnPickup('armor', 12.5, 14.0, null, 20);
@@ -113,7 +113,7 @@ describe('snapshot binary codec', () => {
     expect(Math.abs(dz2.hpFrac - 0.5)).toBeLessThanOrEqual(0.02);
 
     expect(snap.placeables.length).toBe(1);
-    expect(snap.placeables[0].kind).toBe('barrel');
+    expect(snap.placeables[0].kind).toBe('mine');
     expect(snap.placeables[0].fuse).toBe(true);
     expect(snap.pickups.length).toBe(4);
     expect(snap.pickups[0].weapon).toBe('rocket');

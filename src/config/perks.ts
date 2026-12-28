@@ -10,7 +10,6 @@ export type PerkId =
   | 'blast_resist'
   | 'chain_boom'
   | 'napalm'
-  | 'engineer'
   | 'magnet'
   | 'adrenaline'
   | 'heavy_armor'
@@ -30,7 +29,6 @@ export const PERK_ORDER: readonly PerkId[] = [
   'blast_resist',
   'chain_boom',
   'napalm',
-  'engineer',
   'magnet',
   'adrenaline',
   'heavy_armor',
@@ -65,7 +63,6 @@ export const PERKS: Record<PerkId, PerkDef> = {
   blast_resist:     { id: 'blast_resist',     category: 'explosive', maxStacks: 5, color: '#38bdf8' },
   chain_boom:       { id: 'chain_boom',       category: 'explosive', maxStacks: 3, color: '#f43f5e' },
   napalm:           { id: 'napalm',           category: 'explosive', maxStacks: 3, color: '#ea580c' },
-  engineer:         { id: 'engineer',         category: 'explosive', maxStacks: 3, color: '#a855f7' },
   magnet:           { id: 'magnet',           category: 'survival',  maxStacks: 3, color: '#22d3ee' },
   adrenaline:       { id: 'adrenaline',       category: 'survival',  maxStacks: 3, color: '#4ade80' },
   heavy_armor:      { id: 'heavy_armor',      category: 'survival',  maxStacks: 3, color: '#60a5fa' },
@@ -109,8 +106,6 @@ export const EXPLOSIVE_ROUNDS_CHANCE: Record<WeaponId, number> = {
   railgun: 0.3,
   rocket: 0.25,
   grenade: 0,
-  barricade: 0,
-  barrel: 0,
   mine: 0,
 };
 

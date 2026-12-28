@@ -120,6 +120,20 @@ export function shouldShowTouchControls(mode: TouchControlsMode, isTouchDevice: 
   return isTouchDevice;
 }
 
+/**
+ * True when a touch event should suppress iOS Safari native zoom/scroll/callout during gameplay.
+ * Leaves single-finger taps on HUD buttons (e.g. perk popover toggle) working normally.
+ */
+export function shouldSuppressTouchDefault(opts: {
+  visible: boolean;
+  inTouchControls: boolean;
+  isCanvas: boolean;
+  touchCount: number;
+}): boolean {
+  if (!opts.visible) return false;
+  return opts.inTouchControls || opts.isCanvas || opts.touchCount > 1;
+}
+
 /** Overlay virtual gamepad input onto a base (kbm) input without breaking keyboard/mouse fallback. */
 export function mergeTouchInput(base: PlayerInput, touch: TouchInputSample): PlayerInput {
   const hasTouchMove = touch.moveX !== 0 || touch.moveY !== 0;
@@ -273,7 +287,7 @@ export class VirtualGamepad {
           <span class="vg-auto-icon" aria-hidden="true"></span>
           <span class="vg-auto-label"></span>
         </button>
-        <button type="button" class="vg-btn vg-btn-place disabled" data-vg="place" aria-disabled="true" disabled>
+        <button type="button" class="vg-btn vg-btn-place disabled" data-vg="place" aria-disabled="true">
           <span class="vg-place-label"></span>
           <span class="vg-place-count">0</span>
         </button>
@@ -332,6 +346,10 @@ export class VirtualGamepad {
         this.pendingSlot = i;
         haptic(8);
       });
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
       strip.appendChild(btn);
       this.slotButtons.push(btn);
     }
@@ -341,6 +359,16 @@ export class VirtualGamepad {
     this.bindActionButtons();
     this.refreshLabels();
 
+    // iOS Safari ignores `user-scalable=no` and does not block double-tap/pinch zoom
+    // from pointerdown preventDefault alone; cancel touch & gesture events while playing.
+    const nonPassive: AddEventListenerOptions = { passive: false };
+    document.addEventListener('touchstart', this.handleTouchGuard, nonPassive);
+    document.addEventListener('touchmove', this.handleTouchGuard, nonPassive);
+    document.addEventListener('touchend', this.handleTouchGuard, nonPassive);
+    document.addEventListener('gesturestart', this.handleGestureGuard, nonPassive);
+    document.addEventListener('gesturechange', this.handleGestureGuard, nonPassive);
+    document.addEventListener('gestureend', this.handleGestureGuard, nonPassive);
+    document.addEventListener('dblclick', this.handleDoubleClickGuard, nonPassive);
     window.addEventListener('blur', this.handleReset);
     document.addEventListener('visibilitychange', this.handleVisibility);
   }
@@ -422,7 +450,6 @@ export class VirtualGamepad {
     }
 
     this.canPlaceMine = canPlace;
-    this.placeBtn.disabled = !canPlace;
     this.placeBtn.setAttribute('aria-disabled', String(!canPlace));
     this.placeBtn.classList.toggle('disabled', !canPlace);
     this.placeCount.textContent = canPlace ? (mineAmmo >= 99 ? '∞' : String(mineAmmo)) : '0';
@@ -441,6 +468,13 @@ export class VirtualGamepad {
     this.disposed = true;
     this.reset();
     this.setAutoAim(false);
+    document.removeEventListener('touchstart', this.handleTouchGuard);
+    document.removeEventListener('touchmove', this.handleTouchGuard);
+    document.removeEventListener('touchend', this.handleTouchGuard);
+    document.removeEventListener('gesturestart', this.handleGestureGuard);
+    document.removeEventListener('gesturechange', this.handleGestureGuard);
+    document.removeEventListener('gestureend', this.handleGestureGuard);
+    document.removeEventListener('dblclick', this.handleDoubleClickGuard);
     window.removeEventListener('blur', this.handleReset);
     document.removeEventListener('visibilitychange', this.handleVisibility);
     this.root.innerHTML = '';
@@ -453,6 +487,30 @@ export class VirtualGamepad {
 
   private handleVisibility = (): void => {
     if (document.hidden) this.reset();
+  };
+
+  private isTouchZoomTarget(target: EventTarget | null): { inTouchControls: boolean; isCanvas: boolean } {
+    const inTouchControls = target instanceof Node && this.root.contains(target);
+    const isCanvas = target instanceof Element && target.id === 'game-canvas';
+    return { inTouchControls, isCanvas };
+  }
+
+  private handleTouchGuard = (e: TouchEvent): void => {
+    const { inTouchControls, isCanvas } = this.isTouchZoomTarget(e.target);
+    if (shouldSuppressTouchDefault({ visible: this.visible, inTouchControls, isCanvas, touchCount: e.touches.length })) {
+      e.preventDefault();
+    }
+  };
+
+  private handleGestureGuard = (e: Event): void => {
+    if (this.visible) e.preventDefault();
+  };
+
+  private handleDoubleClickGuard = (e: MouseEvent): void => {
+    const { inTouchControls, isCanvas } = this.isTouchZoomTarget(e.target);
+    if (this.visible && (inTouchControls || isCanvas)) {
+      e.preventDefault();
+    }
   };
 
   private bindStick(stick: StickState, isAim: boolean): void {
@@ -564,9 +622,17 @@ export class VirtualGamepad {
       haptic(12);
     });
     const clearPlace = () => this.placeBtn.classList.remove('pressed');
-    this.placeBtn.addEventListener('pointerup', clearPlace);
+    this.placeBtn.addEventListener('pointerup', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      clearPlace();
+    });
     this.placeBtn.addEventListener('pointercancel', clearPlace);
     this.placeBtn.addEventListener('pointerleave', clearPlace);
+    this.placeBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
 
     // Pause fires on pointerup (with preventDefault) so synthetic click doesn't bounce into Resume
     this.pauseBtn.addEventListener('pointerdown', (e) => {

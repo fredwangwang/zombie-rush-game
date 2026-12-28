@@ -10,6 +10,7 @@ import {
   findNearestZombie,
   mergeTouchInput,
   shouldShowTouchControls,
+  shouldSuppressTouchDefault,
   type TouchInputSample,
 } from '../src/input/virtualGamepad';
 import { emptyInput } from '../src/sim/types';
@@ -113,6 +114,24 @@ describe('touch device detection & visibility mode', () => {
     expect(shouldShowTouchControls('auto', false)).toBe(false);
     expect(shouldShowTouchControls('on', false)).toBe(true);
     expect(shouldShowTouchControls('off', true)).toBe(false);
+  });
+
+  it('suppresses native touch defaults for touch controls, canvas, and multi-touch while playing', () => {
+    expect(
+      shouldSuppressTouchDefault({ visible: false, inTouchControls: true, isCanvas: true, touchCount: 2 }),
+    ).toBe(false);
+    expect(
+      shouldSuppressTouchDefault({ visible: true, inTouchControls: true, isCanvas: false, touchCount: 1 }),
+    ).toBe(true);
+    expect(
+      shouldSuppressTouchDefault({ visible: true, inTouchControls: false, isCanvas: true, touchCount: 1 }),
+    ).toBe(true);
+    expect(
+      shouldSuppressTouchDefault({ visible: true, inTouchControls: false, isCanvas: false, touchCount: 2 }),
+    ).toBe(true);
+    expect(
+      shouldSuppressTouchDefault({ visible: true, inTouchControls: false, isCanvas: false, touchCount: 1 }),
+    ).toBe(false);
   });
 });
 
